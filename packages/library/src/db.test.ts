@@ -559,9 +559,12 @@ describe("an index that cannot be used", () => {
     expect(setAside()).toEqual([]);
   });
 
-  it("is left alone by a failed search when a later version keeps its text in another table", () => {
-    damage("DROP TABLE pages_fts; PRAGMA user_version = 99");
-    expect(() => lib.search("quillet")).toThrow(/no such table/);
+  it.each([
+    ["in another table", ""],
+    ["in a plain table of that name", "CREATE TABLE pages_fts (note TEXT PRIMARY KEY) WITHOUT ROWID;"],
+  ])("is left alone by a failed search when a later version keeps its text %s", (_, sql) => {
+    damage(`DROP TABLE pages_fts; ${sql} PRAGMA user_version = 99`);
+    expect(() => lib.search("quillet")).toThrow(/no such (table|column)/);
     expect(setAside()).toEqual([]);
   });
 
