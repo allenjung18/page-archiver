@@ -203,6 +203,13 @@ describe("a library.db that is not ours", () => {
     expect(readdirSync(root).filter((n) => n.includes(".bad-"))).toEqual([]);
   });
 
+  it("is refused with the advice to move the files beside it too", () => {
+    const root = join(tmp, "elsewhere");
+    mkdirSync(root);
+    writeFileSync(join(root, DB_FILE), "notes");
+    expect(() => openLibrary(root).close()).toThrow(/together with any -journal, -wal or -shm file beside it/);
+  });
+
   it("is refused and left as it was when it is all zeros", () => {
     const root = join(tmp, "elsewhere");
     mkdirSync(root);
@@ -231,6 +238,14 @@ describe("a library.db that is not ours", () => {
     expect(() => openLibrary(root).close()).toThrow(`${DB_FILE}${suffix} is there without`);
     expect(readdirSync(root)).toEqual([DB_FILE + suffix]);
     expect(readFileSync(join(root, DB_FILE + suffix), "utf8")).toBe("theirs");
+  });
+
+  it("keeps its -journal file, and builds no index, when only library.db was moved away under an open library", () => {
+    renameSync(dbPath(), join(tmp, "moved.db"));
+    writeFileSync(dbPath() + "-journal", "theirs");
+    expect(() => lib.list()).toThrow(`${DB_FILE}-journal is there without`);
+    expect(readdirSync(lib.root)).not.toContain(DB_FILE);
+    expect(readFileSync(dbPath() + "-journal", "utf8")).toBe("theirs");
   });
 
   it("is refused when it is written over a marked index that replaced an open one made before the application id", () => {

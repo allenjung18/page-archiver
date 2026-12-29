@@ -117,7 +117,7 @@ const SIDE_FILES = ["-journal", "-wal", "-shm"];
 function assertNoneLeftBehind(path: string): void {
   const left = SIDE_FILES.find((suffix) => existsSync(path + suffix));
   if (left === undefined || existsSync(path)) return;
-  throw new Error(`${path}${left} is there without ${DB_FILE}, and a new index would destroy it: put it with the file it belongs to, or delete it if that was a page-archiver index`);
+  throw new Error(`${path}${left} is there without ${DB_FILE}, and a new index could destroy it: put it with the file it belongs to, or delete it if that was a page-archiver index`);
 }
 
 function keptName(path: string): string | undefined {

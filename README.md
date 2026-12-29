@@ -150,7 +150,7 @@ one is built. `<time>` is when the damaged file was made. The renamed file still
 the pages; it is yours to delete. A `library.db` that belongs to another program, or that is too
 damaged to tell whose it is, is refused: choose another folder, or move it away yourself, together
 with any `-journal`, `-wal` or `-shm` file beside it, then run the command again. One of those left
-without its `library.db` is refused too, since a new index would destroy it; if you deleted the
+without its `library.db` is refused too, since a new index could destroy it; if you deleted the
 index, delete it as well. `library.db.lock` is a small file that holds no data; it keeps two
 commands from doing that rename at once.
 

@@ -355,24 +355,25 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   on to SQLite, as the first build can write other pages before that one, and so does an
   application id of 0: SQLite may then delete side files that are not its own before the file is
   refused. A side file with no `library.db` stops the open (`assertNoneLeftBehind`), as SQLite
-  would delete it beside a new one. Nothing may open a library while its own process has a
-  transaction open on the same one: closing the header read drops that process's locks. An index
-  that SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on stderr,
-  then renames it, side files first, to `library.db.bad-<birth time>-<inode>`, if it is still
-  the file that failed (by inode) and its header carries `APPLICATION_ID`, or carries 0 and the
-  file was opened, or already being set aside, as an index made before the id; a header that
-  shows neither is refused, and a file that has since been replaced is left alone and opened. It
-  holds a write lock on `library.db.lock` meanwhile, so two processes cannot move each other's
-  file, and the name is the file's own, so a run cut short is finished by the next open, which
-  finds a kept side file under that name (`isHalfSetAside`). A kept file is never overwritten.
-  An open library runs every query through `Index.run`, which opens `library.db` again when
-  another process has replaced it, and sets it aside and rebuilds when a query finds it damaged.
-  A current index is opened with no lock (a read-only command never waits for a writer). A
-  rebuild scans the folders before it takes the write lock (`BEGIN IMMEDIATE`), so the parse of
-  every capture holds up no other writer, and then reads each folder's `meta.json` again, so a
-  tag written during the scan is kept: a row whose folder appeared after the scan is kept, a
-  scanned folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`,
-  `removeIndexed`, a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
+  deletes a journal or write-ahead file it finds beside a new one. Nothing may open a library
+  while its own process has a transaction open on the same one: closing the header read drops
+  that process's locks. An index that SQLite cannot read or reports as corrupt is never deleted:
+  `setAside` says so on stderr, then renames it, side files first, to `library.db.bad-<birth
+  time>-<inode>`, if it is still the file that failed (by inode) and its header carries
+  `APPLICATION_ID`, or carries 0 and the file was opened as an index made before the id, or a
+  set-aside of it was cut short (known from the kept file names alone); a header that shows
+  neither is refused, and a file that has since been replaced is left alone and opened. It holds
+  a write lock on `library.db.lock` meanwhile, so two processes cannot move each other's file,
+  and the name is the file's own, so a run cut short is finished by the next open, which finds a
+  kept side file under that name (`isHalfSetAside`). A kept file is never overwritten. An open
+  library runs every query through `Index.run`, which opens `library.db` again when another
+  process has replaced it, and sets it aside and rebuilds when a query finds it damaged. A
+  current index is opened with no lock (a read-only command never waits for a writer). A rebuild
+  scans the folders before it takes the write lock (`BEGIN IMMEDIATE`), so the parse of every
+  capture holds up no other writer, and then reads each folder's `meta.json` again, so a tag
+  written during the scan is kept: a row whose folder appeared after the scan is kept, a scanned
+  folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
+  a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
   read first would fail at once, as SQLite will not wait to make a read a write while another
   process holds the write lock. The index uses SQLite's default rollback journal (a
