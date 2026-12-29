@@ -115,10 +115,24 @@ const notOurs = (path: string) =>
 
 const SIDE_FILES = ["-journal", "-wal", "-shm"];
 
-function assertNoneLeftBehind(path: string): void {
-  const left = SIDE_FILES.find((suffix) => existsSync(path + suffix));
-  if (left === undefined || existsSync(path)) return;
-  throw new Error(`${path}${left} is there without ${DB_FILE}, and a new index could destroy it: put it with the file it belongs to, or delete it if that was a page-archiver index`);
+function findOrCreate(path: string): bigint {
+  for (;;) {
+    const found = inodeOf(path);
+    if (found !== undefined) return found;
+    const left = SIDE_FILES.find((suffix) => existsSync(path + suffix));
+    if (left === undefined) return createEmpty(path);
+    if (!existsSync(path + left) || existsSync(path)) continue;
+    throw new Error(`${path}${left} is there without ${DB_FILE}, and a new index could destroy it: put it with the file it belongs to, or delete it if that was a page-archiver index`);
+  }
+}
+
+function openFound(path: string, inode: bigint): Database.Database | undefined {
+  try {
+    return new Database(path, { fileMustExist: true });
+  } catch (err) {
+    if (inodeOf(path) === inode) throw err;
+    return undefined;
+  }
 }
 
 function keptName(path: string): string | undefined {
@@ -207,31 +221,30 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   const timeoutMs = Math.max(0, Math.floor(busyTimeoutMs));
   let { db, inode, unmarked } = open();
 
-  function canRetry(err: unknown, used: bigint, on: Database.Database | undefined): boolean {
+  function canRetry(err: unknown, used: bigint, on: Database.Database): boolean {
     const movedAway = ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR") && inodeOf(path) !== used;
     if (movedAway || isLost(err)) return true;
-    return on !== undefined && isSqlError(err instanceof QueryError ? err.cause : err) && holds(on, hasBrokenText);
+    return isSqlError(err instanceof QueryError ? err.cause : err) && holds(on, hasBrokenText);
   }
 
   function open(): { db: Database.Database; inode: bigint; unmarked: boolean } {
     for (let attempt = 0; ; attempt++) {
-      assertNoneLeftBehind(path);
-      const before = inodeOf(path) ?? createEmpty(path);
+      const before = findOrCreate(path);
       assertMayOpen(path);
       if (isHalfSetAside(path)) {
         setAside(path, before, true, timeoutMs);
         continue;
       }
-      let opened: Database.Database | undefined;
+      const opened = openFound(path, before);
+      if (!opened) continue;
       try {
-        opened = new Database(path);
         opened.pragma(`busy_timeout = ${timeoutMs}`);
         ensureIndex(opened, root);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {
         const retry = attempt === 0 && canRetry(err, before, opened);
-        const knownOurs = retry && opened !== undefined && holds(opened, isOurs);
-        opened?.close();
+        const knownOurs = retry && holds(opened, isOurs);
+        opened.close();
         if (!retry) throw err;
         setAside(path, before, knownOurs, timeoutMs);
       }

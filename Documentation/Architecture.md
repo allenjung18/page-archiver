@@ -378,8 +378,11 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   untouched, since SQLite can play a journal into a file it cannot read. A header of zeros goes
   on to SQLite, as the first build can write other pages before that one, and so does an
   application id of 0: SQLite may then delete side files that are not its own before the file is
-  refused. A side file with no `library.db` stops the open (`assertNoneLeftBehind`), as SQLite
-  deletes a journal or write-ahead file it finds beside a new one. Nothing may open a library
+  refused. A side file with no `library.db` stops the open (`findOrCreate`), as SQLite deletes a
+  journal or write-ahead file it finds beside a new one. Only `findOrCreate` makes that file, right
+  after it looked for side files, and it looks again before it refuses, since another process may
+  be making or moving the two; SQLite is told to open a file that is there, never to make one, and
+  one moved away before that is looked for again. Nothing may open a library
   while its own process has a transaction open on the same one: closing the header read drops
   that process's locks. An index that SQLite cannot read or reports as corrupt is never deleted:
   `setAside` says so on stderr, then renames it, side files first, to `library.db.bad-<birth

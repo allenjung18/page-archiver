@@ -1,4 +1,4 @@
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,11 @@ vi.mock("node:fs", async (importOriginal) => {
       const found = real.existsSync(path);
       if (found) probe.looking?.(path);
       return found;
+    },
+    statSync: (path: string, options: object) => {
+      const stat = real.statSync(path, options);
+      if (stat) probe.looking?.(path);
+      return stat;
     },
     openSync: (path: string, flags: string) => {
       const first = probe.opening[flags];
@@ -435,6 +440,46 @@ describe("an index that cannot be used", () => {
     };
     openLibrary(root).close();
     expect(readdirSync(root)).toEqual([DB_FILE]);
+  });
+
+  it.each([
+    ["is moved away with its journal", [DB_FILE, `${DB_FILE}-journal`]],
+    ["has been moved away and its journal follows", [`${DB_FILE}-journal`]],
+  ])("is made anew when library.db %s while a library is opened", (_, names) => {
+    const root = join(tmp, "fresh");
+    mkdirSync(root);
+    for (const name of names) writeFileSync(join(root, name), "");
+    probe.looking = (path) => {
+      if (path !== join(root, `${DB_FILE}-journal`) && path !== join(root, DB_FILE)) return;
+      probe.looking = null;
+      for (const name of names) renameSync(join(root, name), join(tmp, name));
+    };
+    openLibrary(root).close();
+    expect(readdirSync(root)).toEqual([DB_FILE]);
+  });
+
+  it.each<[string, (move: () => void) => void]>([
+    ["once it was seen to be there", (move) => (probe.looking = (path) => path === dbPath() && move())],
+    ["just before its header is read", (move) => (probe.opening["r"] = move)],
+  ])("is not made anew beside the journal it leaves when it is moved away alone %s", (_, when) => {
+    lib.close();
+    const journal = `${dbPath()}-journal`;
+    writeFileSync(journal, "theirs");
+    when(() => {
+      probe.looking = null;
+      renameSync(dbPath(), join(tmp, "moved.db"));
+    });
+    expect(() => openLibrary(lib.root).close()).toThrow(`${DB_FILE}-journal is there without`);
+    expect(readdirSync(lib.root)).not.toContain(DB_FILE);
+    expect(readFileSync(journal, "utf8")).toBe("theirs");
+  });
+
+  it("is reported, and not tried for ever, when it can no longer be opened after its header was read", () => {
+    lib.close();
+    probe.opening["r"] = () => {
+      probe.looking = (path) => path === dbPath() && chmodSync(path, 0);
+    };
+    expect(() => openLibrary(lib.root).close()).toThrow("unable to open database file");
   });
 
   it("is built again when another process moves it away just before its header is read", () => {
