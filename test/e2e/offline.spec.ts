@@ -735,7 +735,7 @@ test("a secret field that the page lays bare while the picture is made costs the
     }
     const scrolls = () => page.evaluate(() => {
       const inner = (document.getElementById("host")?.shadowRoot?.getElementById("inner") ?? document.getElementById("inner"))!;
-      return [Reflect.get(Element.prototype, "scrollLeft", inner) as number, inner.scrollTop, scrollX, scrollY].map(Math.round);
+      return [Reflect.get(Element.prototype, "scrollLeft", inner) as number, Reflect.get(Element.prototype, "scrollTop", inner) as number, scrollX, scrollY].map(Math.round);
     });
     const far = sized("display: block; width: 3000px; height: 900px");
     const scroller = (inside: string) => `<div id="inner" style="width: 300px; height: 200px; overflow: auto; scroll-behavior: smooth">${inside}</div>`;
@@ -746,7 +746,7 @@ test("a secret field that the page lays bare while the picture is made costs the
       scroller(sized("display: block; min-height: 900px; transition: all 9s")),
       `<div id="inner" style="width: 300px; height: 200px; overflow: auto"><form>${far}<input name="parentElement" type="hidden"></form></div>`,
       `<form id="inner" style="width: 300px; height: 200px; overflow: auto">${far}<input name="scrollTo" type="hidden"></form>`,
-      `<form id="inner" style="width: 300px; height: 200px; overflow: auto">${far}<input name="scrollLeft" type="hidden"></form>`,
+      `<form id="inner" style="width: 300px; height: 200px; overflow: auto">${far}<input name="scrollLeft" type="hidden"><input name="scrollTop" type="hidden"></form>`,
       `${scroller('<div id="host"></div>')}<script>host.attachShadow({ mode: "open" }).innerHTML = '<form>${far}<input name="parentNode" type="hidden"></form>'</script>`,
       `<iframe id="other"></iframe>${scroller("")}<script>
         const moved = other.contentDocument.createElement("div");
@@ -802,6 +802,25 @@ test("a secret field that the page lays bare while the picture is made costs the
     const manual = `<div id="host">${plain}</div><script>const root = host.attachShadow({ mode: "closed", slotAssignment: "manual" }); root.innerHTML = '<style>::slotted(input) { ${NONE} }</style><slot></slot>'; root.querySelector("slot").assign(pin)</script>`;
     await expect(during(manual, "0")(), "a slot no attribute undoes").rejects.toThrow(UNHIDDEN);
     await expect(during(`<meta http-equiv="Content-Security-Policy" content="style-src 'none'">${inSlot}`, "0")(), "a slot guard the page's policy blocks").rejects.toThrow(UNHIDDEN);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a page that has its own Document and Node still gets its picture", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.setContent("<p>No secret here</p><script>const Document = () => 1</script>");
+    expect(await withSecretsHidden(page, serializerBundle(), async () => "shot")).toBe("shot");
+    await page.setContent(`<div id="outer" style="width: 300px; height: 200px; overflow: auto"><div id="host"></div></div><script>
+      host.attachShadow({ mode: "open" }).innerHTML = '<input name="pin" type="date" style="display: block; height: 900px" value="2580-02-08">';
+      outer.scrollTop = 9999;
+      window.Node = class {}</script>`);
+    const top = () => page.evaluate(() => document.getElementById("outer")!.scrollTop);
+    const before = await top();
+    expect(before).toBeGreaterThan(600);
+    expect(await withSecretsHidden(page, serializerBundle(), top)).toBe(before);
   } finally {
     await context.close();
   }

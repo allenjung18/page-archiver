@@ -70,13 +70,15 @@ function restyle(el: HTMLElement, styles: Record<string, string>, undo: (() => v
   }
 }
 
+const FRAGMENT = 11;
+
 function own<K extends keyof Element>(el: Element, name: K): Element[K] {
   return Reflect.get(Element.prototype, name, el) as Element[K];
 }
 
 function above(el: Element): Element | null {
   const root = own(el, "parentNode");
-  return own(el, "assignedSlot") ?? own(el, "parentElement") ?? (root?.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? (root as ShadowRoot).host : null);
+  return own(el, "assignedSlot") ?? own(el, "parentElement") ?? (root?.nodeType === FRAGMENT ? (root as ShadowRoot).host : null);
 }
 
 function keepScroll(field: Element): () => void {
@@ -129,7 +131,6 @@ function setAttribute(el: Element, name: string, value: string, undo: (() => voi
 }
 
 export function hideSecretFields(doc: Document = document): SecretMask {
-  const view = (Reflect.get(Document.prototype, "defaultView", doc) as Window | null) ?? window;
   const undo: (() => void)[] = [];
   const guards = new Map<ShadowRoot, { style: HTMLStyleElement; rules: string | undefined }>();
   const noSlot = `${NO_SLOT}${Math.random().toString(36).slice(2)}`;
@@ -164,12 +165,12 @@ export function hideSecretFields(doc: Document = document): SecretMask {
     return outer.getAttribute("slot") === noSlot && roots.every(guarded);
   };
   const holds = (el: HTMLElement, name: string, value: string) =>
-    el.style.getPropertyValue(name) === value && el.style.getPropertyPriority(name) === "important" && view.getComputedStyle(el).getPropertyValue(name) === value;
+    el.style.getPropertyValue(name) === value && el.style.getPropertyPriority(name) === "important" && window.getComputedStyle(el).getPropertyValue(name) === value;
   let count = 0;
   try {
     for (const field of secretFields(doc)) {
       const blank = drawnByPage(field);
-      const box = blank ? emptied(field, view.getComputedStyle(field)) : {};
+      const box = blank ? emptied(field, window.getComputedStyle(field)) : {};
       setAttribute(field, MASK_ATTRIBUTE, blank ? "blank" : "", undo);
       for (const part of parts(field)) restyle(part, { [SECURITY]: "disc", ...(part === field ? box : {}) }, undo);
       guardSlots(field);
