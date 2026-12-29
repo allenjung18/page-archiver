@@ -10,6 +10,7 @@
   form { display: grid; grid-template-columns: 160px 1fr; gap: 12px 16px; align-items: center; padding: 20px; background: #fff; border-radius: 8px; }
   input[type=text], textarea, select { font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
   textarea { height: 72px; }
+  .twin { font: inherit; padding: 6px 8px; width: 100%; box-sizing: border-box; }
   .list { height: 160px; overflow: auto; margin-top: 24px; border: 1px solid #bbb; background: #fff; }
   .list div { height: 40px; padding: 0 12px; line-height: 40px; border-bottom: 1px solid #eee; }
   .list div:nth-child(odd) { background: #eef4fb; }
@@ -24,6 +25,10 @@
   <form>
     <label for="name">Name</label><input id="name" type="text" value="the default">
     <label for="secret">Password</label><input id="secret" type="password">
+    <label for="shown">Shown password</label><input id="shown" class="twin" type="text" autocomplete="current-password">
+    <label for="shown-dots">The same, as dots</label><input id="shown-dots" class="twin" type="password">
+    <label for="ref">Reference</label><input id="ref" class="twin" type="text">
+    <label for="ref-dots">The same, as dots</label><input id="ref-dots" class="twin" type="password">
     <label>Newsletter</label><span><input id="news" type="checkbox"> weekly <input id="terms" type="checkbox" checked> terms</span>
     <label>Plan</label><span><input type="radio" name="plan" id="free" checked> free <input type="radio" name="plan" id="pro"> pro</span>
     <label for="size">Size</label><select id="size"><option>small</option><option>medium</option><option>large</option></select>
@@ -43,6 +48,10 @@
   // what a reader would have done: typed, ticked, chosen, opened, scrolled
   document.getElementById("name").value = "Ada Lovelace";
   document.getElementById("secret").value = "hunter2-never-archived";
+  document.getElementById("shown").value = "jqx-jqx-jqx-jqxj";
+  document.getElementById("shown-dots").value = "sixteen-as-dots!";
+  document.getElementById("ref").value = "4111 1111 1111 1111";
+  document.getElementById("ref-dots").value = "nineteen-as-dots-!!";
   document.getElementById("news").checked = true;
   document.getElementById("terms").checked = false;
   document.getElementById("pro").checked = true;

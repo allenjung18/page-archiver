@@ -1,10 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inflateSync } from "node:zlib";
 import { expect, test, type Browser } from "@playwright/test";
+import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
+import { serializerBundle } from "../../packages/core/src/capture.ts";
+import { screenshotPng, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
 import { diffScreenshots } from "./compare.ts";
-import { fixtureUrl } from "./env.ts";
+import { fixtureUrl, VIEWPORT } from "./env.ts";
 import { LIVE_BROKEN, LIVE_DISMISS, screenshotLive } from "./live.ts";
 import { openOffline } from "./offline.ts";
 
@@ -294,6 +298,7 @@ const FIXTURES: Record<string, Fixture> = {
     check(html) {
       expect(html).toMatch(/<input id="name" type="text" value="Ada Lovelace">/);
       expect(html).not.toContain("hunter2");
+      expect(html).not.toMatch(/jqx|4111/);
       expect(html).toMatch(/<input id="news" type="checkbox" checked="">/);
       expect(html).toMatch(/<input id="terms" type="checkbox">/);
       expect(html).toMatch(/<input type="radio" name="plan" id="pro" checked="">/);
@@ -365,3 +370,147 @@ for (const [fixture, spec] of Object.entries(FIXTURES)) {
     expect(diff.ratio, diff.detail).toBeLessThanOrEqual(spec.maxDiff ?? MAX_DIFF);
   });
 }
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function inside(png: PNG, box: Box): string {
+  const rows: string[] = [];
+  for (let y = Math.ceil(box.y) + 3; y < Math.floor(box.y + box.height) - 3; y++) {
+    const from = (png.width * y + Math.ceil(box.x) + 3) * 4;
+    rows.push(png.data.subarray(from, from + (Math.floor(box.width) - 6) * 4).toString("hex"));
+  }
+  return rows.join("\n");
+}
+
+function pdfCharacters(pdf: Buffer): string {
+  let chars = "";
+  for (const m of pdf.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let text: string;
+    try {
+      text = inflateSync(Buffer.from(m[1]!, "latin1")).toString("latin1");
+    } catch {
+      continue;
+    }
+    for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+      for (const pair of block[1]!.matchAll(/<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]{4})>/g)) chars += String.fromCharCode(parseInt(pair[1]!, 16));
+    }
+    for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+      for (const range of block[1]!.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]{4})>/g)) {
+        const first = parseInt(range[3]!, 16);
+        for (let i = 0; i <= parseInt(range[2]!, 16) - parseInt(range[1]!, 16); i++) chars += String.fromCharCode(first + i);
+      }
+    }
+  }
+  return chars;
+}
+
+const TWINS = ["shown", "shown-dots", "ref", "ref-dots", "name"] as const;
+
+test("a secret field is dots in the screenshot and the PDF, and the page is left as it was", async ({ browser }, testInfo) => {
+  const url = fixtureUrl("form-state");
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  const at = {} as Record<(typeof TWINS)[number], Box>;
+  try {
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: "load" });
+    for (const id of TWINS) at[id] = (await page.locator(`#${id}`).boundingBox())!;
+    await page.evaluate(() => {
+      const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+      for (const type of ["input", "change"]) document.addEventListener(type, () => seen.push(type), true);
+    });
+    const state = () =>
+      page.evaluate(() => ({
+        typed: Array.from(document.querySelectorAll("input, textarea"), (f) => (f as HTMLInputElement).value),
+        markup: document.documentElement.outerHTML,
+        sheets: document.adoptedStyleSheets.length,
+        events: (window as unknown as { seen: string[] }).seen,
+      }));
+    const plain = PNG.sync.read(await screenshotPng(page));
+    const before = await state();
+    expect(before.events).toEqual([]);
+    expect(inside(plain, at.shown), "the fixture can tell text from dots").not.toBe(inside(plain, at["shown-dots"]));
+    expect(inside(plain, at.ref)).not.toBe(inside(plain, at["ref-dots"]));
+
+    const hidden = PNG.sync.read(await withSecretsHidden(page, serializerBundle(), () => screenshotPng(page)));
+    expect(inside(hidden, at.shown), "a password shown as text").toBe(inside(hidden, at["shown-dots"]));
+    expect(inside(hidden, at.ref), "a typed card number").toBe(inside(hidden, at["ref-dots"]));
+    expect(inside(hidden, at.name), "an ordinary field").toBe(inside(plain, at.name));
+    expect(await state()).toEqual(before);
+    expect(PNG.sync.read(await screenshotPng(page)).data.equals(plain.data), "the page looks as it did").toBe(true);
+
+    const failed = withSecretsHidden(page, serializerBundle(), async () => {
+      expect(await page.locator("[data-page-archiver-masked]").count()).toBe(5);
+      throw new Error("the shot failed");
+    });
+    await expect(failed).rejects.toThrow("the shot failed");
+    expect(await state()).toEqual(before);
+  } finally {
+    await context.close();
+  }
+
+  const archive = await capture(url, { outDir: testInfo.outputPath("capture"), browser });
+  expect(archive.warnings).toEqual([]);
+  const shot = PNG.sync.read(archive.png!);
+  expect(inside(shot, at.shown)).toBe(inside(shot, at["shown-dots"]));
+  expect(inside(shot, at.ref)).toBe(inside(shot, at["ref-dots"]));
+  const printed = pdfCharacters(archive.pdf!);
+  expect(printed, "what an ordinary field holds is printed").toContain("L");
+  expect(printed, "no letter of the shown password is").not.toMatch(/[jqx]/);
+  expect(archive.mhtml).not.toMatch(/jqx|4111|data-page-archiver-masked/);
+});
+
+test("secret fields in a frame, in a shadow tree and in a select are hidden, and only while the shot is taken", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  try {
+    const page = await context.newPage();
+    await page.setContent(`<input id="top" autocomplete="cc-number" value="typed"><input id="city" value="typed">
+      <input id="empty" name="password" placeholder="Password"><input id="box" type="checkbox" name="pin" checked>
+      <input id="send" type="submit" name="pin" value="Send"><input id="file" type="file">
+      <textarea id="area" name="passcode">typed</textarea><select id="pick" name="pin"><option>1234</option></select>
+      <div id="host"></div><iframe srcdoc='<input autocomplete="current-password" value="typed">'></iframe>
+      <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<input name="pin" value="1234">';</script>`);
+    await page.frameLocator("iframe").locator("input").waitFor();
+    const security = () =>
+      page.evaluate(() => {
+        const of = (el: Element) => getComputedStyle(el).getPropertyValue("-webkit-text-security");
+        const frame = document.querySelector("iframe")!.contentDocument!;
+        const shadow = document.getElementById("host")!.shadowRoot!;
+        return {
+          fields: ["top", "city", "empty", "box", "send", "file", "area", "pick"].map((id) => `${id}: ${of(document.getElementById(id)!)}`),
+          frame: of(frame.querySelector("input")!),
+          shadow: of(shadow.querySelector("input")!),
+          sheets: [document, frame, shadow].map((root) => root.adoptedStyleSheets.length),
+        };
+      });
+    const shown = { fields: ["top: none", "city: none", "empty: none", "box: none", "send: none", "file: none", "area: none", "pick: none"], frame: "none", shadow: "none", sheets: [0, 0, 0] };
+    expect(await security()).toEqual(shown);
+    const during = await withSecretsHidden(page, serializerBundle(), security);
+    expect(during).toEqual({ fields: ["top: disc", "city: none", "empty: disc", "box: none", "send: none", "file: none", "area: disc", "pick: disc"], frame: "disc", shadow: "disc", sheets: [1, 1, 1] });
+    expect(await security()).toEqual(shown);
+
+    let shot = false;
+    const unhidden = withSecretsHidden(page, "throw new Error('no serializer')", async () => (shot = true));
+    await expect(unhidden, "no shot of a page whose fields could not be hidden").rejects.toThrow("no serializer");
+    expect(shot).toBe(false);
+
+    const dropsFrames = "document.querySelector('iframe')?.remove(); var PageArchiverSerializer = { hideSecretFields: () => () => undefined };";
+    expect(await withSecretsHidden(page, dropsFrames, async () => "shot"), "a frame that went away is no reason to skip the shot").toBe("shot");
+  } finally {
+    await context.close();
+  }
+});
+
+test("the screenshot and the PDF are each made without the other, and no PDF in a headed browser", async ({ browser }, testInfo) => {
+  const only = (extras: { png: boolean; pdf: boolean }, headed = false) =>
+    capture(fixtureUrl("plain-article"), { outDir: testInfo.outputPath(JSON.stringify(extras) + headed), browser, headed, extras: { reader: false, mhtml: false, ...extras } });
+  const made = (a: Archive) => ({ png: a.png !== undefined, pdf: a.pdf !== undefined, warnings: a.warnings });
+  expect(made(await only({ png: true, pdf: false }))).toEqual({ png: true, pdf: false, warnings: [] });
+  expect(made(await only({ png: false, pdf: true }))).toEqual({ png: false, pdf: true, warnings: [] });
+  expect(made(await only({ png: true, pdf: true }, true))).toEqual({ png: true, pdf: false, warnings: ["no PDF: Chromium prints PDFs only when headless"] });
+  expect(made(await only({ png: false, pdf: true }, true))).toEqual({ png: false, pdf: false, warnings: ["no PDF: Chromium prints PDFs only when headless"] });
+});

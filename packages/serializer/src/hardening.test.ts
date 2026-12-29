@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { canvasToImage, CANVAS_ATTRIBUTE, readCanvas } from "./canvas.ts";
 import { snapshot } from "./snapshot.ts";
 import { freezeFormState } from "./state.ts";
+import { hideSecretFields, MASK_ATTRIBUTE } from "./mask.ts";
 import { ADOPTED_ATTRIBUTE, adoptedStyles, styleElementText } from "./styles.ts";
 
 beforeEach(() => {
@@ -448,5 +449,45 @@ describe("shadow DOM", () => {
     document.body.innerHTML = `<x-closed id="h">light</x-closed>`;
     document.getElementById("h")!.attachShadow({ mode: "closed" }).innerHTML = "<b>hidden</b>";
     expect(snapshot().html).not.toContain("<template");
+  });
+});
+
+describe("hiding secret fields for a picture of the page", () => {
+  const marked = () => Array.from(document.querySelectorAll(`[${MASK_ATTRIBUTE}]`), (el) => el.id);
+
+  it("marks the fields whose value is withheld, styles them with a sheet of its own, and undoes both", () => {
+    document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="city"><input id="c"><textarea id="d" name="passcode"></textarea>
+      <select id="e" autocomplete="cc-exp-month"><option>07</option></select><input id="f" type="checkbox" name="pin">
+      <input id="g" type="submit" name="pin" value="Send"><textarea id="h"></textarea><textarea id="i"></textarea>`;
+    (document.getElementById("h") as unknown as HTMLTextAreaElement).value = "4111-1111-1111-1111";
+    (document.getElementById("i") as unknown as HTMLTextAreaElement).value = "4111-1111-1111-1112";
+    (document.getElementById("c") as unknown as HTMLInputElement).value = "4111 1111 1111 1111";
+    const own = new CSSStyleSheet();
+    document.adoptedStyleSheets = [own];
+    const show = hideSecretFields();
+    expect(marked()).toEqual(["a", "c", "d", "e", "h"]);
+    expect(document.adoptedStyleSheets).toHaveLength(2);
+    expect(document.adoptedStyleSheets[0]).toBe(own);
+    show();
+    expect(marked()).toEqual([]);
+    expect(document.adoptedStyleSheets).toEqual([own]);
+  });
+
+  it("leaves a page with no secret field untouched", () => {
+    document.body.innerHTML = `<input name="city" value="typed">`;
+    const before = document.documentElement.outerHTML;
+    hideSecretFields();
+    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expect(document.documentElement.outerHTML).toBe(before);
+  });
+
+  it("undoes what it marked when it fails partway", () => {
+    document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="pin">`;
+    document.getElementById("b")!.setAttribute = () => {
+      throw new Error("frozen element");
+    };
+    expect(() => hideSecretFields()).toThrow("frozen element");
+    expect(marked()).toEqual([]);
+    expect(document.adoptedStyleSheets).toHaveLength(0);
   });
 });

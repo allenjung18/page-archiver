@@ -10,7 +10,7 @@ import { openBrowser, type BrowserOptions } from "./browser.ts";
 import { getAttr, isElement, type Document } from "./dom.ts";
 import { captureMhtml, MHTML_FILE } from "./extras/mhtml.ts";
 import { extractReader, READER_FILE, renderReader, type ReaderView } from "./extras/reader.ts";
-import { PDF_FILE, PNG_FILE, printPdf, screenshotPng } from "./extras/shot.ts";
+import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsHidden } from "./extras/shot.ts";
 import { MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
 import { refusal } from "./hosts.ts";
 import { META_FILE, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
@@ -163,10 +163,19 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
     const extraWarnings: string[] = [];
     const warnExtra = (m: string) => extraWarnings.push(m);
     const mhtml = extras.mhtml ? await attempt("MHTML copy", warnExtra, () => captureMhtml(page)) : undefined;
-    const png = extras.png ? await attempt("screenshot", warnExtra, () => screenshotPng(page)) : undefined;
-    let pdf: Buffer | undefined;
+    const printable = extras.pdf && !opts.headed;
+    const shots =
+      extras.png || printable
+        ? await attempt("screenshot or PDF", warnExtra, () =>
+            withSecretsHidden(page, bundle, async () => ({
+              png: extras.png ? await attempt("screenshot", warnExtra, () => screenshotPng(page)) : undefined,
+              pdf: printable ? await attempt("PDF", warnExtra, () => printPdf(page)) : undefined,
+            })),
+          )
+        : undefined;
     if (extras.pdf && opts.headed) warnExtra("no PDF: Chromium prints PDFs only when headless");
-    else if (extras.pdf) pdf = await attempt("PDF", warnExtra, () => printPdf(page));
+    const png = shots?.png;
+    const pdf = shots?.pdf;
     let reader: Archive["reader"];
     if (extras.reader) {
       const view = await attempt("reader copy", warnExtra, async () => extractReader(html, snap.url || parsed.href));

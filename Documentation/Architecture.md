@@ -93,7 +93,10 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `finalizeStamp` (`stamp.ts`).
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
    (`extras/mhtml.ts`, CDP `Page.captureSnapshot`), `screenshotPng` and `printPdf`
-   (`extras/shot.ts`; no PDF when headed), and the reader copy, `extractReader` +
+   (`extras/shot.ts`; no PDF when headed), both inside `withSecretsHidden`, which runs the
+   serializer's `hideSecretFields` (`mask.ts`) in every frame and undoes it afterwards: the
+   fields `hidesValue` matches get a marker attribute and an adopted sheet that draws them
+   as dots; and the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
 9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, after removing an

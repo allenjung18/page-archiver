@@ -124,8 +124,12 @@ What the serializer freezes from the live page, not the HTML source:
   password shown as plain text by a "show password" button in a field with none of these
   hints cannot be told from an ordinary one, and a lowercase compound such as `pincode`
   is not split. The `value` a page gives a checkbox, a radio button or a
-  button is the page's own and is kept. This rule covers the HTML only: the screenshot, PDF and MHTML
-  copies record the page as the browser shows or serializes it.
+  button is the page's own and is kept. The screenshot and the PDF show the same fields as
+  dots, the way a password field looks: they are restyled while the two are made and
+  never emptied, so the page keeps what was typed, and a field inside a closed shadow
+  tree is not reached. When the fields cannot be restyled, neither picture is made and the
+  capture says so. The MHTML copy is the browser's own serialization: it holds no typed
+  value, but it keeps a `value` the page's own markup gives a field.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one

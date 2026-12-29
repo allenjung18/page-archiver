@@ -6,3 +6,4 @@ export { ADOPTED_ATTRIBUTE, adoptedStyles, cssomText, styleElementText } from ".
 export { CANVAS_ATTRIBUTE, canvasToImage, readCanvas } from "./canvas.ts";
 export { openShadowRoot, shadowTemplate } from "./shadow.ts";
 export { freezeFormState, planScroll } from "./state.ts";
+export { hideSecretFields, MASK_ATTRIBUTE } from "./mask.ts";

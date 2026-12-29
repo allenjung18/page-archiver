@@ -51,9 +51,25 @@ function isCardNumber(value: string): boolean {
   return sum % 10 === 0;
 }
 
+export function hidesValue(field: Element): boolean {
+  switch (field.localName) {
+    case "input": {
+      const type = (field.getAttribute("type") ?? "text").toLowerCase();
+      if (CHECKABLE_INPUT_TYPES.has(type) || BUTTON_INPUT_TYPES.has(type)) return false;
+      return holdsSecret(field, type) || isCardNumber((field as HTMLInputElement).value);
+    }
+    case "textarea":
+      return holdsSecret(field, "") || isCardNumber((field as HTMLTextAreaElement).value);
+    case "select":
+      return holdsSecret(field, "");
+    default:
+      return false;
+  }
+}
+
 export function inSecretSelect(el: Element): boolean {
   const select = el.closest("select");
-  return select !== null && holdsSecret(select, "");
+  return select !== null && hidesValue(select);
 }
 
 export function freezeFormState(live: Element, clone: Element): void {
@@ -63,15 +79,13 @@ export function freezeFormState(live: Element, clone: Element): void {
       const type = (input.getAttribute("type") ?? "text").toLowerCase();
       if (CHECKABLE_INPUT_TYPES.has(type)) toggle(clone, "checked", input.checked);
       else if (BUTTON_INPUT_TYPES.has(type)) break;
-      else if (holdsSecret(input, type) || isCardNumber(input.value)) clone.removeAttribute("value");
+      else if (hidesValue(input)) clone.removeAttribute("value");
       else clone.setAttribute("value", input.value);
       break;
     }
-    case "textarea": {
-      const typed = (live as HTMLTextAreaElement).value;
-      clone.textContent = holdsSecret(live, "") || isCardNumber(typed) ? "" : typed;
+    case "textarea":
+      clone.textContent = hidesValue(live) ? "" : (live as HTMLTextAreaElement).value;
       break;
-    }
     case "option":
       toggle(clone, "selected", !inSecretSelect(live) && (live as HTMLOptionElement).selected);
       break;
