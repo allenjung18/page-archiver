@@ -42,7 +42,6 @@ export interface SearchHit extends PageRecord {
 export class QueryError extends Error {}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export function toFtsQuery(query: string): string {
   const parts: string[] = [];
@@ -86,8 +85,9 @@ function where(filters: Filters, alias: string): { sql: string[]; params: unknow
   for (const [key, op] of [["since", ">="], ["until", "<="]] as const) {
     const at = filters[key];
     if (at === undefined) continue;
-    const instant = INSTANT.test(at);
-    if (!(instant || DAY.test(at)) || Number.isNaN(Date.parse(instant ? at : `${at}T00:00:00Z`))) throw new QueryError(`--${key} takes a day as YYYY-MM-DD: ${at}`);
+    const instant = at.includes("T");
+    const start = instant ? at : `${at}T00:00:00.000Z`;
+    if (!DAY.test(at.split("T")[0]!) || Number.isNaN(Date.parse(start)) || new Date(start).toISOString() !== start) throw new QueryError(`--${key} takes a day as YYYY-MM-DD: ${at}`);
     sql.push(`${instant ? `${alias}.captured_at` : `substr(${alias}.captured_at, 1, 10)`} ${op} ?`);
     params.push(at);
   }
