@@ -317,6 +317,7 @@ describe("form state", () => {
       ["getElementById with one that answers with no element", [["own", "getElementById", () => ({})]]],
       ["getElementById with one that answers with another element", [["own", "getElementById", () => document.head]]],
       ["getElementById with one that answers from another tree", [["own", "getElementById", () => stray]]],
+      ["getElementById with one that answers with a made-up element", [["own", "getElementById", () => ({ getAttribute: () => "a", getRootNode: () => document.querySelector("#host")?.shadowRoot ?? document, childNodes: [] })]]],
       ["querySelector with one that throws", [["own", "querySelector", throws]]],
     ])("withholds and masks a field its label marks as secret: %s", (_what, replaced) => {
       const protos = labelled("Password");
@@ -557,7 +558,7 @@ describe("scroll position", () => {
   it.each([
     ["a box at its start", () => document.getElementById("box")!],
     ["the root element", () => document.documentElement],
-    ["the body", () => document.head],
+    ["the body", () => document.body],
   ])("has no plan for %s", (what, pick) => {
     document.body.innerHTML = `<div id="box"><p id="target"></p></div>`;
     placed("target", { left: 0, top: 5 });

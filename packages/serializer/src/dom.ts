@@ -14,7 +14,7 @@ export function elementById(root: Document | ShadowRoot, id: string): Element | 
       if (!Object.hasOwn(p, name)) continue;
       try {
         const el = (p as Document)[name].call(root as Document, key) as Element | null;
-        if (el && el.getAttribute("id") === id && el.getRootNode() === root) return el;
+        if (el && Element.prototype.getAttribute.call(el, "id") === id && Node.prototype.getRootNode.call(el) === root) return el;
         answered = true;
       } catch (err) {
         failure = err;
