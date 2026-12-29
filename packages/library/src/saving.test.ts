@@ -1,4 +1,5 @@
 import fs, { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  syncBuiltinESMExports();
   lib.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -48,6 +50,18 @@ const atPidCheck = (nth: number, use: () => void) => {
     if (++checks === nth) use();
     return kill(pid, signal);
   });
+};
+const whenScanning = (use: () => void) => {
+  const readdir = fs.readdirSync;
+  let started = false;
+  vi.spyOn(fs, "readdirSync").mockImplementation(((...args: Parameters<typeof readdir>) => {
+    if (!started && args[0] === join(root, "2026/05")) {
+      started = true;
+      use();
+    }
+    return readdir(...args);
+  }) as typeof readdir);
+  syncBuiltinESMExports();
 };
 const twinOf = (saved: PageRecord): PageRecord => {
   const id = "0twin0twin00";
@@ -697,8 +711,8 @@ describe("a save cut off while its files were being written", () => {
   });
 
   it.each([
-    ["before the rebuild", 1, process.pid],
-    ["after the rebuild", 2, DEAD],
+    ["while it is settled", 1, DEAD],
+    ["while it is looked at after that", 3, process.pid],
   ])("does not fail a reindex, nor is its mark reported, when the mark is cleared meanwhile: %s", (_, nth, pid) => {
     mark(unfinished, pid);
     atPidCheck(nth, () => rmSync(join(root, `.saving-${unfinished.id}-${pid}`)));
@@ -720,6 +734,31 @@ describe("a save cut off while its files were being written", () => {
     mark(unfinished, process.pid);
     expect(lib.reindex()).toEqual({ indexed: 0, skipped: [] });
     expect(hidden()).toHaveLength(1);
+  });
+
+  const list = () => {
+    writeFileSync(join(root, unfinished.dir, META_FILE), JSON.stringify({ id: unfinished.id, url: URL_, title: "Kelp in Winter", capturedAt: "2026-05-01T08:30:00.000Z" }));
+    indexEntry(lib.db, readCaptureFolder(root, unfinished.dir));
+  };
+  const unmark = () => rmSync(join(root, `.saving-${unfinished.id}-${process.pid}`));
+  const erase = () => rmSync(join(root, unfinished.dir), { recursive: true });
+  it.each([
+    ["is still running when it ends", () => {}, 0],
+    ["is listed before it ends", () => (list(), unmark()), 1],
+    ["fails before it ends", () => (erase(), unmark()), 0],
+  ])("is not reported by a reindex when its save starts during the scan and %s", (_, meanwhile, indexed) => {
+    const folder = join(root, unfinished.dir);
+    renameSync(folder, join(root, ".later"));
+    whenScanning(() => {
+      mark(unfinished, process.pid);
+      renameSync(join(root, ".later"), folder);
+    });
+    const transaction = lib.db.transaction.bind(lib.db);
+    vi.spyOn(lib.db, "transaction").mockImplementationOnce((run) => {
+      meanwhile();
+      return transaction(run);
+    });
+    expect(lib.reindex()).toEqual({ indexed, skipped: [] });
   });
 
   it("is not reported by a reindex when its mark is still being written too", () => {

@@ -451,7 +451,7 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   settles saves once the index is rebuilt, so that it knows every older copy (`settleSaves`): a folder with a
   `meta.json`, which is written last, is indexed; without one there is nothing to list, and the file
   is removed unless its process still runs. When the file does not name a folder that is there, as when it was only half written, the folder is looked up by the id at the end of its name (`markedFolder`). A `.saving-` file whose folder's `meta.json` cannot be read or names another
-  page is kept, and each reindex reports it, and its folder, unless its process still runs. `pa reindex` opens the library with
+  page is kept, and each reindex reports it, and its folder, unless its process still runs. A folder whose save started during the reindex is not reported either, whether the save is still running, has listed its page or has failed and erased the folder. `pa reindex` opens the library with
   `settleOnOpen: false`, so that no save is settled before the rebuild. A save is indexed in one write transaction that first looks for
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
