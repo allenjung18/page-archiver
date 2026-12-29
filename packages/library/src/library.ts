@@ -223,10 +223,18 @@ function listedTwin(db: Database.Database, root: string, meta: PageMeta): string
   return rows.find((row) => holdsListed(root, row))?.id ?? null;
 }
 
+function heldMeta(root: string, page: { id: string; dir: string }): PageMeta {
+  const advice = "pa reindex lists each page under the folder that holds it";
+  if (!isCaptureDir(page.dir)) throw new Error(`not tagged: ${page.dir} is not a page's folder in this library; ${advice}`);
+  const meta = readMeta(root, page.dir);
+  if (meta.id !== page.id) throw new Error(`not tagged: ${page.dir} holds page ${meta.id}, not ${page.id}; ${advice}`);
+  return meta;
+}
+
 function tagsNow(db: Database.Database, root: string, id: string): readonly string[] {
   const page = findPage(db, id);
   try {
-    return readMeta(root, page.dir).tags;
+    return heldMeta(root, page).tags;
   } catch {
     return page.tags;
   }
@@ -419,7 +427,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     let saved = false;
     const change = (db: Database.Database): string => {
       const page = findPage(db, idOrPrefix);
-      const meta = readMeta(root, page.dir);
+      const meta = heldMeta(root, page);
       const tags = normalizeTags([...meta.tags, ...addTags]).filter((t) => !drop.has(t));
       writeAtomic(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
       saved = true;

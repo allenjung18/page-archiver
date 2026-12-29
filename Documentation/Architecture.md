@@ -452,8 +452,9 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
   error says so if that fails. The same transaction names the version captured before the new one in its `versionOf`, and gives it the tags of the version before it as it is
-  then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
+  then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read or names another page, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
   later, by settling its `.saving-` file or by a reindex, keeps what its `meta.json` holds: the tags and `versionOf` it began with, unless the save stopped after that file was written again. `tag`
+  refuses a page whose folder is not one of the library's or whose `meta.json` names another page, and changes nothing (`heldMeta`); otherwise it
   reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction, so two processes tagging one page
   both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex lists them`. `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if

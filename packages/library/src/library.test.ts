@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import fs, { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, importHtml, META_FILE, type Archive, type CaptureOptions, type PageMeta } from "@page-archiver/core";
 import Database from "better-sqlite3";
@@ -362,6 +362,15 @@ describe("save", () => {
     expect(metaOf(page).tags).toEqual(["kept"]);
   });
 
+  it("takes the indexed tags of a page whose folder holds another page", async () => {
+    const { page } = await recapture((v1) => {
+      const other = lib.search("zanzibarite")[0]!;
+      lib.tag(other.id, ["not-mine"]);
+      writeFileSync(lib.pathOf(v1, META_FILE), readFileSync(lib.pathOf(other, META_FILE), "utf8"));
+    });
+    expect(page.tags).toEqual(["sea", "new"]);
+  });
+
   it("takes the tags of the latest version, though that one is dated after the capture, and stays a version of the one before it", async () => {
     const first = lib.list().find((p) => p.url === BELLS.url)!;
     await lib.importFile(file("later.html", save({ ...BELLS, body: "The bell, later.", savedAt: "2099-01-01T00:00:00Z" })), { tags: ["keepme"] });
@@ -569,6 +578,28 @@ describe("tags", () => {
     lib.tag(page.id, ["kelp"]);
     sync.mockRestore();
     expect(flushed).toEqual([{ file: inode(), listed: old }]);
+  });
+
+  it("refuses a page whose folder holds another page, and changes nothing", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const other = lib.list().find((p) => p.id !== page.id)!;
+    const held = readFileSync(lib.pathOf(other, META_FILE), "utf8");
+    writeFileSync(lib.pathOf(page, META_FILE), held);
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(`not tagged: ${page.dir} holds page ${other.id}, not ${page.id}; pa reindex lists each page under the folder that holds it`);
+    expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(held);
+    expect(lib.get(page.id).tags).toEqual(["sea"]);
+  });
+
+  it("refuses a page the index places outside the library's own folders, and changes nothing", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const outside = join(tmp, "outside");
+    renameSync(join(lib.root, page.dir), outside);
+    const held = readFileSync(join(outside, META_FILE), "utf8");
+    const dir = relative(lib.root, outside);
+    lib.db.prepare("UPDATE pages SET dir = ? WHERE id = ?").run(dir, page.id);
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(`not tagged: ${dir} is not a page's folder in this library; pa reindex lists each page under the folder that holds it`);
+    expect(readFileSync(join(outside, META_FILE), "utf8")).toBe(held);
+    expect(lib.get(page.id).tags).toEqual(["sea"]);
   });
 
   it("keeps the tags another process adds while it waits to write", () => {
