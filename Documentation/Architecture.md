@@ -403,8 +403,11 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   SQLite has already rolled back. Once it is committed, the folder is renamed, under the write lock,
   to `.deleted-<id>-<time>` and erased, or deleted again if another process has listed the page
   meanwhile. Only a `.deleted-*` folder is ever erased: the index can be rebuilt at any time, so a
-  page missing from it proves nothing. What a killed delete left is settled by the next open (unless
-  another process is using the index) or reindex: `.deleted-*` is erased, `.deleting-*` is indexed
+  page missing from it proves nothing. The page is looked up once, and each of the two steps then goes
+  through `Index.run` by its id: a step that meets a damaged or replaced index runs again on the new
+  one, after its folder was put back and listed there. What a killed delete left is settled by the
+  next open (unless another process is using the index), by an open library that opens the index
+  again, or by reindex: `.deleted-*` is erased, `.deleting-*` is indexed
   if the index has lost it and then, once that is committed, put back. One that cannot be put back
   is kept and each reindex reports it, until the cause is fixed.
 

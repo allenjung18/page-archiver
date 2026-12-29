@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, importHtml, META_FILE, type CaptureOptions, type PageMeta } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { indexEntry, removeIndexed } from "./db.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
 import { AlreadySavedError, openLibrary, type Library } from "./library.ts";
-import { QueryError, toFtsQuery } from "./search.ts";
+import { QueryError, toFtsQuery, type PageRecord } from "./search.ts";
 
 function save(opts: { url: string; title: string; site?: string; body: string; savedAt: string }): string {
   const site = opts.site ? `<meta property="og:site_name" content="${opts.site}">` : "";
@@ -947,6 +947,141 @@ describe("a delete that was killed", () => {
     } finally {
       other.close();
     }
+  });
+});
+
+describe("a delete that meets a broken or replaced index", () => {
+  const dbPath = () => join(lib.root, DB_FILE);
+  const setAside = () => readdirSync(lib.root).filter((n) => n.startsWith(`${DB_FILE}.bad-`));
+  let page: PageRecord;
+
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    page = lib.search("zanzibarite")[0]!;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function overwrite(ranges: Array<{ at: number; length: number }>): void {
+    const fd = openSync(dbPath(), "r+");
+    for (const { at, length } of ranges) writeSync(fd, Buffer.alloc(length, 0x5a), 0, length, at);
+    closeSync(fd);
+  }
+
+  const breakHeader = () => overwrite([{ at: 16, length: 52 }]);
+
+  function breakSearchText(): void {
+    const pages = lib.db.prepare("SELECT pgoffset AS at, pgsize AS length FROM dbstat WHERE name = 'pages_fts_content'").all();
+    lib.close();
+    overwrite(pages as Array<{ at: number; length: number }>);
+    lib = openLibrary(lib.root);
+  }
+
+  function atFirstCommit(run: (commit: () => void) => void): void {
+    const db = lib.db;
+    const exec = db.exec.bind(db);
+    let commits = 0;
+    db.exec = (sql) => {
+      if (sql === "COMMIT" && ++commits === 1) run(() => void exec(sql));
+      else exec(sql);
+      return db;
+    };
+  }
+
+  function expectDeleted(kept: number): void {
+    expect(existsSync(lib.pathOf(page, ""))).toBe(false);
+    expect(leftovers()).toEqual([]);
+    expect(lib.list().map((p) => p.title)).toEqual(["The Fog Bell", "Tides of the Inner Basin"]);
+    expect(setAside()).toHaveLength(kept);
+  }
+
+  it("deletes the page once when the damage is found after its folder was moved", () => {
+    breakSearchText();
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(1);
+  });
+
+  it("deletes the page it found first, though the new index lists another with the same prefix", () => {
+    const twin = page.id.slice(0, 11) + (page.id.endsWith("0") ? "1" : "0");
+    const dir = join(lib.root, `2026/05/twin-${twin}`);
+    cpSync(lib.pathOf(page, ""), dir, { recursive: true });
+    const meta = JSON.parse(readFileSync(join(dir, META_FILE), "utf8")) as PageMeta;
+    writeFileSync(join(dir, META_FILE), JSON.stringify({ ...meta, id: twin }));
+    breakSearchText();
+    expect(lib.remove(page.id.slice(0, 11)).id).toBe(page.id);
+    expect(existsSync(lib.pathOf(page))).toBe(false);
+    expect(existsSync(dir)).toBe(true);
+    expect(lib.list()).toHaveLength(3);
+    expect(leftovers()).toEqual([]);
+  });
+
+  it("finishes the delete when the index breaks once it is committed", () => {
+    atFirstCommit((commit) => {
+      commit();
+      breakHeader();
+    });
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(1);
+  });
+
+  it("finishes the delete when SQLite has rolled back before it reports the damage", () => {
+    atFirstCommit((commit) => {
+      commit();
+      const { db } = lib;
+      db.prepare = () => {
+        db.exec("ROLLBACK");
+        throw new Database.SqliteError("database disk image is malformed", "SQLITE_CORRUPT");
+      };
+    });
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(1);
+  });
+
+  it("takes the page off an index that replaced this one once the delete was committed", () => {
+    const newer = join(tmp, "newer.db");
+    copyFileSync(dbPath(), newer);
+    atFirstCommit((commit) => {
+      commit();
+      renameSync(newer, dbPath());
+    });
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(0);
+  });
+
+  it("deletes the page when another process builds a new index and puts the folder back before the commit", () => {
+    atFirstCommit((commit) => {
+      for (const suffix of ["-journal", ""]) renameSync(dbPath() + suffix, join(tmp, `moved.db${suffix}`));
+      openLibrary(lib.root).close();
+      expect(existsSync(lib.pathOf(page))).toBe(true);
+      commit();
+    });
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(0);
+  });
+
+  it("deletes the page when the commit fails on a replaced index, and the new one was built while the folder was away", () => {
+    const newer = join(tmp, "newer.db");
+    copyFileSync(dbPath(), newer);
+    const other = new Database(newer);
+    removeIndexed(other, page.id);
+    other.close();
+    atFirstCommit((commit) => {
+      for (const suffix of ["-journal", ""]) renameSync(dbPath() + suffix, join(tmp, `moved.db${suffix}`));
+      renameSync(newer, dbPath());
+      commit();
+    });
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(0);
+  });
+
+  it("brings back a page whose delete was killed when an open library builds its index again", () => {
+    renameSync(lib.pathOf(page, ""), join(lib.root, `.deleting-${page.id}-99999`));
+    breakHeader();
+    expect(lib.get(page.id).dir).toBe(page.dir);
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+    expect(leftovers()).toEqual([]);
   });
 });
 
