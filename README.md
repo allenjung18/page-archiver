@@ -219,7 +219,8 @@ refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `w
 picks any free port, and a port in use fails with `port N is in use: pass another with --port`.
 Environment: `PA_LIBRARY` (the library folder; set but empty it means `~/Archive/pages`, while
 `--library ""` is refused), `PA_NO_OPEN=1` (no browser), and `PAGES_PORT` / `ASSETS_PORT` for the
-tests' fixture server. Opening a library creates its folder and `library.db`.
+tests' fixture server. `pa save`, `pa import` and `pa serve` create the
+library's folder and `library.db`; the other commands fail when the folder holds no library.
 
 ## Reading the library in the browser
 
@@ -261,8 +262,9 @@ take the list filters as query parameters (`site`, `tag`, `since`, `until`, `all
 and `/archive/<id>/<view>` answers HEAD as well as GET. The writes, `POST save` (`{"url", "tags"}` captures the URL;
 `{"url", "html", "tags"}` adds an archive made elsewhere, the extension's, sanitized again,
 and answers 409 when those bytes are in the library already, its tags added to that page), `POST pages/<id>/recapture`,
-`POST pages/<id>/tags` (`{"add", "remove"}`) and `DELETE pages/<id>`, need
-`Authorization: Bearer <token>`; the reader UI is handed the token in its page. Requests
+`POST pages/<id>/tags` (`{"add", "remove"}`) and `DELETE pages/<id>` (the whole id), need
+`Authorization: Bearer <token>`; the reader UI is handed the token in its page. A save is refused
+for a URL with a user name or password in it, and a save or re-capture for a page of this server. Requests
 that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open
 the reader at `http://127.0.0.1:<port>/`.
 

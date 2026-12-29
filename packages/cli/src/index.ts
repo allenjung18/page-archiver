@@ -113,7 +113,7 @@ function openInBrowser(path: string): Promise<string | null> {
 }
 
 async function libraryCommand(args: LibraryArgs): Promise<number> {
-  const lib = openLibrary(resolveLibraryDir(args.library), { settleOnOpen: args.command !== "reindex" });
+  const lib = openLibrary(resolveLibraryDir(args.library), { settleOnOpen: args.command !== "reindex", mustExist: args.command !== "import" });
   try {
     switch (args.command) {
       case "list": {
