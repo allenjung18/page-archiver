@@ -995,7 +995,7 @@ describe("a killed delete's folder that holds another page", () => {
   });
 
   it("is not erased by a delete", () => {
-    expect(() => lib.remove(page.id)).toThrow(`${name} holds page ${other.id}: not deleted`);
+    expect(() => lib.remove(page.id)).toThrow(new Error(`${name} holds page ${other.id}: not deleted`));
     expect(leftovers()).toEqual([name]);
   });
 
@@ -1006,7 +1006,7 @@ describe("a killed delete's folder that holds another page", () => {
   });
 
   it("refuses the delete of the page it holds, and keeps that page listed", () => {
-    expect(() => lib.remove(other.id)).toThrow(`${name} holds page ${other.id}: not deleted`);
+    expect(() => lib.remove(other.id)).toThrow(new Error(`${name} holds page ${other.id}: not deleted`));
     expect(lib.get(other.id).id).toBe(other.id);
   });
 

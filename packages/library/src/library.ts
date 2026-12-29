@@ -200,7 +200,7 @@ function leftBehind(root: string, id: string): string[] {
       throw new Error(`${name} cannot be checked (${firstLine(err)}): not deleted`, { cause: err });
     }
     if (named !== id && held !== id) return [];
-    if (named !== held) throw new Error(`${name} holds page ${held}: not deleted; move it to a folder under YYYY/MM, then pa reindex`);
+    if (named !== held) throw new Error(`${name} holds page ${held}: not deleted`);
     return [name];
   });
 }
