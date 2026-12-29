@@ -2,8 +2,8 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
   return Reflect.get(Object.getPrototypeOf(doc), name, doc) as Document[K];
 }
 
-export function nodeProperty<K extends "childNodes" | "nodeType">(node: Node, name: K): Node[K] {
-  return Reflect.get(Object.getPrototypeOf(node), name, node) as Node[K];
+export function nodeProperty<K extends "childNodes" | "nodeType" | "getAttribute" | "getRootNode">(node: Node, name: K): Element[K] {
+  return Reflect.get(Object.getPrototypeOf(node), name, node) as Element[K];
 }
 
 export function elementById(field: Element, id: string): Element | null {
@@ -19,7 +19,7 @@ export function elementById(field: Element, id: string): Element | null {
       if (!Object.hasOwn(p, name)) continue;
       try {
         const el = (p as Document)[name].call(root as Document, key) as Element | null;
-        if (el && field.getAttribute.call(el, "id") === id && field.getRootNode.call(el) === root) return el;
+        if (el && nodeProperty(field, "getAttribute").call(el, "id") === id && nodeProperty(field, "getRootNode").call(el) === root) return el;
         answered = true;
       } catch (err) {
         failure = err;

@@ -294,7 +294,7 @@ describe("form state", () => {
       let own = front;
       while (!Object.hasOwn(own, "getElementById")) own = Object.getPrototypeOf(own) as object;
       expect(own).not.toBe(front);
-      return { front, own, base: Object.prototype, label };
+      return { front, own, base: Object.prototype, label, field };
     };
     const stray = document.createElement("span");
     stray.id = "a";
@@ -334,6 +334,13 @@ describe("form state", () => {
       expect(snapshot().html).toContain("typed-secret");
       label.remove();
       expect(snapshot().html).toContain("typed-secret");
+    });
+
+    it.each(["getAttribute", "getRootNode"] as const)("withholds a field its label marks as secret when its own %s is bound to it", (name) => {
+      const { own, field } = labelled("Password");
+      Object.assign(field, { [name]: field[name].bind(field) });
+      replace(own, "getElementById", () => stray);
+      expect(snapshot().html).not.toContain("typed-secret");
     });
 
     it("withholds a field its label marks as secret on a page with its own Node and Element", () => {
