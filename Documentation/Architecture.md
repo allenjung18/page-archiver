@@ -516,7 +516,9 @@ fc00::/7, 169.254/16, fe80::/10, 0/8, ::, and IPv4-mapped forms) unless it is th
 host, any port (a page served locally keeps its assets on another port), and the library
 server (`serverUrl`) by any loopback name unless the page is the server's own; the resolver
 sets a refused resource aside with a warning ending `; set aside`. core's `assemble` builds the archive, with
-`node:crypto` replaced by a plain SHA-256 (`shims/node-crypto.ts`, `sha256.ts`). `deliver`
+`node:crypto` replaced by a plain SHA-256 (`shims/node-crypto.ts`, `sha256.ts`). `saveTab` checks
+the tab's address before the snapshot (`pageUrl`) and the snapshot's own after it (`refuseEnd`),
+since the tab may have moved. `deliver`
 (`server.ts`) posts it to `pa serve` at the address in the popup (`DEFAULT_SERVER`), pairing by
 reading the token from the UI page (`tokenFromPage`) and waiting at most `ANSWER_TIMEOUT_MS`
 (120 s); when the server is not there or fails, the archive is downloaded instead (`downloadName`),

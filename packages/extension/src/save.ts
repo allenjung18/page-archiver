@@ -1,4 +1,4 @@
-import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, pageUrl } from "@page-archiver/core/portable";
+import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, pageUrl, refuseEnd } from "@page-archiver/core/portable";
 import type { Chrome, InjectionResult } from "./chrome.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
 import type { ContentApi, FrameReport, MarkedFrame, SaveResult } from "./protocol.ts";
@@ -95,6 +95,7 @@ export async function saveTab(env: Env, tabId: number, tags: readonly string[]):
     pageUrl(url, server);
     const capturedAt = (env.now ?? (() => new Date()))();
     const { tree, loaded, warnings } = await snapshotTab(env, tabId);
+    refuseEnd(tree.url, server);
     const resolver = createResolver({
       recorder: { get: async (u: string) => ({ kind: "miss" as const, url: u }) },
       fallback: (u) => fetchResource(env.fetch, u, { pageUrl: url, server }),

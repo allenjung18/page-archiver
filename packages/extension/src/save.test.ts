@@ -21,11 +21,11 @@ const snap: Snapshot = {
   warnings: [],
 };
 
-function env(opts: { serverUp: boolean; url?: string; html?: string; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
+function env(opts: { serverUp: boolean; url?: string; movedTo?: string; html?: string; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
   const api: ContentApi = {
     mark: () => [],
     frameId: () => null,
-    snapshot: async (): Promise<FrameReport> => ({ snap: opts.html ? { ...snap, html: opts.html } : snap, id: null, loaded: [] }),
+    snapshot: async (): Promise<FrameReport> => ({ snap: { ...snap, html: opts.html ?? snap.html, url: opts.movedTo ?? snap.url }, id: null, loaded: [] }),
     unmark: () => undefined,
   };
   const g = globalThis as { __pageArchiver?: ContentApi };
@@ -199,6 +199,14 @@ describe("saveTab", () => {
     for (const serverUp of [true, false]) {
       const t = env({ serverUp, url });
       expect(await saveTab(t.env, 4, [])).toEqual({ kind: "failed", url, error: expect.stringMatching(why) });
+      expect([t.fetched, t.posted, t.downloads], `server up: ${serverUp}`).toEqual([[], [], []]);
+    }
+  });
+
+  it("saves nothing when the tab moved to a page of the library server before the snapshot", async () => {
+    for (const serverUp of [true, false]) {
+      const t = env({ serverUp, movedTo: "http://localhost:47320/" });
+      expect(await saveTab(t.env, 4, [])).toEqual({ kind: "failed", url: PAGE, error: expect.stringMatching(/^the page ends on a page of the page-archiver server/) });
       expect([t.fetched, t.posted, t.downloads], `server up: ${serverUp}`).toEqual([[], [], []]);
     }
   });
