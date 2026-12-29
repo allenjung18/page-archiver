@@ -995,7 +995,29 @@ describe("a killed delete's folder that holds another page", () => {
   });
 
   it("is not erased by a delete", () => {
-    expect(() => lib.remove(page.id)).toThrow(`${name} holds page ${other.id}`);
+    expect(() => lib.remove(page.id)).toThrow(`${name} holds page ${other.id}: not deleted`);
+    expect(leftovers()).toEqual([name]);
+  });
+
+  it("is not erased by a delete when its meta.json cannot be read", () => {
+    writeFileSync(join(lib.root, name, META_FILE), "{ not json");
+    expect(() => lib.remove(page.id)).toThrow(`${name} cannot be checked`);
+    expect(leftovers()).toEqual([name]);
+  });
+
+  it("refuses the delete of the page it holds, and keeps that page listed", () => {
+    expect(() => lib.remove(other.id)).toThrow(`${name} holds page ${other.id}: not deleted`);
+    expect(lib.get(other.id).id).toBe(other.id);
+  });
+
+  it.each([
+    ["can", () => {}],
+    ["cannot", () => writeFileSync(join(lib.root, name, META_FILE), "{ not json")],
+  ])("does not hold up the delete of a third page when its meta.json %s be read", (_, prepare) => {
+    const third = lib.list()[2]!;
+    prepare();
+    lib.remove(third.id);
+    expect(existsSync(lib.pathOf(third, ""))).toBe(false);
     expect(leftovers()).toEqual([name]);
   });
 

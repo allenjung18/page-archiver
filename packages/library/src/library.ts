@@ -190,15 +190,28 @@ function settleDeletesUnlessBusy(db: Database.Database, root: string): void {
   }
 }
 
+function leftBehind(root: string, id: string): string[] {
+  return listMarked(root, "deleting").flatMap(({ name, id: named }) => {
+    let held: string;
+    try {
+      held = readMeta(root, name).id;
+    } catch (err) {
+      if (named !== id) return [];
+      throw new Error(`${name} cannot be checked (${firstLine(err)}): not deleted`, { cause: err });
+    }
+    if (named !== id && held !== id) return [];
+    if (named !== held) throw new Error(`${name} holds page ${held}: not deleted; move it to a folder under YYYY/MM, then pa reindex`);
+    return [name];
+  });
+}
+
 function unlistPage(db: Database.Database, root: string, id: string, onUndo: (dir: string) => void): { page: PageRecord; trash: string | null } {
   const trash = `.deleting-${id}-${Date.now()}`;
   let movedFrom: string | null = null;
   db.exec("BEGIN IMMEDIATE");
   try {
     const page = findPage(db, id);
-    const left = listMarked(root, "deleting").flatMap((d) => (d.id === id ? [d.name] : []));
-    for (const name of left) refuseIfAnother(root, name, id);
-    const holders = [...foldersOf(root, page), ...left];
+    const holders = [...foldersOf(root, page), ...leftBehind(root, id)];
     if (holders.length > 1) throw new Error(`more than one folder holds page ${id} (${holders.join(", ")}): not deleted`);
     const [holder] = holders;
     if (holder) {

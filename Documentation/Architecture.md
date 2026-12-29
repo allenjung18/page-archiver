@@ -398,7 +398,9 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
-  delete is refused; if none holds it and all can be read, only the rows go. In one
+  delete is refused; if none holds it and all can be read, only the rows go. It is refused too if a
+  `.deleting-*` folder named after the page has a `meta.json` that names another page or cannot be
+  read, or if one named after another page holds this one. In one
   write transaction it renames the folder to `.deleting-<id>-<time>`, which the scan never reads,
   and drops its rows. If that fails, the folder is renamed back, before the lock is freed unless
   SQLite has already rolled back. Once it is committed, the folder is renamed, under the write lock,
@@ -410,8 +412,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   next open (unless another process is using the index), by an open library that opens the index
   again, or by reindex: `.deleted-*` is erased, `.deleting-*` is indexed
   if the index has lost it and then, once that is committed, put back. One that cannot be put back,
-  or whose `meta.json` names another page, is kept and each reindex reports it, until the cause is
-  fixed.
+  or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
+  the cause is fixed.
 
 ## The server (`packages/server/src/`)
 
