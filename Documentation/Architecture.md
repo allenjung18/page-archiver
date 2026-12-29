@@ -354,7 +354,7 @@ inlined or set aside with the rest of the document (`inlineAnimation`, above). `
   sha256 of the file with the hash's own value zeroed (`finalizeStamp`); `verifyStamp` checks
   it, `readStamp` reads the metas back. All three look only at the metas `<head>` begins with
   (`ownMetas`), tag by tag and no further than the hash, so a stamp quoted in a comment, an attribute or the body is never taken for the file's own.
-  A file in which another program put an element before them has no stamp.
+  A file in which another program put anything but a comment or another `<meta>` before them has no stamp.
 - Served and tested under `ARCHIVE_CSP` (`packages/core/src/archive.ts`):
   `default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src about:; form-action 'none'; base-uri 'none'; sandbox allow-scripts`.
   Anything left pointing at the network is refused by the browser and seen as a violation.
@@ -458,7 +458,7 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   indexes it (a folder it cannot finish is erased again; an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
   first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder, and for a save or an import
-  `.saving-<id>-<pid>.json` beside it holds the tags it began with (`had`: those of the version before it, `own`: those given with it, `from`: that version's id); both are
+  `.saving-<id>-<pid>.json` beside it holds the tags it began with (`had`: those of the version it began from, `own`: those given with it, `from`: that version's id); both are
   flushed to the disk before the folder is made, and
   removed once the page is listed. The tags have a file of their own because an older release of page-archiver reads the first file as a folder's name and
   nothing else: it lists the page with the tags in its `meta.json` and leaves the `.json` file, which the next settle erases once its process is gone (`eraseOrphans`). One that is left means a killed or failed save, and is settled when a killed delete

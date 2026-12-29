@@ -72,11 +72,11 @@ const twinOf = (saved: PageRecord): PageRecord => {
   return { ...saved, id, dir };
 };
 
-async function saveCutOffBeforeTheIndex(): Promise<void> {
+async function saveCutOffBeforeTheIndex(tags: string[] = []): Promise<void> {
   const other = new Database(join(root, DB_FILE));
   other.exec("BEGIN IMMEDIATE");
   try {
-    await expect(lib.importHtml(page())).rejects.toThrow("but not indexed");
+    await expect(lib.importHtml(page(), { tags })).rejects.toThrow("but not indexed");
   } finally {
     other.exec("ROLLBACK");
     other.close();
@@ -1037,6 +1037,13 @@ describe("the same page imported twice at once", () => {
     lib.reindex();
     const { page: saved } = await importing;
     expect(saved).toMatchObject({ version: 1, versionOf: null, tags: ["sea", "own"] });
+  });
+
+  it("keeps only its own tags when another process lists it, beside one of the same millisecond that is numbered after it", async () => {
+    await saveCutOffBeforeTheIndex(["own"]);
+    await lib.add(importHtml(page("Kelp, later."), { id: "zzzzzzzzzzzz", tags: ["sea"] }));
+    reopen();
+    expect(lib.get(lib.versions(URL_)[0]!.id)).toMatchObject({ version: 1, versions: 2, versionOf: null, tags: ["own"] });
   });
 
   it.each([
