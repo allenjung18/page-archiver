@@ -1,4 +1,5 @@
 import type { Frame, Page } from "playwright";
+import { answeringFrames } from "./answers.ts";
 import { POSTER_FRAME_ATTRIBUTE, VIDEO_RATIO_ATTRIBUTE } from "./inline/html.ts";
 
 export const MAX_POSTER_FRAMES = 20;
@@ -17,7 +18,7 @@ async function videosReady(frame: Frame): Promise<number> {
 
 export async function capturePosterFrames(page: Page, warn: (message: string) => void): Promise<number> {
   let done = 0;
-  for (const frame of page.frames()) {
+  for (const frame of await answeringFrames(page)) {
     if (frame.isDetached()) continue;
     let count: number;
     try {

@@ -1,4 +1,5 @@
 import type { Snapshot } from "@page-archiver/serializer";
+import { answers, FRAME_DEADLINE_MS } from "./answers.ts";
 
 export const MAX_FRAME_DEPTH = 5;
 
@@ -7,6 +8,7 @@ export const FRAME_ATTRIBUTE = "data-page-archiver-frame";
 export interface FrameLike {
   url(): string;
   childFrames(): FrameLike[];
+  evaluate(script: string): Promise<unknown>;
   frameElement(): Promise<{ evaluate(fn: (el: Element, arg: [string, string]) => void, arg: [string, string]): Promise<unknown>; dispose(): Promise<void> }>;
 }
 
@@ -47,6 +49,13 @@ export async function snapshotFrames<F extends FrameLike>(
     if (depth + 1 > maxDepth) {
       opts.warn(`frame ${child.url()}: nested deeper than ${maxDepth} frames; left empty`);
       capture.children.set(id, null);
+      continue;
+    }
+    if (!(await answers(child))) {
+      if (child.url()) {
+        opts.warn(`frame ${child.url()}: did not answer within ${FRAME_DEADLINE_MS / 1000} s; left empty`);
+        capture.children.set(id, null);
+      }
       continue;
     }
     try {

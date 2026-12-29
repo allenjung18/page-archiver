@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
+import { FRAME_DEADLINE_MS } from "./answers.ts";
 import { FRAME_ATTRIBUTE, snapshotFrames, type FrameLike } from "./frames.ts";
 
 interface Fake extends FrameLike {
@@ -8,12 +9,13 @@ interface Fake extends FrameLike {
   childFrames(): Fake[];
 }
 
-function frame(name: string, children: Fake[] = [], o: { noElement?: boolean } = {}): Fake {
+function frame(name: string, children: Fake[] = [], o: { noElement?: boolean; silent?: boolean; url?: string } = {}): Fake {
   const f: Fake = {
     name,
     marks: [],
-    url: () => `http://f.test/${name}`,
+    url: () => o.url ?? `http://f.test/${name}`,
     childFrames: () => children,
+    evaluate: () => (o.silent ? new Promise(() => undefined) : Promise.resolve(0)),
     frameElement: async () => {
       if (o.noElement) throw new Error("detached");
       return {
@@ -34,6 +36,10 @@ function snap(f: Fake): Promise<Snapshot> {
 }
 
 describe("snapshotFrames", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("marks each child's element with an id before the parent is snapshotted, and recurses", async () => {
     const leaf = frame("leaf");
     const a = frame("a", [leaf]);
@@ -58,6 +64,7 @@ describe("snapshotFrames", () => {
       marks: [],
       url: () => "http://f.test/kid",
       childFrames: () => [],
+      evaluate: async () => 0,
       frameElement: async () => ({
         evaluate: async (fn: (e: unknown, a: [string, string]) => void, arg: [string, string]) => {
           fn({ setAttribute: (n: string, v: string) => events.push(`set ${n}=${v}`) }, arg);
@@ -95,6 +102,21 @@ describe("snapshotFrames", () => {
     expect([...tree.children.entries()].map(([id, c]) => [id, c?.snap.title ?? null])).toEqual([
       ["f1", null],
       ["f2", "ok"],
+    ]);
+  });
+
+  it("leaves a frame that never answers empty, and goes on with the others", async () => {
+    vi.useFakeTimers();
+    const warnings: string[] = [];
+    const busy = frame("busy", [frame("inner")], { silent: true });
+    const unloaded = frame("unloaded", [], { silent: true, url: "" });
+    const done = snapshotFrames(frame("top", [busy, unloaded, frame("ok")]), snap, { warn: (m) => warnings.push(m) });
+    await vi.advanceTimersByTimeAsync(2 * FRAME_DEADLINE_MS);
+    const tree = await done;
+    expect(warnings).toEqual(["frame http://f.test/busy: did not answer within 5 s; left empty"]);
+    expect([...tree.children.entries()].map(([id, c]) => [id, c?.snap.title ?? null])).toEqual([
+      ["f1", null],
+      ["f3", "ok"],
     ]);
   });
 });

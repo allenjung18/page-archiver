@@ -388,6 +388,38 @@ for (const [fixture, spec] of Object.entries(FIXTURES)) {
   });
 }
 
+test("a frame that is not loaded or never answers is left empty, and the rest of the page is archived", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const pages: Record<string, string> = {
+    "/": `<!doctype html><title>Top</title><p>Top text</p><input name="pin" value="2580">
+      <div style="display:none"><iframe loading="lazy" src="/hidden"></iframe></div>
+      <div style="height:9000px"></div><iframe loading="lazy" src="/far"></iframe>
+      <script>onload = () => setTimeout(() => { const f = document.createElement("iframe"); f.src = "/never"; document.body.append(f) }, 50)</script>`,
+    "/hidden": "<p>Hidden text</p>",
+    "/far": "<p>Far text</p>",
+  };
+  const server = createServer((req, res) => {
+    if (req.url === "/never") return;
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(pages[req.url!] ?? "");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const archive = await capture(`http://127.0.0.1:${port}/`, { browser, idleCapMs: 1000, extras: { mhtml: true } });
+    expect(archive.html).toContain("Top text");
+    expect(archive.html, "a frame that loads once the page is scrolled to it").toContain("Far text");
+    expect(archive.stats.frames).toBe(1);
+    expect(archive.warnings).toContain("iframe /hidden: not loaded by the page; left empty");
+    expect(archive.warnings).toContain("iframe /never: not loaded by the page; left empty");
+    expect(archive.warnings, "no copy is kept when a frame could not be cleared").toContain(`no MHTML copy: ${UNCLEARED}`);
+    expect(archive.mhtml).toBeUndefined();
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test("the browser, not the page, says which host a page's resources are checked against", async ({ browser }) => {
   test.setTimeout(60_000);
   const secretSvg = '<svg xmlns="http://www.w3.org/2000/svg"><title>fake-token-4711</title></svg>';

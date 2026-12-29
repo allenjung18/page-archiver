@@ -49,7 +49,10 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
    selector, the `dismiss` selectors, then `dismissConsent` (`consent.ts`), which clicks the
    first visible button of `DEFAULT_DISMISS_SELECTORS` in every frame (each consent manager's
-   *reject* button is listed before its *accept* button). Then a scroll to the bottom in
+   *reject* button is listed before its *accept* button). A child frame that does not answer
+   (`answers.ts`), such as a `loading="lazy"` one far down the page or one whose server never
+   replies, is waited for `FRAME_DEADLINE_MS` (5 s) once in a capture, all the frames at the same
+   time, and passed over in this step and the next two until it does answer. Then a scroll to the bottom in
    viewport steps (at most `MAX_SCROLL_STEPS`, 60), idle again, back to the top,
    `document.fonts.ready` (at most `FONTS_CAP_MS`, 5 s: a web font that starts loading after
    `load` and never answers would otherwise hold the capture open), and every image decoded
@@ -68,7 +71,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `MAX_FRAME_DEPTH` (5); Playwright reaches cross-origin frames from Node. Each frame gives a
    `Snapshot` (`packages/serializer/src/snapshot.ts`): the frozen HTML, `baseUrl`, `url`,
    `title`, a `manifest` of element resource URLs, the page's `fonts` with their load status,
-   and `warnings`.
+   and `warnings`. A child frame that does not answer in time gives none and is left empty.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
    a miss (or an unusable recording that can be fetched again) is fetched through
    `page.context().request` with the page's cookies (`fetchForPage`, the `fallback` in
@@ -88,8 +91,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    An `<iframe>` that was not captured (nested deeper than `MAX_FRAME_DEPTH`, not located, or
    never loaded) is left empty: its `src` is removed, and its own `srcdoc`, which is sanitized
    but never inlined, is set aside into `data-page-archiver-unfetched-srcdoc`, so its images and
-   sheets are not fetched from the live site when the file is opened from disk. One too deep or
-   that failed is warned for by `snapshotFrames` (`; left empty`); an unmarked one (not located,
+   sheets are not fetched from the live site when the file is opened from disk. One too deep,
+   that failed or that stopped answering is warned for by `snapshotFrames` (`; left empty`); an unmarked one (not located,
    never loaded) is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings`, `stamp` and
    `finalizeStamp` (`stamp.ts`).
