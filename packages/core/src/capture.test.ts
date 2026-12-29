@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import * as promises from "node:fs/promises";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -248,7 +248,7 @@ describe("writeCapture", () => {
 
     it("keeps what a killed save left of it when the next one fails", () =>
       earlier(async (dir) => {
-        rmSync(join(dir, "meta.json"));
+        renameSync(join(dir, "meta.json"), join(dir, "meta.json.tmp"));
         const before = contents(dir);
         await expect(writeCapture(dir, { ...page("Urchin"), pdf: 1 as never })).rejects.toThrow();
         expect(contents(dir)).toEqual(before);
