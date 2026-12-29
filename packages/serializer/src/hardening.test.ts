@@ -117,6 +117,8 @@ describe("form state", () => {
     ["name", "notpaid"],
     ["name", "slotp"],
     ["name", "otpional"],
+    ["name", "SLOTPosition"],
+    ["name", "HOTPrice"],
   ])("still writes a field whose %s is %s", (attr, value) => {
     document.body.innerHTML = `<input ${attr}="${value}">`;
     (document.querySelector("input") as unknown as HTMLInputElement).value = "typed";
@@ -143,6 +145,12 @@ describe("form state", () => {
     "MFAOtp",
     "otps",
     "inputOTPs",
+    "OTPsInput",
+    "OTPUser",
+    "OTPIssuer",
+    "loginOTPUsername",
+    "OTPcode",
+    "loginOTPcode",
     "passWord",
     "userPassWord",
     "PassWd",
@@ -161,7 +169,7 @@ describe("form state", () => {
   it("still writes fields that only look close to a secret one, and a button's label", () => {
     document.body.innerHTML = `<input id="a" autocomplete="username"><input id="b" autocomplete="postal-code" name="zip">
       <input id="c" name="account"><input id="otp-send" type="submit" value="Send code">
-      <input id="pwd-keep" type="checkbox">`;
+      <input id="pwd-keep" type="checkbox" value="v">`;
     const $ = (id: string) => document.getElementById(id) as unknown as HTMLInputElement;
     for (const id of ["a", "b", "c"]) $(id).value = `typed-${id}`;
     $("pwd-keep").checked = true;
@@ -169,6 +177,7 @@ describe("form state", () => {
     expect(["a", "b", "c"].map((id) => out.getElementById(id)!.getAttribute("value"))).toEqual(["typed-a", "typed-b", "typed-c"]);
     expect(out.getElementById("otp-send")!.getAttribute("value")).toBe("Send code");
     expect(out.getElementById("pwd-keep")!.hasAttribute("checked")).toBe(true);
+    expect(out.getElementById("pwd-keep")!.getAttribute("value")).toBe("v");
   });
 
   it("leaves elements that are not form controls alone", () => {

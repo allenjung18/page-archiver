@@ -15,7 +15,8 @@ function holdsSecret(input: Element, type: string): boolean {
 function namesSecret(name: string | null): boolean {
   const raw = name ?? "";
   if (SECRET_NAME.test(raw)) return true;
-  return OTP_WORD.test(raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])(?=[A-Z][a-z])(?![A-Z]s)/g, "$1 "));
+  const words = raw.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return OTP_WORD.test(words) || OTP_WORD.test(words.replace(/([A-Z])(?=[A-Z][a-z])/g, "$1 "));
 }
 
 export function inSecretSelect(el: Element): boolean {
