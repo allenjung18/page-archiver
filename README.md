@@ -148,9 +148,11 @@ An index that SQLite cannot read or reports as corrupt is renamed to
 `library.db.bad-<time>-<number>`, with any `-journal`, `-wal` or `-shm` file beside it, and a new
 one is built. `<time>` is when the damaged file was made. The renamed file still holds the text of
 the pages; it is yours to delete. A `library.db` that belongs to another program, or that is too
-damaged to tell whose it is, is refused and never renamed: move it away yourself, then run the
-command again. `library.db.lock` is a small file that holds no data; it keeps two commands from
-doing that rename at once.
+damaged to tell whose it is, is refused: choose another folder, or move it away yourself, together
+with any `-journal`, `-wal` or `-shm` file beside it, then run the command again. One of those left
+without its `library.db` is refused too, since a new index would destroy it; if you deleted the
+index, delete it as well. `library.db.lock` is a small file that holds no data; it keeps two
+commands from doing that rename at once.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
 one URL (its fragment ignored) are numbered 1, 2, … in capture order, and each new capture's

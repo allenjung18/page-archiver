@@ -110,9 +110,15 @@ function assertMayOpen(path: string): void {
 }
 
 const notOurs = (path: string) =>
-  new Error(`${path} is not a page-archiver index, or is too damaged to tell: choose another library folder, or move that file away`);
+  new Error(`${path} is not a page-archiver index, or is too damaged to tell: choose another library folder, or move that file away together with any -journal, -wal or -shm file beside it`);
 
 const SIDE_FILES = ["-journal", "-wal", "-shm"];
+
+function assertNoneLeftBehind(path: string): void {
+  const left = SIDE_FILES.find((suffix) => existsSync(path + suffix));
+  if (left === undefined || existsSync(path)) return;
+  throw new Error(`${path}${left} is there without ${DB_FILE}, and a new index would destroy it: put it with the file it belongs to, or delete it if that was a page-archiver index`);
+}
 
 function keptName(path: string): string | undefined {
   const file = statOf(path);
@@ -196,6 +202,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
 
   function open(): { db: Database.Database; inode: bigint; unmarked: boolean } {
     for (let attempt = 0; ; attempt++) {
+      assertNoneLeftBehind(path);
       const before = inodeOf(path) ?? createEmpty(path);
       assertMayOpen(path);
       if (isHalfSetAside(path)) {

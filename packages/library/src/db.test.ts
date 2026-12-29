@@ -7,11 +7,16 @@ import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library, type LibraryOptions } from "./library.ts";
 
-const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void), renames: Infinity, renamed: null as null | (() => void), opening: {} as Record<string, (path: string) => void> }));
+const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void), renames: Infinity, renamed: null as null | (() => void), looking: null as null | ((path: string) => void), opening: {} as Record<string, (path: string) => void> }));
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs")>();
   return {
     ...real,
+    existsSync: (path: string) => {
+      const found = real.existsSync(path);
+      if (found) probe.looking?.(path);
+      return found;
+    },
     openSync: (path: string, flags: string) => {
       const first = probe.opening[flags];
       delete probe.opening[flags];
@@ -66,6 +71,7 @@ afterEach(() => {
   probe.db = null;
   probe.after = null;
   probe.renames = Infinity;
+  probe.looking = null;
   probe.opening = {};
   vi.restoreAllMocks();
   lib.close();
@@ -168,7 +174,6 @@ describe("a library.db that is not ours", () => {
     ["an encrypted database", Buffer.alloc(65536, 0xa7)],
     ["a text file", Buffer.from("milk, eggs, bread\n")],
     ["a file of one byte", Buffer.from("x")],
-    ["a file of zeros", Buffer.alloc(8192)],
   ])("is refused and left as it was, with the files beside it: %s", (_, bytes) => {
     const root = join(tmp, "elsewhere");
     mkdirSync(root);
@@ -176,7 +181,7 @@ describe("a library.db that is not ours", () => {
     writeFileSync(join(root, names[0]!), bytes);
     for (const name of names.slice(1)) writeFileSync(join(root, name), "theirs");
     expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
-    if (bytes[0] !== 0) expect(readdirSync(root).sort()).toEqual(names);
+    expect(readdirSync(root).sort()).toEqual(names);
     expect(readFileSync(join(root, DB_FILE)).equals(bytes)).toBe(true);
   });
 
@@ -196,6 +201,57 @@ describe("a library.db that is not ours", () => {
     expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
     expect(readFileSync(path).equals(before)).toBe(true);
     expect(readdirSync(root).filter((n) => n.includes(".bad-"))).toEqual([]);
+  });
+
+  it("is refused and left as it was when it is all zeros", () => {
+    const root = join(tmp, "elsewhere");
+    mkdirSync(root);
+    writeFileSync(join(root, DB_FILE), Buffer.alloc(8192));
+    expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
+    expect(readFileSync(join(root, DB_FILE)).equals(Buffer.alloc(8192))).toBe(true);
+  });
+
+  it("is refused before the files beside it are read when it has its own application id and a damaged schema", () => {
+    const root = join(tmp, "elsewhere");
+    mkdirSync(root);
+    const path = join(root, DB_FILE);
+    const theirs = new Database(path);
+    theirs.exec("CREATE TABLE notes (note TEXT); PRAGMA application_id = 7");
+    theirs.close();
+    overwrite(path, 100, Buffer.alloc(8, 0x5a));
+    for (const suffix of ["-journal", "-wal"]) writeFileSync(path + suffix, "theirs");
+    expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
+    for (const suffix of ["-journal", "-wal"]) expect(readFileSync(path + suffix, "utf8")).toBe("theirs");
+  });
+
+  it.each(["-journal", "-wal", "-shm"])("keeps its %s file, and builds no index, when only library.db was moved away", (suffix) => {
+    const root = join(tmp, "elsewhere");
+    mkdirSync(root);
+    writeFileSync(join(root, DB_FILE + suffix), "theirs");
+    expect(() => openLibrary(root).close()).toThrow(`${DB_FILE}${suffix} is there without`);
+    expect(readdirSync(root)).toEqual([DB_FILE + suffix]);
+    expect(readFileSync(join(root, DB_FILE + suffix), "utf8")).toBe("theirs");
+  });
+
+  it("is refused when it is written over a marked index that replaced an open one made before the application id", () => {
+    lib.db.pragma("application_id = 0");
+    lib.close();
+    lib = openLibrary(lib.root);
+    const newer = join(tmp, "newer.db");
+    copyFileSync(dbPath(), newer);
+    const marked = new Database(newer);
+    marked.pragma(`application_id = ${0x50414c42}`);
+    marked.close();
+    renameSync(newer, dbPath());
+    expect(lib.list()).toHaveLength(2);
+    const from = join(tmp, "notes.db");
+    const theirs = new Database(from);
+    theirs.exec("CREATE TABLE notes (note TEXT)");
+    theirs.close();
+    overwrite(from, 100, Buffer.alloc(8, 0x5a));
+    writeFileSync(dbPath(), readFileSync(from));
+    expect(() => lib.list()).toThrow(/not a page-archiver index/);
+    expect(setAside()).toEqual([]);
   });
 
   it("is refused and left as it was when it appears while a new library is opened", () => {
@@ -304,6 +360,18 @@ describe("an index that cannot be used", () => {
     other.exec("ROLLBACK");
     other.close();
     openLibrary(root).close();
+  });
+
+  it("is opened when another process creates it, with a journal, just as a new library is opened", () => {
+    const root = join(tmp, "fresh");
+    mkdirSync(root);
+    const journal = join(root, `${DB_FILE}-journal`);
+    writeFileSync(journal, "");
+    probe.looking = (path) => {
+      if (path === journal) writeFileSync(join(root, DB_FILE), "", { flag: "a" });
+    };
+    openLibrary(root).close();
+    expect(readdirSync(root)).toEqual([DB_FILE]);
   });
 
   it("is built again when another process moves it away just before its header is read", () => {

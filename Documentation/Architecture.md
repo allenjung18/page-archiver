@@ -344,36 +344,44 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Index** (`db.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
   `FTS_COLUMNS` (title, byline, site, text). It is never the record: `rebuildIndex` builds it
   from the folders in place, in one transaction, and `ensureIndex` does so on open when it is
-  missing, outdated (`SCHEMA_VERSION`) or unreadable. An index carries `APPLICATION_ID`; a readable
-  `library.db` without it is refused, its contents unchanged (SQLite may still fold in a journal or
-  write-ahead file left beside it), unless its application id is 0 and it either holds exactly
-  the tables of an index made before the id, or holds nothing and has `user_version` 0
-  (`assertOurs`, read in one transaction, on open and again inside a rebuild). Before SQLite opens
-  the file, `assertMayOpen` reads its header: one that is not SQLite's, or that names another
-  application id, is refused with its side files untouched, since SQLite can play a journal into
-  a file it cannot read. A header of zeros goes on to SQLite, as the first build can write other pages before that
-  one. An index that SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on
-  stderr, then renames it, side files first, to `library.db.bad-<birth time>-<inode>`, if it is
-  still the file that failed (by inode) and its header carries `APPLICATION_ID`, or carries 0 and
-  the file was already known as an index made before the id; any other is refused. It holds a write lock on `library.db.lock` meanwhile, so
-  two processes cannot move each other's file, and the name is the file's own, so a run cut short
-  is finished by the next open, which finds a kept side file under that name (`isHalfSetAside`).
-  A kept file is never overwritten. An open library runs every query through
-  `Index.run`, which opens `library.db` again when another process has replaced it, and sets it
-  aside and rebuilds when a query finds it damaged. A current index is opened with no lock (a
-  read-only command never waits for a writer). A rebuild scans the folders before it takes the
-  write lock (`BEGIN IMMEDIATE`), so the parse of every capture holds up no other writer, and
-  then reads each folder's `meta.json` again, so a tag written during the scan is kept: a row whose
-  folder appeared after the scan is kept, a scanned folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`,
+  missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. An index carries
+  `APPLICATION_ID`; a readable `library.db` without it is refused, its contents unchanged
+  (SQLite may still fold in a journal or write-ahead file left beside it), unless its
+  application id is 0 and it either holds exactly the tables of an index made before the id, or
+  holds nothing and has `user_version` 0 (`assertOurs`, read in one transaction, on open and
+  again inside a rebuild). Before SQLite opens the file, `assertMayOpen` reads its header: one
+  that is not SQLite's, or that names another application id, is refused with its side files
+  untouched, since SQLite can play a journal into a file it cannot read. A header of zeros goes
+  on to SQLite, as the first build can write other pages before that one, and so does an
+  application id of 0: SQLite may then delete side files that are not its own before the file is
+  refused. A side file with no `library.db` stops the open (`assertNoneLeftBehind`), as SQLite
+  would delete it beside a new one. Nothing may open a library while its own process has a
+  transaction open on the same one: closing the header read drops that process's locks. An index
+  that SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on stderr,
+  then renames it, side files first, to `library.db.bad-<birth time>-<inode>`, if it is still
+  the file that failed (by inode) and its header carries `APPLICATION_ID`, or carries 0 and the
+  file was opened, or already being set aside, as an index made before the id; a header that
+  shows neither is refused, and a file that has since been replaced is left alone and opened. It
+  holds a write lock on `library.db.lock` meanwhile, so two processes cannot move each other's
+  file, and the name is the file's own, so a run cut short is finished by the next open, which
+  finds a kept side file under that name (`isHalfSetAside`). A kept file is never overwritten.
+  An open library runs every query through `Index.run`, which opens `library.db` again when
+  another process has replaced it, and sets it aside and rebuilds when a query finds it damaged.
+  A current index is opened with no lock (a read-only command never waits for a writer). A
+  rebuild scans the folders before it takes the write lock (`BEGIN IMMEDIATE`), so the parse of
+  every capture holds up no other writer, and then reads each folder's `meta.json` again, so a
+  tag written during the scan is kept: a row whose folder appeared after the scan is kept, a
+  scanned folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`,
   `removeIndexed`, a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
   read first would fail at once, as SQLite will not wait to make a read a write while another
   process holds the write lock. The index uses SQLite's default rollback journal (a
-  `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm` files
-  and shared memory a network share or a read-only volume does not give. The indexed text is the reader copy's article, or the archive's visible text when
-  there is no reader copy (`readerText`, `archiveText`, `text.ts`; capped at `MAX_TEXT`, 2 MB).
-  The two private-use characters the server's snippet marks are made of (U+E000, U+E001) are
-  never indexed (`indexEntry`): an icon font draws its glyphs there.
+  `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm`
+  files and shared memory a network share or a read-only volume does not give. The indexed text
+  is the reader copy's article, or the archive's visible text when there is no reader copy
+  (`readerText`, `archiveText`, `text.ts`; capped at `MAX_TEXT`, 2 MB). The two private-use
+  characters the server's snippet marks are made of (U+E000, U+E001) are never indexed
+  (`indexEntry`): an icon font draws its glyphs there.
 - **Search** (`search.ts`): `toFtsQuery` turns words into an FTS5 query (all words, `word*`,
   `"phrases"`, `OR`, `NOT` between two words); a stray `OR` or `AND` is dropped, but a `NOT` with
   no word on each side is a `QueryError` (dropped, it would search for what it was meant to
