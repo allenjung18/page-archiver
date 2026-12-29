@@ -25,8 +25,8 @@ function namesSecret(name: string | null): boolean {
 function labelTexts(field: Element): (string | null)[] {
   const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
   for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
-  const ids = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
-  const named = ids.map((id) => elementById(field, id));
+  const ids = (nodeProperty(field, "getAttribute").call(field, "aria-labelledby") ?? "").split(/\s+/);
+  const named = ids.map((id) => (id ? elementById(field, id) : null));
   texts.push(named.map((el) => (el ? textOutsideFields(el) : "")).join(" "));
   return texts;
 }

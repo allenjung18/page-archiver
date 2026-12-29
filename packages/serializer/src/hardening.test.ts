@@ -362,6 +362,53 @@ describe("form state", () => {
       expect(snapshot().html).not.toContain("typed-secret");
     });
 
+    it.each<[keyof Element, unknown]>([
+      ["childNodes", []],
+      ["nodeType", "input"],
+      ["getAttribute", () => null],
+      ["getRootNode", () => document.createElement("i")],
+    ])("withholds a field its label marks as secret when the page puts a prototype with %s above the browser's", (name, value) => {
+      labelled("Password");
+      const node = prototypes(document).find((p) => Object.hasOwn(p, "ELEMENT_NODE"))!;
+      const above = Object.getPrototypeOf(node) as object;
+      Object.setPrototypeOf(node, Object.create(above, { [name]: { value } }) as object);
+      onTestFinished(() => void Object.setPrototypeOf(node, above));
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
+    it.each(["the label's own class", "EventTarget", "Object"])("withholds a field its label marks as secret when %s has both ELEMENT_NODE and childNodes", (owner) => {
+      const { label } = labelled("Password");
+      const bases = prototypes(document).slice(-2);
+      let on = owner === "EventTarget" ? bases[0]! : bases[1]!;
+      if (owner === "the label's own class") {
+        on = Object.create(Object.getPrototypeOf(label) as object) as object;
+        Object.setPrototypeOf(label, on);
+      }
+      replace(on, "ELEMENT_NODE", 1);
+      replace(on, "childNodes", []);
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
+    it.each<[string, unknown]>([
+      ["filter", () => []],
+      ["at", () => undefined],
+    ])("withholds a field its label marks as secret when the page replaces Array.prototype.%s", (name, value) => {
+      const { field } = labelled("Password");
+      const clone = document.createElement("input");
+      replace(Array.prototype, name, value);
+      freezeFormState(field, clone);
+      expect(clone.hasAttribute("value")).toBe(false);
+    });
+
+    it("withholds a field its label marks as secret when its own class has a getAttribute that hides aria-labelledby", () => {
+      const { field } = labelled("Password");
+      const own = Object.create(Object.getPrototypeOf(field) as object, {
+        getAttribute: { value: (name: string) => (name === "aria-labelledby" ? null : Element.prototype.getAttribute.call(field, name)) },
+      }) as object;
+      Object.setPrototypeOf(field, own);
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
     it.each([["childNodes", []], ["nodeType", "input"]])("withholds a field when an element in its label has its own %s", (name, value) => {
       const { label } = labelled("");
       const tag = `x-${crypto.randomUUID()}`;

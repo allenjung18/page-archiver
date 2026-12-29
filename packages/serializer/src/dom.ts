@@ -3,10 +3,13 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
 }
 
 export function nodeProperty<K extends "childNodes" | "nodeType" | "getAttribute" | "getRootNode">(node: Node, name: K): Element[K] {
-  const chain: object[] = [];
-  for (let p = Object.getPrototypeOf(node) as object | null; p; p = Object.getPrototypeOf(p) as object | null) chain.push(p);
-  const owners = chain.slice(0, -2).filter((p) => Object.hasOwn(p, name));
-  return Reflect.get(owners.at(-1) as object, name, node) as Element[K];
+  let last: object | null = null;
+  let owner: object | null = null;
+  for (let p = Object.getPrototypeOf(node) as object; Object.getPrototypeOf(Object.getPrototypeOf(p)); p = Object.getPrototypeOf(p) as object) {
+    if (Object.hasOwn(p, name)) last = p;
+    if (Object.hasOwn(p, "ELEMENT_NODE")) owner = last;
+  }
+  return Reflect.get(owner as object, name, node) as Element[K];
 }
 
 export function elementById(field: Element, id: string): Element | null {
