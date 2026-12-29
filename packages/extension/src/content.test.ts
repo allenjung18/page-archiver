@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createContentApi, FRAME_ATTRIBUTE, frameElements, MESSAGE_KEY } from "./content.ts";
 
 const frame = (id: string) => Object.assign(document.createElement("frame"), { id });
@@ -44,6 +44,17 @@ describe("the content script", () => {
     send({ [MESSAGE_KEY]: "good", nonce: "n1" }, parent);
     expect(api.frameId("n1")).toBe("good");
     expect(api.frameId("n2")).toBeNull();
+  });
+
+  it("gives the page's address with the password that location leaves out", async () => {
+    vi.stubGlobal("PageArchiverSerializer", { snapshot: () => ({ html: "<html></html>", url: "https://site.test/" }) });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const address = "https://ada:HUNTER2@site.test/";
+    const win = Object.assign(new EventTarget(), {
+      document: Object.create({ URL: address, fonts: undefined }),
+      performance: { getEntriesByType: () => [] },
+    }) as unknown as Window;
+    expect((await createContentApi(win).snapshot("n1")).snap.url).toBe(address);
   });
 
   it("snapshots a frame whose web font never finishes loading, after a bound, with a warning", async () => {

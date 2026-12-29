@@ -629,12 +629,11 @@ describe("canvas", () => {
 });
 
 describe("a page whose element names stand in for the document's properties", () => {
-  it("gives the document's address with its password, which location leaves out", () => {
-    const address = "https://ada:HUNTER2@site.test/";
+  it("takes the page's address from location, which a script of the page cannot replace", () => {
     const proto = Object.getPrototypeOf(document);
-    Object.defineProperty(proto, "URL", { value: address, configurable: true });
+    Object.defineProperty(proto, "URL", { value: "http://127.0.0.1/", configurable: true });
     onTestFinished(() => void delete proto.URL);
-    expect(snapshot().url).toBe(address);
+    expect(snapshot().url).toBe(location.href);
   });
 
   it.each(["documentElement", "implementation", "createTreeWalker", "adoptedStyleSheets", "doctype", "baseURI", "title", "fonts", "body", "defaultView", "createElement"] as const)("reads the document's own %s", (name) => {

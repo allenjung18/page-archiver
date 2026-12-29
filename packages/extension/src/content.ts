@@ -60,6 +60,7 @@ export function createContentApi(win: Window): ContentApi {
       const fonts = documentValue(win.document, "fonts")?.ready.then(() => true) ?? Promise.resolve(true);
       const ready = await Promise.race([fonts, new Promise<boolean>((r) => setTimeout(() => r(false), FONTS_CAP_MS))]);
       const snap = PageArchiverSerializer.snapshot({ liveTab: true });
+      snap.url = documentValue(win.document, "URL");
       if (!ready) snap.warnings = [...(snap.warnings ?? []), `web fonts not ready after ${FONTS_CAP_MS / 1000} s; captured anyway`];
       const loaded = win.performance.getEntriesByType("resource").map((e) => e.name);
       return { snap, id: received.get(nonce) ?? null, loaded };
