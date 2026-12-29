@@ -1,8 +1,12 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
-import { buildFrame, fetchForPage, type BuildContext } from "./capture.ts";
+import { buildFrame, fetchForPage, writeCapture, type BuildContext } from "./capture.ts";
 import { serializeDocument } from "./dom.ts";
 import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
+import { importHtml } from "./import.ts";
 import type { Resolver } from "./resources.ts";
 
 function node(html: string, url: string, depth: number, children: Array<[string, FrameCapture | null]> = []): FrameCapture {
@@ -132,5 +136,26 @@ describe("fetchForPage", () => {
   it("gives up on an endless redirect", async () => {
     const { request } = requester({ "https://loop.example/": { status: 302, headers: { location: "/" } } });
     await expect(fetchForPage(request, "https://loop.example/", page)).rejects.toThrow(/^more than 20 redirects$/);
+  });
+});
+
+describe("writeCapture", () => {
+  const unwritable = 1 as never;
+
+  it.each([
+    ["archive", { html: unwritable }],
+    ["reader", { reader: { html: unwritable } as never }],
+    ["mhtml", { mhtml: unwritable }],
+    ["png", { png: unwritable }],
+    ["pdf", { pdf: unwritable }],
+  ])("leaves no meta.json when the %s file cannot be written", async (_, broken) => {
+    const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
+    const archive = importHtml("<!doctype html><title>Kelp</title><p>The shelf is where the urchins gather.</p>", { url: "https://blog.example/kelp" });
+    try {
+      await expect(writeCapture(dir, { ...archive, ...broken })).rejects.toThrow();
+      expect(existsSync(join(dir, "meta.json"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
