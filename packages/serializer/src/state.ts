@@ -2,21 +2,53 @@ const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
 const SECRET_AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code"]);
-const SECRET_NAME = /passw|pwd|cvc|cvv/i;
-const OTP_WORD = /(?:^|[^a-z])[ht]?otp(?:code)?s?(?![a-z])/i;
+const SECRET_NAME = /passw|pwd|cvc|cvv|pass[\W_]*code|security[\W_]*code|card[\W_]*num/i;
+const SECRET_WORD = /(?:^|[^a-z])(?:cc[\W_]*num|pins?(?![a-z])|(?:sms|mfa|email|login)*[ht]?otp(?:code|sms)*s?(?![a-z]))/i;
+const UNLABELLING = new Set(["input", "textarea", "select", "button", "script", "style"]);
 
 function holdsSecret(input: Element, type: string): boolean {
   if (SECRET_INPUT_TYPES.has(type)) return true;
   const tokens = (input.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
   if (tokens.some((t) => SECRET_AUTOCOMPLETE.has(t) || t.startsWith("cc-"))) return true;
-  return namesSecret(input.getAttribute("name")) || namesSecret(input.getAttribute("id"));
+  return namesSecret(input.getAttribute("name")) || namesSecret(input.getAttribute("id")) || labelTexts(input).some(namesSecret);
 }
 
 function namesSecret(name: string | null): boolean {
   const raw = name ?? "";
   if (SECRET_NAME.test(raw)) return true;
   const words = raw.replace(/([a-z])([A-Z])/g, "$1 $2");
-  return OTP_WORD.test(words) || OTP_WORD.test(words.replace(/([A-Z])(?=[A-Z][a-z])/g, "$1 "));
+  return SECRET_WORD.test(words) || SECRET_WORD.test(words.replace(/([A-Z])(?=[A-Z][a-z])/g, "$1 "));
+}
+
+function labelTexts(field: Element): (string | null)[] {
+  const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
+  for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
+  const root = field.getRootNode() as Document | ShadowRoot;
+  for (const id of (field.getAttribute("aria-labelledby") ?? "").split(/\s+/)) {
+    const named = id ? root.getElementById(id) : null;
+    if (named) texts.push(textOutsideFields(named));
+  }
+  return texts;
+}
+
+function textOutsideFields(node: Node): string {
+  let text = "";
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType === 3) text += child.nodeValue;
+    else if (child.nodeType === 1 && !UNLABELLING.has((child as Element).localName)) text += ` ${textOutsideFields(child)} `;
+  }
+  return text;
+}
+
+function isCardNumber(value: string): boolean {
+  const digits = value.replace(/[\s-]/g, "");
+  if (!/^\d{13,19}$/.test(digits)) return false;
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    const d = Number(digits[digits.length - 1 - i]);
+    sum += i % 2 === 0 ? d : d > 4 ? d * 2 - 9 : d * 2;
+  }
+  return sum % 10 === 0;
 }
 
 export function inSecretSelect(el: Element): boolean {
@@ -31,13 +63,15 @@ export function freezeFormState(live: Element, clone: Element): void {
       const type = (input.getAttribute("type") ?? "text").toLowerCase();
       if (CHECKABLE_INPUT_TYPES.has(type)) toggle(clone, "checked", input.checked);
       else if (BUTTON_INPUT_TYPES.has(type)) break;
-      else if (holdsSecret(input, type)) clone.removeAttribute("value");
+      else if (holdsSecret(input, type) || isCardNumber(input.value)) clone.removeAttribute("value");
       else clone.setAttribute("value", input.value);
       break;
     }
-    case "textarea":
-      clone.textContent = holdsSecret(live, "") ? "" : (live as HTMLTextAreaElement).value;
+    case "textarea": {
+      const typed = (live as HTMLTextAreaElement).value;
+      clone.textContent = holdsSecret(live, "") || isCardNumber(typed) ? "" : typed;
       break;
+    }
     case "option":
       toggle(clone, "selected", !inSecretSelect(live) && (live as HTMLOptionElement).selected);
       break;

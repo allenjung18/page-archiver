@@ -119,6 +119,23 @@ describe("form state", () => {
     ["name", "otpional"],
     ["name", "SLOTPosition"],
     ["name", "HOTPrice"],
+    ["name", "shipping"],
+    ["name", "spin"],
+    ["id", "spinCount"],
+    ["name", "pinned"],
+    ["name", "opinion"],
+    ["name", "PINTEREST"],
+    ["name", "accNum"],
+    ["name", "account-number"],
+    ["name", "soccnum"],
+    ["name", "cardholder"],
+    ["name", "compass"],
+    ["name", "security"],
+    ["name", "promocode"],
+    ["name", "smsoptin"],
+    ["name", "loginstop"],
+    ["aria-label", "Shipping address"],
+    ["placeholder", "Spin count"],
   ])("still writes a field whose %s is %s", (attr, value) => {
     document.body.innerHTML = `<input ${attr}="${value}">`;
     (document.querySelector("input") as unknown as HTMLInputElement).value = "typed";
@@ -157,6 +174,36 @@ describe("form state", () => {
     "pWd",
     "cvV",
     "cVc",
+    "cardnumber",
+    "card-number",
+    "cardNumber",
+    "card_number",
+    "CARDNUM",
+    "billing.cardNumber",
+    "ccnum",
+    "cc-num",
+    "ccNumber",
+    "cc_number",
+    "pin",
+    "PIN",
+    "userPin",
+    "card-pin",
+    "pin1",
+    "pins",
+    "PINCode",
+    "passcode",
+    "passCode",
+    "pass-code",
+    "securitycode",
+    "securityCode",
+    "security_code",
+    "smsotp",
+    "MFAOTP",
+    "loginOTPSMSCode",
+    "emailotp",
+    "loginotp",
+    "otpsms",
+    "smsOtpCode",
   ])(
     "never writes a field named %s",
     (name) => {
@@ -165,6 +212,84 @@ describe("form state", () => {
       expect(parsed(snapshot().html).querySelector("input")!.hasAttribute("value")).toBe(false);
     },
   );
+
+  it.each([
+    ["a label that points at it", `<label for="x">Security code</label><input id="x">`],
+    ["a label around it", `<label>Card number <input></label>`],
+    ["a label around it, in capitals", `<label><span>PIN</span><input></label>`],
+    ["an aria-label", `<input aria-label="Passcode">`],
+    ["a placeholder", `<input placeholder="Enter the OTP we sent">`],
+    ["the element aria-labelledby names", `<span id="a">Your</span><span id="b">password</span><input aria-labelledby="a b">`],
+    ["one of two labels", `<label for="x">Step 2</label><label for="x">CVC</label><input id="x">`],
+    ["a label split over two elements", `<label><span>PIN</span><span>code</span><input></label>`],
+  ])("never writes a field labelled by %s", (_what, markup) => {
+    document.body.innerHTML = markup;
+    (document.querySelector("input") as unknown as HTMLInputElement).value = "typed-secret";
+    const { html } = snapshot();
+    expect(parsed(html).querySelector("input")!.hasAttribute("value")).toBe(false);
+    expect(html).not.toContain("typed-secret");
+  });
+
+  it("never writes a textarea or a select's choice under a secret label", () => {
+    document.body.innerHTML = `<label>Passcode <textarea></textarea></label>
+      <label for="s">PIN</label><select id="s"><option>1</option><option>2</option></select>`;
+    (document.querySelector("textarea") as unknown as HTMLTextAreaElement).value = "typed-secret";
+    (document.querySelector("select") as unknown as HTMLSelectElement).selectedIndex = 1;
+    const out = parsed(snapshot().html);
+    expect(out.querySelector("textarea")!.textContent).toBe("");
+    expect(Array.from(out.querySelectorAll("option")).map((x) => x.hasAttribute("selected"))).toEqual([false, false]);
+  });
+
+  it("still writes a field whose label is an ordinary word, or belongs to another field", () => {
+    document.body.innerHTML = `<label for="a">Shipping address</label><input id="a">
+      <label>Spin <input id="b"></label><label for="gone">Password</label><input id="c">
+      <span id="pw">Password</span><input id="d" aria-labelledby="missing">
+      <label>Colour <select><option>PIN</option></select><input id="e"></label>
+      <label>Notes <textarea>ask for the password</textarea><button>Reset passcode</button><input id="f"></label>`;
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    for (const id of ids) (document.getElementById(id) as unknown as HTMLInputElement).value = `typed-${id}`;
+    const out = parsed(snapshot().html);
+    expect(ids.map((id) => out.getElementById(id)!.getAttribute("value"))).toEqual(ids.map((id) => `typed-${id}`));
+  });
+
+  it.each([
+    "4111111111111111",
+    "4111 1111 1111 1111",
+    "4111-1111-1111-1111",
+    " 4111 1111 1111 1111 ",
+    "4222222222222",
+    "378282246310005",
+    "5555555555554444",
+    "4111111111111111110",
+  ])("never writes a typed card number, %s, whatever the field is called", (number) => {
+    document.body.innerHTML = `<input name="reference" value="${number}"><input type="hidden" name="copy"><textarea name="note">${number}</textarea>`;
+    const [shown, hidden] = Array.from(document.querySelectorAll("input")) as unknown as HTMLInputElement[];
+    shown!.value = number;
+    hidden!.value = number;
+    (document.querySelector("textarea") as unknown as HTMLTextAreaElement).value = number;
+    const { html } = snapshot();
+    const out = parsed(html);
+    expect(Array.from(out.querySelectorAll("input")).map((x) => x.hasAttribute("value"))).toEqual([false, false]);
+    expect(out.querySelector("textarea")!.textContent).toBe("");
+    expect(html).not.toContain(number.trim());
+  });
+
+  it.each([
+    ["one digit off a card number", "4111111111111112"],
+    ["12 digits that pass the check", "411111111117"],
+    ["20 digits that pass the check", "41111111111111111115"],
+    ["a card number inside a sentence", "pay with 4111111111111111"],
+    ["digits split by dots", "4111.1111.1111.1111"],
+    ["a phone number", "+1 (415) 555-0100"],
+    ["no digits at all", "  -  - "],
+  ])("still writes %s", (_what, value) => {
+    document.body.innerHTML = `<input name="reference"><textarea name="note"></textarea>`;
+    (document.querySelector("input") as unknown as HTMLInputElement).value = value;
+    (document.querySelector("textarea") as unknown as HTMLTextAreaElement).value = value;
+    const out = parsed(snapshot().html);
+    expect(out.querySelector("input")!.getAttribute("value")).toBe(value);
+    expect(out.querySelector("textarea")!.textContent).toBe(value);
+  });
 
   it("still writes fields that only look close to a secret one, and a button's label", () => {
     document.body.innerHTML = `<input id="a" autocomplete="username"><input id="b" autocomplete="postal-code" name="zip">

@@ -111,13 +111,19 @@ What the serializer freezes from the live page, not the HTML source:
   scroll position of scrolled boxes, restored without script through
   `scroll-initial-target` where the browser supports it. What a person typed in an `<input>` or
   `<textarea>`, and the choice made in a `<select>`, is never written into the archive's
-  HTML when the field is a password or file input, when its `autocomplete` names a
-  password, a one-time code or a payment card (`cc-*`), or when its `name` or `id` contains
-  `passw`, `pwd`, `cvc` or `cvv`, or has `otp`, `totp`, `hotp` or `otpcode` as a word of
-  its own (`login_otp`, `otpCode`, `OTPInput`; not `smsotp` or `footprint`). Any other
-  field is written, whatever a person typed in it: a password shown as plain text by a
-  "show password" button, or a card number, in a field with none of these hints cannot be
-  told from an ordinary one. The `value` a page gives a checkbox, a radio button or a
+  HTML when the field is a password or file input, or when its `autocomplete` names a
+  password, a one-time code or a payment card (`cc-*`). The same holds when its `name`,
+  its `id` or its label (a `<label>`, `aria-label`, `aria-labelledby` or `placeholder`)
+  contains `passw`, `pwd`, `cvc`, `cvv`, `passcode`, `security code` or `card num`
+  (`cardNumber`, `card-number`), or has `pin`, `ccnum`, `otp`, `totp`, `hotp` or `otpcode`
+  as a word of its own (`userPin`, `cc-number`, `login_otp`, `OTPInput`; not `spin`,
+  `shipping` or `footprint`); `otp` also counts beside `sms`, `mfa`, `email`, `login` or
+  `code` (`smsotp`, `MFAOTP`, `loginOTPSMSCode`). Whatever the field is called, a typed
+  value that is a card number is not written: 13 to 19 digits, spaces and dashes aside,
+  that pass the Luhn check. Any other field is written, whatever a person typed in it: a
+  password shown as plain text by a "show password" button in a field with none of these
+  hints cannot be told from an ordinary one, and a lowercase compound such as `pincode`
+  is not split. The `value` a page gives a checkbox, a radio button or a
   button is the page's own and is kept. This rule covers the HTML only: the screenshot, PDF and MHTML
   copies record the page as the browser shows or serializes it.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
