@@ -61,7 +61,7 @@ export function toFtsQuery(query: string): string {
     parts.push(`"${bare.replace(/"/g, '""')}"${prefix ? "*" : ""}`);
   }
   const operator = (p: string | undefined) => p !== undefined && /^(OR|AND|NOT)$/.test(p);
-  const strayNot = parts.some((p, i) => p === "NOT" && (!parts.slice(0, i).some((q) => !operator(q)) || operator(parts[i + 1]) || i === parts.length - 1));
+  const strayNot = parts.some((p, i) => p === "NOT" && (!parts.slice(0, i).some((q) => !operator(q)) || parts[i - 1] === "OR" || operator(parts[i + 1]) || i === parts.length - 1));
   if (strayNot) throw new QueryError(`NOT needs a word on each side: ${query}`);
   while (parts.length && operator(parts[0])) parts.shift();
   while (parts.length && operator(parts[parts.length - 1])) parts.pop();
@@ -105,7 +105,7 @@ function toRecord<T extends Row>(row: T): Omit<T, "tags" | "hasReader"> & { tags
 
 function limitOf(filters: Filters): number {
   const n = filters.limit ?? -1;
-  if (!Number.isInteger(n)) throw new QueryError(`--limit takes a whole number: ${n}`);
+  if (!Number.isSafeInteger(n)) throw new QueryError(`--limit takes a whole number: ${n}`);
   return n;
 }
 

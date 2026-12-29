@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,6 +63,7 @@ describe("the library folder", () => {
       expect(existsSync(lib.pathOf(p))).toBe(true);
       const meta = JSON.parse(readFileSync(lib.pathOf(p, META_FILE), "utf8")) as PageMeta;
       expect(meta.id).toBe(p.id);
+      expect(p.bytes).toBe(["archive.html", "reader.html"].reduce((sum, name) => sum + statSync(lib.pathOf(p, name)).size, 0));
     }
   });
 });
@@ -74,6 +75,19 @@ describe("search", () => {
     expect(hits[0]).toMatchObject({ title: "Kelp in Winter", url: "https://blog.example/kelp", version: 1, versions: 1 });
     expect(hits[0]!.snippet).toContain("[zanzibarite]");
     expect(lib.search("Home")).toHaveLength(0);
+  });
+
+  it("puts a page with the word in its title before one that only repeats it in the text", async () => {
+    const body = "quahog ".repeat(6);
+    await lib.importFile(file("text.html", save({ url: "https://x.example/text", title: "Shellfish", body, savedAt: "2026-08-02T00:00:00Z" })));
+    await lib.importFile(file("title.html", save({ url: "https://x.example/title", title: "Quahog", body: "clam ".repeat(6), savedAt: "2026-08-01T00:00:00Z" })));
+    expect(lib.search("quahog").map((h) => h.title)).toEqual(["Quahog", "Shellfish"]);
+  });
+
+  it("makes the snippet as long as it is asked to", () => {
+    const words = (snippetWords?: number) => lib.search("zanzibarite", { snippetWords })[0]!.snippet.split(/\s+/).length;
+    expect(words(3)).toBe(3);
+    expect(words()).toBe(16);
   });
 
   it("matches words, prefixes, phrases, either-or, titles and sites", () => {
@@ -100,11 +114,13 @@ describe("search", () => {
   });
 
   it("refuses a NOT with no word before or after it, rather than search for what it would exclude", () => {
-    for (const q of ["NOT zanzibarite", "zanzibarite NOT", "kelp NOT OR zanzibarite"]) {
+    for (const q of ["NOT zanzibarite", "zanzibarite NOT", "kelp NOT OR zanzibarite", "kelp OR NOT zanzibarite"]) {
       expect(() => toFtsQuery(q), q).toThrow(QueryError);
       expect(() => lib.search(q), q).toThrow(/^NOT needs a word on each side: /);
     }
-    expect(lib.search("harbour NOT zanzibarite").map((h) => h.title).sort(), "NOT between two words still works").toEqual(["The Fog Bell", "Tides of the Inner Basin"]);
+    for (const q of ["harbour NOT zanzibarite", "harbour AND NOT zanzibarite"]) {
+      expect(lib.search(q).map((h) => h.title).sort(), `${q}: NOT between two words still works`).toEqual(["The Fog Bell", "Tides of the Inner Basin"]);
+    }
     expect(toFtsQuery("OR kelp AND")).toBe(`"kelp"`);
   });
 
@@ -117,6 +133,7 @@ describe("search", () => {
   it("filters by site, tag and date", () => {
     expect(lib.search("the", { site: "the harbour gazette" }).map((h) => h.title)).toEqual(["Tides of the Inner Basin"]);
     expect(lib.search("the", { site: "BLOG.example" }).map((h) => h.title)).toEqual(["Kelp in Winter"]);
+    expect(lib.search("the", { site: "GAZETTE.example" }).map((h) => h.title), "the host of a page with a site name").toEqual(["Tides of the Inner Basin"]);
     expect(lib.search("the", { tags: ["news"] }).map((h) => h.title)).toEqual(["Tides of the Inner Basin"]);
     expect(lib.search("the", { tags: ["sea", "news"] })).toHaveLength(1);
     expect(lib.search("the", { tags: ["sea"] })).toHaveLength(3);
@@ -124,6 +141,7 @@ describe("search", () => {
     expect(lib.list({ until: "2026-05-01" }).map((p) => p.title)).toEqual(["Kelp in Winter", "Tides of the Inner Basin"]);
     expect(lib.list({ since: "2026-04-01", until: "2026-06-30" }).map((p) => p.title)).toEqual(["Kelp in Winter"]);
     expect(lib.list({ limit: 1 })).toHaveLength(1);
+    for (const limit of [1.5, NaN, 1e20]) expect(() => lib.list({ limit }), String(limit)).toThrow(QueryError);
     expect(() => lib.list({ since: "May 2026" })).toThrow(QueryError);
   });
 
@@ -160,10 +178,12 @@ describe("reindex", () => {
 
   it("keeps a page whose saved date is past the year 9999, filed under the file's own time", async () => {
     const far = file("far.html", save({ url: "https://far.example/p", title: "Far Future", body: "A vellichor ledger.", savedAt: "Sat Jan 01 10000 00:00:00 GMT+0000" }));
+    utimesSync(far, new Date("2019-02-03T04:05:06Z"), new Date("2019-02-03T04:05:06Z"));
     const page = await lib.importFile(far);
     lib.reindex();
     expect(lib.list(), "pages after a reindex").toHaveLength(4);
-    expect(page.dir).toMatch(/^\d{4}\/\d{2}\//);
+    expect(page.capturedAt).toBe("2019-02-03T04:05:06.000Z");
+    expect(page.dir).toBe(`2019/02/far-future-${page.id}`);
     expect(lib.search("vellichor").map((p) => p.id)).toEqual([page.id]);
   });
 
@@ -384,6 +404,39 @@ describe("importHtml", () => {
   });
 });
 
+describe("a library that must be there already", () => {
+  it.each([
+    ["no folder", () => {}],
+    ["an empty folder", (dir: string) => mkdirSync(dir)],
+    ["a folder of other files", (dir: string) => mkdirSync(join(dir, "2026", "holiday"), { recursive: true })],
+    ["a file", (dir: string) => writeFileSync(dir, "x")],
+  ])("is refused, and not made, when the path has %s", (_, make) => {
+    const dir = join(tmp, "typo");
+    make(dir);
+    const before = existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir) : existsSync(dir);
+    expect(() => openLibrary(dir, { mustExist: true })).toThrow(`no library in ${dir}: `);
+    expect(existsSync(dir) && statSync(dir).isDirectory() ? readdirSync(dir) : existsSync(dir)).toEqual(before);
+  });
+
+  it.each([
+    ["only its index", () => readdirSync(lib.root).forEach((n) => n.startsWith(DB_FILE) || rmSync(join(lib.root, n), { recursive: true })), 3],
+    ["only its captures", () => rmSync(join(lib.root, DB_FILE)), 3],
+    ["only a delete that was killed", () => {
+      const page = lib.search("zanzibarite")[0]!;
+      renameSync(join(lib.root, page.dir), join(lib.root, `.deleting-${page.id}-1`));
+      readdirSync(lib.root).forEach((n) => n.startsWith(".") || rmSync(join(lib.root, n), { recursive: true }));
+    }, 1],
+  ])("opens with %s", (_, strip, pages) => {
+    lib.close();
+    const { root } = lib;
+    lib = openLibrary(root);
+    strip();
+    lib.close();
+    lib = openLibrary(root, { mustExist: true });
+    expect(lib.list()).toHaveLength(pages);
+  });
+});
+
 describe("the index file", () => {
   it("is rebuilt when it is damaged, or of another schema version", () => {
     const pages = lib.list();
@@ -477,7 +530,7 @@ describe("tags", () => {
     expect((JSON.parse(readFileSync(lib.pathOf(page, META_FILE), "utf8")) as PageMeta).tags).toEqual(["kelp", "to-read"]);
     lib.reindex();
     expect(lib.list({ tags: ["to-read"] }).map((p) => p.id)).toEqual([page.id]);
-    expect(lib.tag(page.id, [], ["to-read"]).tags).toEqual(["kelp"]);
+    expect(lib.tag(page.id, [], [" to-read "]).tags).toEqual(["kelp"]);
   });
 
   it("keeps the tags another process adds while it waits to write", () => {
@@ -533,6 +586,19 @@ describe("tags", () => {
     }
     expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(before);
     expect(lib.get(page.id).tags).toEqual(["sea"]);
+  });
+
+  it.each([
+    ["the id of another page", (id: string) => id, /^id \w{12} is already used by 2026\/05\/kelp-in-winter-/],
+    ["an id of the wrong form", (id: string) => `${id}/..`, /^meta\.json has a malformed id: /],
+  ])("a reindex skips and names a folder whose meta.json has %s", (_, idFor, reason) => {
+    const page = lib.search("zanzibarite")[0]!;
+    const dir = "2026/08/copied";
+    cpSync(join(lib.root, page.dir), join(lib.root, dir), { recursive: true });
+    const meta = JSON.parse(readFileSync(join(lib.root, dir, META_FILE), "utf8")) as PageMeta;
+    writeFileSync(join(lib.root, dir, META_FILE), JSON.stringify({ ...meta, id: idFor(page.id) }));
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [{ dir, reason: expect.stringMatching(reason) }] });
+    expect(lib.get(page.id).dir).toBe(page.dir);
   });
 
   it("refuses a meta.json whose tags are not a list, and leaves it as it is", () => {

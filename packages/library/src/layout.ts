@@ -72,6 +72,10 @@ export function listCaptureFolders(root: string): string[] {
   return out;
 }
 
+export function isLibrary(root: string): boolean {
+  return isDir(root) && (readdirSync(root).some((n) => /^(library\.db|\.(deleting|deleted|saving)-)/.test(n)) || listCaptureFolders(root).length > 0);
+}
+
 function checkMeta(value: unknown): PageMeta {
   const m = value as Partial<PageMeta> | null;
   if (!m || typeof m !== "object") throw new Error("meta.json is not an object");

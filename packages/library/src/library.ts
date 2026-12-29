@@ -15,7 +15,7 @@ import {
 } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { indexEntry, openIndex, rebuildIndex, removeIndexed, setIndexedTags, type Index, type RebuildReport } from "./db.ts";
-import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { captureFolder, isCaptureDir, isLibrary, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
 import { LATEST, previousVersion, urlKey, versionsOf, type VersionRef } from "./versions.ts";
 
@@ -49,6 +49,7 @@ export interface LibraryOptions {
   capture?: typeof capture | undefined;
   busyTimeoutMs?: number | undefined;
   settleOnOpen?: boolean | undefined;
+  mustExist?: boolean | undefined;
 }
 
 export interface Library {
@@ -72,8 +73,13 @@ export interface Library {
 
 function writeAtomic(path: string, text: string): void {
   const temp = `${path}.tmp-${process.pid}`;
-  writeFileSync(temp, text, "utf8");
-  renameSync(temp, path);
+  try {
+    writeFileSync(temp, text, { encoding: "utf8", flush: true });
+    renameSync(temp, path);
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
+  }
 }
 
 const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
@@ -389,6 +395,7 @@ function removePage(run: Index["run"], root: string, id: string): PageRecord {
 }
 
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
+  if (options.mustExist && !isLibrary(root)) throw new Error(`no library in ${root}: check the path, or save or import a page to start one there`);
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
@@ -447,7 +454,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     try {
       archive.files = await writeCapture(abs, archive);
     } catch (err) {
-      eraseMarked(root, mark);
+      try {
+        eraseMarked(root, dir);
+      } catch (left) {
+        if (existsSync(abs)) throw new Error(`${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
+      } finally {
+        eraseMarked(root, mark);
+      }
       throw err;
     }
     archive.file = archive.files.archive;

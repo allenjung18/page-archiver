@@ -78,6 +78,21 @@ afterEach(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+describe("a tag whose meta.json cannot be put in place", () => {
+  it("fails, and leaves the tags and the folder as they were", () => {
+    const page = lib.list()[0]!;
+    const names = readdirSync(join(lib.root, page.dir));
+    probe.renames = 0;
+    try {
+      expect(() => lib.tag(page.id, ["kelp"])).toThrow("stopped here");
+    } finally {
+      probe.renames = Infinity;
+    }
+    expect(readdirSync(join(lib.root, page.dir))).toEqual(names);
+    expect(lib.get(page.id).tags).toEqual(page.tags);
+  });
+});
+
 describe("rebuilding the index", () => {
   it("reads the folders before it takes the write lock, so a long scan holds up no other writer", () => {
     expect(lib.reindex().indexed).toBe(2);

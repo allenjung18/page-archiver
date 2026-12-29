@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { captureFolder, resolveLibraryDir, slugify } from "./layout.ts";
-import { archiveText, readerText } from "./text.ts";
+import { archiveText, MAX_TEXT, readerText } from "./text.ts";
 import { toFtsQuery } from "./search.ts";
 import { urlKey } from "./versions.ts";
 
@@ -38,6 +38,19 @@ describe("indexed text", () => {
     const archive = `<html><head><title>No</title><style>.x{}</style></head><body><p>Seen</p><script>no()</script>
       <div><template shadowrootmode="open"><span>shadow text</span></template></div><noscript>no</noscript></body></html>`;
     expect(archiveText(archive)).toBe("Seen shadow text");
+  });
+
+  it.each(["<svg><text>drawn</text></svg>", "<math><mi>x</mi></math>", "<iframe>framed</iframe>", "<object>fallback</object>", "<canvas>fallback</canvas>"])("leaves out %s", (hidden) => {
+    expect(archiveText(`<body><p>Seen</p>${hidden}<p>too</p></body>`)).toBe("Seen too");
+  });
+
+  it("leaves out the title of a page that has frames and no body", () => {
+    expect(archiveText("<html><head><title>No</title></head><frameset></frameset></html>")).toBe("");
+  });
+
+  it("stops at the longest text the index takes", () => {
+    expect(archiveText(`<body>${"a".repeat(MAX_TEXT + 1)}</body>`)).toHaveLength(MAX_TEXT);
+    expect(MAX_TEXT).toBe(2 * 1024 * 1024);
   });
 });
 

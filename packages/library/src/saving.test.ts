@@ -241,6 +241,41 @@ describe("a save cut off before the page was listed", () => {
   });
 });
 
+describe("a save whose files cannot all be written", () => {
+  it("fails, and leaves no part of the page behind", async () => {
+    const archive = await importHtml(page());
+    const full = {
+      get html(): string {
+        throw new Error("no space left on device");
+      },
+    };
+    await expect(lib.add({ ...archive, reader: full as never })).rejects.toThrow("no space left on device");
+    expect(hidden()).toEqual([]);
+    expect(readdirSync(join(root, "2026", "05"))).toEqual([]);
+    const added = await lib.add(archive);
+    expect(added.id).toBe(archive.meta.id);
+    await expect(lib.add({ ...archive, reader: full as never })).rejects.toThrow(`${added.dir} already exists in the library`);
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+  });
+
+  it("says so when the part that was written cannot be erased", async () => {
+    const archive = await importHtml(page());
+    const month = join(root, "2026", "05");
+    const full = {
+      get html(): string {
+        chmodSync(month, 0o500);
+        throw new Error("no space left on device");
+      },
+    };
+    try {
+      await expect(lib.add({ ...archive, reader: full as never })).rejects.toThrow(/^no space left on device; 2026\/05\/kelp-in-winter-\w+ still holds part of the page: EACCES/);
+    } finally {
+      chmodSync(month, 0o700);
+    }
+    expect(hidden()).toEqual([]);
+  });
+});
+
 describe("a save cut off while its files were being written", () => {
   const unfinished = { id: "0half0half00", dir: "2026/05/half-0half0half00" };
   beforeEach(() => {
@@ -505,7 +540,7 @@ describe("the same page imported twice at once", () => {
 
   it("leaves no mark when the files cannot be written", async () => {
     writeFileSync(join(root, "2026"), "in the way");
-    await expect(lib.importHtml(page())).rejects.toThrow();
+    await expect(lib.importHtml(page())).rejects.toThrow(/^(EEXIST|ENOTDIR): [^;]*$/);
     expect(hidden()).toEqual([]);
   });
 });
