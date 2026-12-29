@@ -22,6 +22,8 @@ export const STALLED = "the page stopped answering";
 export const MASK_DEADLINE_MS = 5000;
 export const SHOT_DEADLINES = 12;
 
+const RELOADED = /execution context was destroyed/i;
+
 class Overdue extends Error {}
 
 export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print", deadlineMs = MASK_DEADLINE_MS): Promise<T> {
@@ -36,20 +38,22 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
   };
   const show = (mask: JSHandle<SecretMask>) => intime(mask.evaluate((m) => m.show())).catch(() => undefined);
   const hide = async (frame: Frame) => {
-    try {
-      const making = (frame.evaluateHandle(script) as Promise<JSHandle<SecretMask>>).then((mask) => {
-        if (over) void show(mask);
-        else {
-          masks.set(frame, mask);
-          made.push(mask);
-        }
-        return mask;
-      });
-      const mask = await intime(making);
-      return await intime(mask.evaluate((m) => m.count));
-    } catch (err) {
-      if (!frame.isDetached()) throw err;
-      return 0;
+    const end = Date.now() + deadlineMs;
+    for (;;) {
+      try {
+        const making = (frame.evaluateHandle(script) as Promise<JSHandle<SecretMask>>).then((mask) => {
+          if (over) void show(mask);
+          else {
+            masks.set(frame, mask);
+            made.push(mask);
+          }
+          return mask.evaluate((m) => m.count);
+        });
+        return await intime(making, UNHIDDEN, end - Date.now());
+      } catch (err) {
+        if (frame.isDetached()) return 0;
+        if (err instanceof Overdue || !RELOADED.test(String(err))) throw err;
+      }
     }
   };
   const check = async () => {
