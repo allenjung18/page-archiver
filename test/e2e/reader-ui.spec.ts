@@ -641,6 +641,13 @@ test("a control that takes focus is not behind the notice in a wide, short windo
   expect(await clear(), "the page can be scrolled until the notice covers the control").toBe(false);
   await control.focus();
   await expect.poll(clear, "the control in use is not behind the notice").toBe(true);
+  await results(page).last().focus();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const scrolled = await page.evaluate(() => window.scrollY);
+  expect(scrolled).toBeGreaterThan(0);
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".notices")).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY), "the notice taking focus leaves the page where it was").toBe(scrolled);
 });
 
 test("a long title with no spaces stays inside the window", async ({ page }) => {
