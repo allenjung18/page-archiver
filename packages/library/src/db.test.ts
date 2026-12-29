@@ -479,12 +479,15 @@ describe("an index that cannot be used", () => {
     expect(() => openLibrary(lib.root).close()).toThrow("unable to open database file");
   });
 
-  it.skipIf(process.getuid?.() === 0)("is still set aside when it took the place of the one whose header was read, and could not be opened at first", () => {
+  it.skipIf(process.getuid?.() === 0).each([
+    ["could not be opened at first", 0],
+    ["could be opened", 0o644],
+  ])("is still set aside when it took the place of the one whose header was read, and %s", (_, mode) => {
     lib.close();
     const damaged = join(tmp, "damaged.db");
     copyFileSync(dbPath(), damaged);
     breakHeader(damaged);
-    chmodSync(damaged, 0);
+    chmodSync(damaged, mode);
     probe.opening["r"] = () => {
       probe.looking = (path) => {
         if (path !== dbPath()) return;
@@ -497,6 +500,35 @@ describe("an index that cannot be used", () => {
     lib = openLibrary(lib.root);
     expect(lib.list()).toHaveLength(2);
     expect(setAside()).toHaveLength(1);
+  });
+
+  it("is still set aside when it took the place of one whose half-done move was finished first", () => {
+    lib.close();
+    const damaged = join(tmp, "damaged.db");
+    copyFileSync(dbPath(), damaged);
+    breakHeader(damaged);
+    const { birthtime, ino } = statSync(dbPath(), { bigint: true });
+    writeFileSync(`${dbPath()}.bad-${birthtime.toISOString().replace(/[:.]/g, "-")}-${ino}-journal`, "");
+    probe.renamed = () => renameSync(damaged, dbPath());
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+    expect(setAside()).toHaveLength(3);
+  });
+
+  it("is opened when it was made while the last look for it was held up", () => {
+    lib.close();
+    const made = join(tmp, "made.db");
+    renameSync(dbPath(), made);
+    const journal = `${dbPath()}-journal`;
+    writeFileSync(journal, "");
+    probe.looking = (path) => {
+      if (path !== journal) return;
+      probe.looking = null;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+      renameSync(made, dbPath());
+    };
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
   });
 
   it("is built again when another process moves it away just before its header is read", () => {

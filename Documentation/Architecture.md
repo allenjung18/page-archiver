@@ -382,10 +382,10 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   journal or write-ahead file it finds beside a new one. Only `findOrCreate` makes that file, right
   after it looked for side files, and it looks again for a quarter of a second before it refuses,
   since another process may be making or moving the two. A side file put there by another program
-  between that look and the making of the file is not protected. SQLite is told to open a file that is there, never to make one, and
-  one moved away before that is looked for again. Nothing may open a library
-  while its own process has a transaction open on the same one: closing the header read drops
-  that process's locks. An index that SQLite cannot read or reports as corrupt is never deleted:
+  between that look and the making of the file is not protected. SQLite is told to open a file
+  that is there, never to make one, and one moved away before that is looked for again. Nothing
+  may open a library while its own process has a transaction open on the same one: closing the
+  header read drops that process's locks. An index that SQLite cannot read or reports as corrupt is never deleted:
   `setAside` says so on stderr, then renames it, side files first, to `library.db.bad-<birth
   time>-<inode>`, if it is still the file that failed (by inode) and its header carries
   `APPLICATION_ID`, or carries 0 and the file was opened as an index made before the id, or a

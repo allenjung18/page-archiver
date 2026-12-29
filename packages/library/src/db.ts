@@ -127,7 +127,7 @@ function findOrCreate(path: string): bigint {
     if (found !== undefined) return found;
     const left = SIDE_FILES.find((suffix) => existsSync(path + suffix));
     if (left === undefined) return createEmpty(path);
-    if (performance.now() < until) {
+    if (performance.now() < until || inodeOf(path) !== undefined) {
       pause(LOOK_AGAIN_EVERY_MS);
       continue;
     }
@@ -154,10 +154,10 @@ function isHalfSetAside(path: string): boolean {
   return kept !== undefined && SIDE_FILES.some((suffix) => existsSync(kept + suffix));
 }
 
-function setAside(path: string, judged: bigint, knownOurs: boolean, busyTimeoutMs: number): void {
+function setAside(path: string, judged: bigint, knownOurs: boolean, busyTimeoutMs: number): boolean {
   const lock = new Database(`${path}.lock`, { timeout: busyTimeoutMs });
   try {
-    lock.transaction(() => renameJudged(path, judged, knownOurs)).immediate();
+    return lock.transaction(() => renameJudged(path, judged, knownOurs)).immediate();
   } catch (err) {
     if (!isLost(err)) throw err;
     throw new Error(`${path} could not be set aside, because ${path}.lock is not a lock file: delete ${path}.lock and run this again`, { cause: err });
@@ -166,13 +166,14 @@ function setAside(path: string, judged: bigint, knownOurs: boolean, busyTimeoutM
   }
 }
 
-function renameJudged(path: string, judged: bigint, knownOurs: boolean): void {
+function renameJudged(path: string, judged: bigint, knownOurs: boolean): boolean {
   const kept = keptName(path);
-  if (kept === undefined || inodeOf(path) !== judged) return;
+  if (kept === undefined || inodeOf(path) !== judged) return false;
   const id = headerId(path);
   if (id !== APPLICATION_ID && !(knownOurs && id === 0)) throw notOurs(path);
   console.warn(`${path} could not be read as an index: keeping it as ${kept}, and building a new one from the folders`);
   for (const suffix of [...SIDE_FILES, ""]) keep(path + suffix, kept + suffix);
+  return true;
 }
 
 function keep(from: string, to: string): void {
@@ -256,8 +257,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         const knownOurs = retry && holds(opened, isOurs);
         opened.close();
         if (!retry) throw err;
-        healed = true;
-        setAside(path, before, knownOurs, timeoutMs);
+        healed = setAside(path, before, knownOurs, timeoutMs);
       }
     }
   }
