@@ -1,12 +1,26 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { importHtml } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
-import { openLibrary, type Library } from "./library.ts";
+import { openLibrary, type Library, type LibraryOptions } from "./library.ts";
 
-const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void) }));
+const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void), renames: Infinity, renamed: null as null | (() => void) }));
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...real,
+    renameSync: (from: string, to: string) => {
+      if (probe.renames-- <= 0) throw new Error("stopped here");
+      real.renameSync(from, to);
+      const then = probe.renamed;
+      probe.renamed = null;
+      then?.();
+    },
+  };
+});
 vi.mock("./layout.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("./layout.ts")>();
   return {
@@ -45,6 +59,7 @@ beforeEach(async () => {
 afterEach(() => {
   probe.db = null;
   probe.after = null;
+  probe.renames = Infinity;
   vi.restoreAllMocks();
   lib.close();
   rmSync(tmp, { recursive: true, force: true });
@@ -113,6 +128,7 @@ describe("a library.db that is not ours", () => {
     ["a pages table of its own", "CREATE TABLE pages (id TEXT, dir TEXT, note TEXT); INSERT INTO pages VALUES ('a', 'b', 'keep me')"],
     ["our schema version by chance", "CREATE TABLE notes (note TEXT); INSERT INTO notes VALUES ('keep me'); PRAGMA user_version = 2"],
     ["no tables but its own application id", "PRAGMA application_id = 7"],
+    ["no tables but a schema version", "PRAGMA user_version = 2"],
   ];
 
   it.each(foreign)("is refused and left as it was: %s", (_, sql) => {
@@ -126,6 +142,34 @@ describe("a library.db that is not ours", () => {
     expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
     expect(readFileSync(path).equals(before)).toBe(true);
     expect(readdirSync(root)).toEqual([DB_FILE]);
+  });
+
+  it("is refused by a reindex when it was copied over the index of an open library", () => {
+    const path = join(tmp, "theirs.db");
+    const theirs = new Database(path);
+    theirs.exec(foreign[0]![1]);
+    theirs.close();
+    copyFileSync(path, dbPath());
+    expect(() => lib.reindex()).toThrow(/not a page-archiver index/);
+    const after = new Database(dbPath(), { readonly: true });
+    const notes = after.prepare("SELECT note FROM pages").pluck().all();
+    after.close();
+    expect(notes).toEqual(["keep me"]);
+  });
+
+  it("is kept under one name with its journal when the renames were cut short and run again", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const root = join(tmp, "elsewhere");
+    mkdirSync(root);
+    writeFileSync(join(root, DB_FILE), Buffer.alloc(65536, 0xa7));
+    writeFileSync(join(root, `${DB_FILE}-journal`), Buffer.alloc(512));
+    probe.renames = 1;
+    expect(() => openLibrary(root).close()).toThrow("stopped here");
+    expect(warn, "said before the first rename").toHaveBeenCalledOnce();
+    probe.renames = Infinity;
+    openLibrary(root).close();
+    const kept = readdirSync(root).filter((n) => n.startsWith(`${DB_FILE}.bad-`)).sort();
+    expect(kept).toEqual([kept[0], `${kept[0]}-journal`]);
   });
 
   it("is kept under another name, with its journal, when it cannot be read", () => {
@@ -206,7 +250,7 @@ describe("an index that cannot be used", () => {
     lib = openLibrary(lib.root);
     expect(lib.list()).toHaveLength(2);
     holder.close();
-    expect(setAside().map((n) => n.replace(/^.*Z/, "")).sort()).toEqual(["", "-shm", "-wal"]);
+    expect(setAside().map((n) => n.replace(/^.*Z-\d+/, "")).sort()).toEqual(["", "-shm", "-wal"]);
     expect(readdirSync(lib.root).filter((n) => /-(wal|shm)$/.test(n) && !n.includes(".bad-"))).toEqual([]);
   });
 
@@ -249,6 +293,51 @@ describe("an index that cannot be used", () => {
     expect(lib.list()).toHaveLength(2);
   });
 
+  it("is left to the process that is setting it aside", () => {
+    lib.close();
+    breakHeader(dbPath());
+    const inode = statSync(dbPath()).ino;
+    const healer = new Database(`${dbPath()}.lock`);
+    healer.exec("BEGIN IMMEDIATE");
+    try {
+      expect(() => openLibrary(lib.root, { busyTimeoutMs: 50 }).close()).toThrow(/locked/);
+    } finally {
+      healer.close();
+    }
+    expect(statSync(dbPath()).ino).toBe(inode);
+    expect(setAside()).toEqual([]);
+  });
+
+  it("is built again when the new file is deleted during its first scan", () => {
+    lib.close();
+    rmSync(dbPath());
+    probe.after = () => {
+      probe.after = null;
+      rmSync(dbPath());
+    };
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+    expect(setAside()).toEqual([]);
+  });
+
+  it("is followed when it was replaced while the library was being opened", () => {
+    lib.close();
+    const newer = join(tmp, "newer.db");
+    copyFileSync(dbPath(), newer);
+    const edit = new Database(newer);
+    edit.exec("DELETE FROM pages WHERE rowid = 1");
+    edit.close();
+    const real = Database.prototype.pragma;
+    const spy = vi.spyOn(Database.prototype, "pragma").mockImplementation(function (this: Database.Database, source, options) {
+      const value = real.call(this, source, options);
+      if (source === "user_version") renameSync(newer, dbPath());
+      return value;
+    });
+    lib = openLibrary(lib.root);
+    spy.mockRestore();
+    expect(lib.list()).toHaveLength(1);
+  });
+
   it("is given up on when the rebuilt file breaks too", () => {
     lib.close();
     breakHeader(dbPath());
@@ -286,5 +375,85 @@ describe("an index that cannot be used", () => {
     rmSync(dbPath());
     expect(() => lib.list()).toThrow(/not open/);
     expect(readdirSync(lib.root)).not.toContain(DB_FILE);
+  });
+});
+
+describe("an index replaced under an open library", () => {
+  const url = "https://x.example/gorsemoth";
+  const lateHtml = page("Late", "gorsemoth", "2026-03-01T00:00:00Z");
+  const again = (versionOf?: string) =>
+    importHtml(lateHtml.replace("Late", "Later"), { url, savedAt: new Date("2026-04-01T00:00:00Z"), ...(versionOf ? { versionOf } : {}) });
+  let lateId: string;
+  let replace: () => void;
+
+  async function openOnOlderIndex(options: LibraryOptions = {}): Promise<void> {
+    const older = join(tmp, "older.db");
+    const newer = join(tmp, "newer.db");
+    copyFileSync(dbPath(), older);
+    lateId = (await lib.importHtml(lateHtml)).page.id;
+    lib.close();
+    renameSync(dbPath(), newer);
+    renameSync(older, dbPath());
+    lib = openLibrary(lib.root, options);
+    replace = () => renameSync(newer, dbPath());
+  }
+
+  const reads: Array<[string, (l: Library) => unknown]> = [
+    ["list", (l) => l.list()],
+    ["search", (l) => l.search("gorsemoth")],
+    ["get", (l) => l.get(lateId)],
+    ["versions", (l) => l.versions(url)],
+    ["facets", (l) => l.facets()],
+    ["db after a query", (l) => (l.list(), l.db.prepare("SELECT id FROM pages ORDER BY id").all())],
+  ];
+
+  it.each(reads)("is read by %s", async (_, read) => {
+    await openOnOlderIndex();
+    replace();
+    const seen = read(lib);
+    const other = openLibrary(lib.root);
+    const expected = read(other);
+    other.close();
+    expect(seen).toEqual(expected);
+    expect(JSON.stringify(seen)).toMatch(new RegExp(`${lateId}|"count":3|"pages":3`));
+  });
+
+  it("gives an import its previous version", async () => {
+    await openOnOlderIndex();
+    replace();
+    const { page: saved } = await lib.importHtml(lateHtml.replace("Late", "Later").replace("2026-03", "2026-04"));
+    expect(saved.versionOf).toBe(lateId);
+  });
+
+  it("gives a save its previous version", async () => {
+    await openOnOlderIndex({ capture: async (_, opts) => again(opts?.versionOf) });
+    replace();
+    expect((await lib.save(url)).page.versionOf).toBe(lateId);
+  });
+
+  it.each<[string, (l: Library) => unknown, string[]]>([
+    ["a tag", (l) => l.tag(lateId, ["mine"]), ["mine"]],
+    ["a removal", (l) => l.remove(lateId), []],
+  ])("takes %s that had changed the folder when it was replaced", async (_, change, tags) => {
+    await openOnOlderIndex();
+    replace();
+    lib.list();
+    copyFileSync(dbPath(), join(tmp, "newer.db"));
+    probe.renamed = replace;
+    change(lib);
+    expect(lib.facets().tags.map((t) => t.name)).toEqual(tags);
+    expect(lib.versions(url)).toHaveLength(tags.length);
+    expect(setAside()).toEqual([]);
+  });
+
+  it("takes a save whose capture was running when it was replaced", async () => {
+    await openOnOlderIndex({
+      capture: async () => {
+        replace();
+        return again();
+      },
+    });
+    const { page: saved } = await lib.save(url);
+    expect(lib.versions(url).map((v) => v.id).sort()).toEqual([saved.id, lateId].sort());
   });
 });

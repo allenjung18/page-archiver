@@ -1,4 +1,4 @@
-import { existsSync, renameSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
@@ -71,22 +71,43 @@ function isLost(err: unknown): boolean {
   return code === "SQLITE_NOTADB" || code === "SQLITE_READONLY_DBMOVED" || code.startsWith("SQLITE_CORRUPT");
 }
 
-const inodeOf = (path: string) => statSync(path, { bigint: true, throwIfNoEntry: false })?.ino;
+const statOf = (path: string) => statSync(path, { bigint: true, throwIfNoEntry: false });
+const inodeOf = (path: string) => statOf(path)?.ino;
 
-function setAside(path: string, judged: bigint | undefined): void {
-  if (inodeOf(path) !== judged) return;
-  const kept = `${path}.bad-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+function createEmpty(path: string): bigint {
+  const fd = openSync(path, "a");
+  try {
+    return fstatSync(fd, { bigint: true }).ino;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function setAside(path: string, judged: bigint, busyTimeoutMs: number): void {
+  const lock = new Database(`${path}.lock`, { timeout: busyTimeoutMs });
+  try {
+    lock.transaction(() => renameJudged(path, judged)).immediate();
+  } finally {
+    lock.close();
+  }
+}
+
+function renameJudged(path: string, judged: bigint): void {
+  const file = statOf(path);
+  if (file?.ino !== judged) return;
+  const kept = `${path}.bad-${file.birthtime.toISOString().replace(/[:.]/g, "-")}-${judged}`;
+  console.warn(`${path} could not be read as an index: keeping it as ${kept}, and building a new one from the folders`);
   for (const suffix of ["-journal", "-wal", "-shm", ""]) {
     if (existsSync(path + suffix)) renameSync(path + suffix, kept + suffix);
   }
-  console.warn(`${path} could not be read as an index: kept as ${kept}, and a new one is built from the folders`);
 }
 
 function assertOurs(db: Database.Database): void {
   const id = db.pragma("application_id", { simple: true });
   if (id === APPLICATION_ID) return;
   const names = db.prepare("SELECT name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name").pluck().all().join(" ");
-  if (id === 0 && (names === "" || names === UNMARKED_INDEX)) return;
+  const unused = names === "" && db.pragma("user_version", { simple: true }) === 0;
+  if (id === 0 && (unused || names === UNMARKED_INDEX)) return;
   throw new Error(`${db.name} is not a page-archiver index: choose another library folder, or move that file away`);
 }
 
@@ -99,21 +120,27 @@ export interface Index {
 export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Index {
   const path = join(root, DB_FILE);
   let closed = false;
+  const timeoutMs = Math.max(0, Math.floor(busyTimeoutMs));
   let { db, inode } = open();
 
-  function open(): { db: Database.Database; inode: bigint | undefined } {
+  function canRetry(err: unknown, used: bigint): boolean {
+    const movedAway = ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR") && inodeOf(path) !== used;
+    return movedAway || isLost(err);
+  }
+
+  function open(): { db: Database.Database; inode: bigint } {
     for (let attempt = 0; ; attempt++) {
-      const before = inodeOf(path);
+      const before = inodeOf(path) ?? createEmpty(path);
       let opened: Database.Database | undefined;
       try {
         opened = new Database(path);
-        opened.pragma(`busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
+        opened.pragma(`busy_timeout = ${timeoutMs}`);
         ensureIndex(opened, root);
-        return { db: opened, inode: before ?? inodeOf(path) };
+        return { db: opened, inode: before };
       } catch (err) {
         opened?.close();
-        if (attempt > 0 || !isLost(err)) throw err;
-        setAside(path, before);
+        if (attempt > 0 || !canRetry(err, before)) throw err;
+        setAside(path, before, timeoutMs);
       }
     }
   }
@@ -132,9 +159,9 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       try {
         return use(db);
       } catch (err) {
-        if (!isLost(err)) throw err;
+        if (!canRetry(err, inode)) throw err;
         db.close();
-        setAside(path, inode);
+        setAside(path, inode, timeoutMs);
         reopen();
         return use(db);
       }
@@ -161,6 +188,7 @@ export function rebuildIndex(db: Database.Database, root: string): RebuildReport
 }
 
 function rebuild(db: Database.Database, root: string, scan: { entries: FolderEntry[]; skipped: Skipped[] }): RebuildReport {
+  assertOurs(db);
   const has = (dir: string) => existsSync(join(root, dir, META_FILE));
   const entries: FolderEntry[] = [];
   const skipped = [...scan.skipped];

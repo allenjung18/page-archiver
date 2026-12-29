@@ -144,8 +144,11 @@ Each capture is a folder `YYYY/MM/<slug>-<id>/` (the UTC month it was taken). Th
 are the record: `library.db` (SQLite, an FTS5 index over title, byline, site and the reader
 copy's text, or the page's visible text when it has no reader copy) holds nothing they do
 not, so deleting it loses nothing: `pa reindex` (or the next command) builds it again.
-A damaged `library.db` is kept as `library.db.bad-<time>` and built again; one that belongs to
-another program is refused and left as it was.
+A `library.db` that SQLite cannot read or reports as corrupt, whoever made it, is renamed to
+`library.db.bad-<time>-<number>` and a new one is built; the renamed file still holds the text of
+the pages, and is yours to delete. A readable one that belongs to another program is refused and
+its contents are left alone. `library.db.lock` is an empty file that keeps two commands from doing
+that rename at once.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
 one URL (its fragment ignored) are numbered 1, 2, … in capture order, and each new capture's

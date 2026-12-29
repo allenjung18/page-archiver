@@ -345,12 +345,16 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   `FTS_COLUMNS` (title, byline, site, text). It is never the record: `rebuildIndex` builds it
   from the folders in place, in one transaction, and `ensureIndex` does so on open when it is
   missing, outdated (`SCHEMA_VERSION`) or unreadable. An index carries `APPLICATION_ID`; a readable
-  `library.db` without it is refused, untouched, unless its tables are exactly those of an index
-  made before the id (`assertOurs`). An unreadable or damaged file is never deleted: `setAside`
-  renames it to `library.db.bad-<time>`, with its side files, if it is still the file that failed
-  (by inode), and says so on stderr. An open library runs every query through `Index.run`, which
-  opens `library.db` again when another process has replaced it, and sets it aside and rebuilds
-  when a query finds it damaged. A current index is opened with no lock (a
+  `library.db` without it is refused, its contents unchanged (SQLite may still fold in a journal or
+  write-ahead file left beside it), unless its tables are exactly those of an index made before the
+  id, or it has no tables and `user_version` 0 (`assertOurs`, checked on open and again inside a
+  rebuild). A file SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on
+  stderr, then renames it, side files first, to `library.db.bad-<birth time>-<inode>`, if it is
+  still the file that failed (by inode). It holds a write lock on `library.db.lock` meanwhile, so
+  two processes cannot move each other's file, and the name is the file's own, so a run cut short
+  is finished under the same name by the next. An open library runs every query through
+  `Index.run`, which opens `library.db` again when another process has replaced it, and sets it
+  aside and rebuilds when a query finds it damaged. A current index is opened with no lock (a
   read-only command never waits for a writer). A rebuild scans the folders before it takes the
   write lock (`BEGIN IMMEDIATE`), so the parse of every capture holds up no other writer, and
   then reads each folder's `meta.json` again, so a tag written during the scan is kept: a row whose
