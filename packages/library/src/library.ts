@@ -178,11 +178,79 @@ function settleDeletes(db: Database.Database, root: string): Skipped[] {
   return failed;
 }
 
-function settleDeletesUnlessBusy(db: Database.Database, root: string): void {
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function holdsListed(root: string, row: { id: string; dir: string }): boolean {
+  try {
+    return isCaptureDir(row.dir) && readMeta(root, row.dir).id === row.id && existsSync(join(root, row.dir, ARCHIVE_FILE));
+  } catch {
+    return false;
+  }
+}
+
+function listedTwin(db: Database.Database, root: string, meta: PageMeta): string | null {
+  const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id) as Array<{ id: string; dir: string }>;
+  return rows.find((row) => holdsListed(root, row))?.id ?? null;
+}
+
+function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta): string | null {
+  const dropped = `.deleted-${meta.id}-${Date.now()}`;
+  const list = db.transaction(() => {
+    const twin = listedTwin(db, root, meta);
+    if (!twin) {
+      indexEntry(db, readCaptureFolder(root, dir));
+      return null;
+    }
+    removeIndexed(db, meta.id);
+    if (existsSync(join(root, dir))) renameSync(join(root, dir), join(root, dropped));
+    return twin;
+  });
+  const twin = list.immediate();
+  try {
+    eraseMarked(root, dropped);
+  } catch {
+    return twin;
+  }
+  return twin;
+}
+
+function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
+  const dir = readFileSync(join(root, name), "utf8");
+  if (isCaptureDir(dir) && existsSync(join(root, dir, META_FILE))) {
+    const meta = readMeta(root, dir);
+    if (meta.id !== id) throw new Error(`${dir} holds page ${meta.id}`);
+    listSaved(db, root, dir, meta);
+  } else if (isRunning(pid)) return;
+  eraseMarked(root, name);
+}
+
+function settleSaves(db: Database.Database, root: string): Skipped[] {
+  return readdirSync(root).flatMap((name) => {
+    const [, id, pid] = /^\.saving-([0-9a-z]{12})-(\d+)$/.exec(name) ?? [];
+    if (!id) return [];
+    try {
+      settleSave(db, root, name, id, Number(pid));
+      return [];
+    } catch (err) {
+      return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
+    }
+  });
+}
+
+const settleAll = (db: Database.Database, root: string): Skipped[] => [...settleDeletes(db, root), ...settleSaves(db, root)];
+
+function settleUnlessBusy(db: Database.Database, root: string, settle: typeof settleAll = settleAll): void {
   const timeout = db.pragma("busy_timeout", { simple: true }) as number;
   db.pragma("busy_timeout = 0");
   try {
-    settleDeletes(db, root);
+    settle(db, root);
   } catch {
     return;
   } finally {
@@ -265,34 +333,45 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
-  settleDeletesUnlessBusy(index.db, root);
+  settleUnlessBusy(index.db, root);
   let settled = index.db;
   const run: Index["run"] = (use) =>
     index.run((db) => {
       if (db !== settled) {
         settled = db;
-        settleDeletesUnlessBusy(db, root);
+        settleUnlessBusy(db, root);
       }
       return use(db);
     });
+  const settlePending = () => run((db) => settleUnlessBusy(db, root, settleSaves));
   const find = (idOrPrefix: string) => run((db) => findPage(db, idOrPrefix));
 
   async function add(archive: Archive): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
     const abs = join(root, dir);
     if (existsSync(abs)) throw new Error(`${dir} already exists in the library`);
-    archive.files = await writeCapture(abs, archive);
-    archive.file = archive.files.archive;
+    const mark = `.saving-${archive.meta.id}-${process.pid}`;
+    writeFileSync(join(root, mark), dir, "utf8");
     try {
-      const entry = readCaptureFolder(root, dir);
-      run((db) => indexEntry(db, entry));
+      archive.files = await writeCapture(abs, archive);
+    } catch (err) {
+      eraseMarked(root, mark);
+      throw err;
+    }
+    archive.file = archive.files.archive;
+    let twin: string | null;
+    try {
+      twin = run((db) => listSaved(db, root, dir, archive.meta));
     } catch (err) {
       throw new Error(`saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
+    eraseMarked(root, mark);
+    if (twin) throw new AlreadySavedError(twin);
     return find(archive.meta.id);
   }
 
   async function importText(html: string, opts: ImportHtmlOptions = {}): Promise<{ archive: Archive; page: PageRecord }> {
+    settlePending();
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
@@ -311,6 +390,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     },
     add,
     async save(url, opts = {}) {
+      settlePending();
       const prev = run((db) => previousVersion(db, url, LATEST));
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
       const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
@@ -341,7 +421,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     pathOf: (page, file = ARCHIVE_FILE) => join(root, page.dir, file),
     reindex: () =>
       run((db) => {
-        const unsettled = settleDeletes(db, root);
+        const unsettled = settleAll(db, root);
         const report = rebuildIndex(db, root);
         return { ...report, skipped: [...unsettled, ...report.skipped] };
       }),
