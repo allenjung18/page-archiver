@@ -598,7 +598,7 @@ describe("remove", () => {
     expect(lib.list()).toHaveLength(2);
   });
 
-  it("finds no page when another process put it back and deleted it meanwhile", () => {
+  it("is done when another process put the page back and deleted it meanwhile", () => {
     const page = lib.search("zanzibarite")[0]!;
     const exec = lib.db.exec.bind(lib.db);
     let commits = 0;
@@ -611,7 +611,7 @@ describe("remove", () => {
       }
       return lib.db;
     };
-    expect(() => lib.remove(page.id)).toThrow(/^no page with id/);
+    expect(lib.remove(page.id).id).toBe(page.id);
     expect(leftovers()).toEqual([]);
     expect(lib.list()).toHaveLength(2);
   });

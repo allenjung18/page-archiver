@@ -121,7 +121,7 @@ function markDeleted(run: Index["run"], root: string, name: string, id: string):
     return run((db) => markUnlessListed(db, root, name, id));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back`, { cause: err });
+    throw new Error(`the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back, or erases them if the page is saved again already`, { cause: err });
   }
 }
 
@@ -242,15 +242,33 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
   eraseMarked(root, name);
 }
 
-function settleSaves(db: Database.Database, root: string): Skipped[] {
+function listSaving(root: string): Array<{ name: string; id: string; pid: number }> {
   return readdirSync(root).flatMap((name) => {
     const [, id, pid] = /^\.saving-([0-9a-z]{12})-(\d+)$/.exec(name) ?? [];
-    if (!id) return [];
+    return id ? [{ name, id, pid: Number(pid) }] : [];
+  });
+}
+
+function beingWritten(root: string): Set<string> {
+  const running = listSaving(root).filter(({ pid }) => isRunning(pid));
+  return new Set(
+    running.flatMap(({ name }) => {
+      try {
+        return [readFileSync(join(root, name), "utf8")];
+      } catch {
+        return [];
+      }
+    }),
+  );
+}
+
+function settleSaves(db: Database.Database, root: string): Skipped[] {
+  return listSaving(root).flatMap(({ name, id, pid }) => {
     try {
-      settleSave(db, root, name, id, Number(pid));
+      settleSave(db, root, name, id, pid);
       return [];
     } catch (err) {
-      if (!existsSync(join(root, name)) || isRunning(Number(pid))) return [];
+      if (!existsSync(join(root, name)) || isRunning(pid)) return [];
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
   });
@@ -332,7 +350,7 @@ function removePage(run: Index["run"], root: string, id: string): PageRecord {
   });
   if (!trash) return page;
   const marked = markDeleted(run, root, trash, id);
-  if (!marked) return removePage(run, root, id);
+  if (!marked) return run((db) => listedDir(db, id)) ? removePage(run, root, id) : page;
   try {
     eraseMarked(root, marked);
   } catch (err) {
@@ -394,6 +412,8 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const prev = url ? run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
     const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
     const archive = importHtml(html, { url, savedAt, tags, source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
+    const twin = run((db) => listedTwin(db, root, archive.meta));
+    if (twin) throw new AlreadySavedError(twin);
     return { archive, page: await add(archive) };
   }
 
@@ -436,7 +456,8 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     reindex: () =>
       run((db) => {
         const deletes = settleDeletes(db, root);
-        const { skipped } = rebuildIndex(db, root);
+        const writing = beingWritten(root);
+        const skipped = rebuildIndex(db, root).skipped.filter(({ dir }) => !writing.has(dir));
         const saves = settleSaves(db, root);
         const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
         return { indexed, skipped: [...deletes, ...saves, ...skipped] };

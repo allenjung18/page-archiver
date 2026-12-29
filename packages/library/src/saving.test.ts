@@ -41,10 +41,11 @@ const unlist = (saved: PageRecord, pid = DEAD) => {
   removeIndexed(lib.db, saved.id);
   mark(saved, pid);
 };
-const atNextPidCheck = (use: () => void) => {
+const atPidCheck = (nth: number, use: () => void) => {
   const kill = process.kill.bind(process);
-  vi.spyOn(process, "kill").mockImplementationOnce((pid, signal) => {
-    use();
+  let checks = 0;
+  vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (++checks === nth) use();
     return kill(pid, signal);
   });
 };
@@ -155,6 +156,22 @@ describe("a save cut off before the page was listed", () => {
     expect(hidden()).toEqual([]);
   });
 
+  it("keeps the dropped files until the page is off the list", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    renameSync(join(root, saved.dir), join(root, `.deleted-${saved.id}-${DEAD}`));
+    const reader = new Database(join(root, DB_FILE));
+    const prepare = lib.db.prepare.bind(lib.db);
+    vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
+      if (lib.db.inTransaction && !reader.inTransaction) reader.exec("BEGIN; SELECT * FROM pages");
+      return prepare(sql) as never;
+    });
+    expect(() => lib.reindex()).toThrow("database is locked");
+    reader.close();
+    reopen();
+    expect(lib.list()).toEqual([]);
+    expect(hidden()).toEqual([]);
+  });
+
   it("stays listed when files of an earlier delete of it are left", async () => {
     const { page: saved } = await lib.importHtml(page());
     mkdirSync(join(root, `.deleted-${saved.id}-${DEAD}`));
@@ -244,14 +261,17 @@ describe("a save cut off while its files were being written", () => {
     unlist(saved);
     const meta = join(root, saved.dir, META_FILE);
     renameSync(meta, `${meta}.later`);
-    atNextPidCheck(() => renameSync(`${meta}.later`, meta));
+    atPidCheck(1, () => renameSync(`${meta}.later`, meta));
     reopen();
     expect(lib.list().map((p) => p.id)).toEqual([saved.id]);
   });
 
-  it("is not reported by a reindex when its writer clears the mark meanwhile", () => {
-    mark(unfinished);
-    atNextPidCheck(() => rmSync(join(root, `.saving-${unfinished.id}-${DEAD}`)));
+  it.each([
+    ["before the rebuild", 1, process.pid],
+    ["after the rebuild", 2, DEAD],
+  ])("does not fail a reindex, nor is its mark reported, when the mark is cleared meanwhile: %s", (_, nth, pid) => {
+    mark(unfinished, pid);
+    atPidCheck(nth, () => rmSync(join(root, `.saving-${unfinished.id}-${pid}`)));
     writeFileSync(join(root, unfinished.dir, META_FILE), '{"id": "0ha');
     expect(lib.reindex().skipped.map((s) => s.dir)).toEqual([unfinished.dir]);
   });
@@ -268,7 +288,7 @@ describe("a save cut off while its files were being written", () => {
   it("is not reported by a reindex when its writer is still writing the meta.json", () => {
     writeFileSync(join(root, unfinished.dir, META_FILE), '{"id": "0ha');
     mark(unfinished, process.pid);
-    expect(lib.reindex().skipped.map((s) => s.dir)).toEqual([unfinished.dir]);
+    expect(lib.reindex()).toEqual({ indexed: 0, skipped: [] });
     expect(hidden()).toHaveLength(1);
   });
 
@@ -354,6 +374,21 @@ describe("a listed page that has lost its folder", () => {
   });
 });
 
+describe("the same page imported again while another process writes the index", () => {
+  it("is refused at once, and is not stored a second time", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const other = new Database(join(root, DB_FILE));
+    other.exec("BEGIN IMMEDIATE");
+    try {
+      await expect(lib.importHtml(page())).rejects.toThrow(AlreadySavedError);
+    } finally {
+      other.close();
+    }
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+    expect(hidden()).toEqual([]);
+  });
+});
+
 describe("the same page imported twice at once", () => {
   it("is stored once, and the other import is refused with the listed page's id", async () => {
     const results = await Promise.allSettled([lib.importHtml(page()), lib.importHtml(page())]);
@@ -400,7 +435,7 @@ describe("the same page imported twice at once", () => {
   const whenLookingForACopy = (use: () => void) => {
     const prepare = lib.db.prepare.bind(lib.db);
     vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
-      if (sql.includes("id <> ?")) use();
+      if (lib.db.inTransaction && sql.includes("id <> ?")) use();
       return prepare(sql) as never;
     });
   };

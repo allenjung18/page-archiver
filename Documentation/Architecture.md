@@ -396,13 +396,14 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
-  adds it`). While it does, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
+  adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
+  first looks for the page in the index, so a page saved already is refused with nothing written. While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
   removed once the page is listed. One that is left means a killed or failed save, and is settled
   where a killed delete is, after it, and both also before each save or import (`settleAll`); a reindex
   settles saves once the index is rebuilt, so that it knows every older copy (`settleSaves`): a folder with a
   `meta.json`, which is written last, is indexed; without one there is nothing to list, and the file
   is removed unless its process still runs. One whose `meta.json` cannot be read or names another
-  page is kept, and each reindex reports it unless its process still runs. `pa reindex` opens the library with
+  page is kept, and each reindex reports it, and its folder, unless its process still runs. `pa reindex` opens the library with
   `settleOnOpen: false`, so that no save is settled before the rebuild. A save is indexed in one write transaction that first looks for
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
