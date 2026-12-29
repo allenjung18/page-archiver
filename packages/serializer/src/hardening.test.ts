@@ -691,7 +691,7 @@ describe("scroll position", () => {
     expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target: near });
   });
 
-  it.each(["ownerDocument", "getBoundingClientRect"])("reads an element's own %s when a field has that name", (name) => {
+  it.each(["ownerDocument", "getBoundingClientRect", "clientTop", "clientLeft"])("reads an element's own %s when a field has that name", (name) => {
     document.body.innerHTML = `<div id="box"><p id="target"></p></div>`;
     const box = placed("box", { left: 0, top: 100, scrollTop: 40 });
     const target = placed("target", { left: 4, top: 110 });

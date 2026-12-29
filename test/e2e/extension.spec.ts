@@ -109,15 +109,18 @@ test("the popup saves the page as the tab had it, not as the server would fetch 
   }
 });
 
+const SCROLL_READS = ["ownerDocument", "getBoundingClientRect", "clientTop", "parentElement", "children", "getAttribute", "setAttribute"];
+
 test("a page whose elements are named like the properties a save reads is saved, its frames too", async () => {
   test.setTimeout(120_000);
+  const rows = '<p style="height:100px">Row</p>'.repeat(4);
   const scrolled = (name: string) =>
-    `<form id="box" style="height:50px;overflow:auto"><input name="${name}"><p style="height:300px">Rows</p></form><script>document.getElementById("box").scrollTop = 40</script>`;
+    `<div class="box"><form><input name="${name}" type="hidden">${rows}</form></div><form class="box"><input name="${name}" type="hidden">${rows}</form>
+    <style>.box { height: 50px; overflow: auto }</style><script>for (const box of document.querySelectorAll(".box")) Reflect.set(Element.prototype, "scrollTop", 40, box)</script>`;
   const pages: Record<string, string> = {
     __pageArchiver: '<div id="__pageArchiver"></div>',
     tagName: '<form><input name="tagName"></form>',
-    ownerDocument: scrolled("ownerDocument"),
-    getBoundingClientRect: scrolled("getBoundingClientRect"),
+    ...Object.fromEntries(SCROLL_READS.map((name) => [name, scrolled(name)])),
     shadowRoot: '<fieldset name="shadowRoot" form="inner"><form id="inner"></form></fieldset>',
   };
   const origin = createHttpServer((req, res) => {
@@ -138,7 +141,9 @@ test("a page whose elements are named like the properties a save reads is saved,
       await popup.locator("#save").click();
       await expect.soft(popup.locator("#status"), name).toHaveText(/^Saved ✓/, { timeout: 20_000 });
       const saved = server.library.list().find((p) => p.url === url);
-      expect.soft(saved && readFileSync(server.library.pathOf(saved), "utf8"), `${name}: the frame's text`).toContain("Text of the frame");
+      const html = saved ? readFileSync(server.library.pathOf(saved), "utf8") : "";
+      expect.soft(html, `${name}: the frame's text`).toContain("Text of the frame");
+      if (SCROLL_READS.includes(name)) expect.soft(html.match(/scroll-padding-top:\d+px|scroll-initial-target:nearest/g), `${name}: both scroll positions`).toHaveLength(4);
       await popup.close();
     }
   } finally {

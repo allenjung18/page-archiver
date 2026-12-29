@@ -1,5 +1,5 @@
 import { canvasToImage, readCanvas } from "./canvas.ts";
-import { documentValue } from "./dom.ts";
+import { documentValue, nodeProperty } from "./dom.ts";
 import { collapsePicture, freezeImage } from "./images.ts";
 import { openShadowRoot, shadowTemplate } from "./shadow.ts";
 import { freezeFormState, inSecretSelect, planScroll } from "./state.ts";
@@ -148,18 +148,20 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
 
 function cloneOf(liveBox: Element, cloneBox: Element, liveTarget: Element): Element | null {
   const path: number[] = [];
-  for (let n: Element | null = liveTarget; n && n !== liveBox; n = n.parentElement) {
-    if (!n.parentElement) return null;
-    path.unshift(Array.prototype.indexOf.call(n.parentElement.children, n));
+  for (let n = liveTarget; n !== liveBox; ) {
+    const parent = nodeProperty(n, "parentElement");
+    if (!parent) return null;
+    path.unshift(Array.prototype.indexOf.call(nodeProperty(parent, "children"), n));
+    n = parent;
   }
   let c: Element | undefined = cloneBox;
-  for (const i of path) c = c?.children[i];
+  for (const i of path) c = c && nodeProperty(c, "children")[i];
   return c ?? null;
 }
 
 function appendStyle(el: Element, decls: string): void {
-  const prev = (el.getAttribute("style") ?? "").trim();
-  el.setAttribute("style", prev ? `${prev.replace(/;?$/, ";")}${decls}` : decls);
+  const prev = (nodeProperty(el, "getAttribute").call(el, "style") ?? "").trim();
+  nodeProperty(el, "setAttribute").call(el, "style", prev ? `${prev.replace(/;?$/, ";")}${decls}` : decls);
 }
 
 function describe(el: Element): string {

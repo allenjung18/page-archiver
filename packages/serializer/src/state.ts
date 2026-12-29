@@ -120,6 +120,8 @@ export function planScroll(box: Element): ScrollPlan | null {
   const scrolls = (el: Element) => !!view && /(auto|scroll|hidden)/.test(view.getComputedStyle(el).overflow);
   const place = (el: Element) => nodeProperty(el, "getBoundingClientRect").call(el);
   const origin = place(box);
+  const top = origin.top + nodeProperty(box, "clientTop");
+  const left = origin.left + nodeProperty(box, "clientLeft");
   let best: { el: Element; dx: number; dy: number } | null = null;
   let seen = 0;
   const walk = documentValue(doc, "createTreeWalker").call(doc, box, NodeFilter.SHOW_ELEMENT, {
@@ -133,8 +135,8 @@ export function planScroll(box: Element): ScrollPlan | null {
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const r = place(n as Element);
     if (r.width === 0 && r.height === 0) continue;
-    const dy = r.top - origin.top - box.clientTop;
-    const dx = r.left - origin.left - box.clientLeft;
+    const dy = r.top - top;
+    const dx = r.left - left;
     if (dy < 0 || dx < 0) continue;
     if (!best || dy < best.dy || (dy === best.dy && dx < best.dx)) best = { el: n as Element, dx, dy };
     if (dy === 0 && dx === 0) break;
