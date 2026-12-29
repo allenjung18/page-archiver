@@ -183,6 +183,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
   and a reader copy made. Importing the same file twice is refused.
+- A save or import that is killed is settled by the next command: if all its files were written the
+  page is listed, once; if not, the page is not listed, and saving it again works as usual.
 
 Exit status, for every command: 0 when it did what was asked, 1 when it failed at run time
 (a page that could not be loaded, an `import` where any file failed, a `search` with no hit),
@@ -212,7 +214,8 @@ remove), **Re-capture** (saves the URL again as the page's next version) and **D
 your own time zone; the date written inside a reader copy is the UTC day. Links to other pages
 do not open inside a saved copy: clicking one loads the copy again, with a note, and one meant
 for a new tab or the whole window does nothing. Links within the page work when the site wrote
-them as `#…`. Ctrl-C stops the server.
+them as `#…`. Ctrl-C stops the server; it first waits up to 10 seconds for a save that is
+running (Ctrl-C again stops it at once).
 
 Archived pages are untrusted HTML, so they are never put into the app's own page: each is
 served by its own route, `/archive/<id>/original` or `/archive/<id>/reader`, under

@@ -396,7 +396,15 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
-  adds it`); `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
+  adds it`). While it does, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
+  removed once the page is listed. One that is left means a killed or failed save, and is settled
+  where a killed delete is, and before each save or import (`settleSaves`): a folder with a
+  `meta.json`, which is written last, is indexed; without one there is nothing to list, and the file
+  is removed unless its process still runs. One whose `meta.json` cannot be read or names another
+  page is kept, and each reindex reports it. A save is indexed in one write transaction that first looks for
+  a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
+  new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
+  (`AlreadySavedError`), so two imports of one file at once are stored once. `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
@@ -419,6 +427,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 
 ## The server (`packages/server/src/`)
 
+A running server's `close` refuses new requests (503), waits up to `CLOSE_WAIT_MS` for those that are
+running to finish and be answered, then cuts the connections and closes the library it opened.
 `startServer` (`index.ts`) listens on `DEFAULT_HOST` (`127.0.0.1`) only, on `DEFAULT_PORT`
 (47320) unless told otherwise, with a write token of 24 random bytes in hex (`newToken`).
 `createApp` (`api.ts`) refuses (403) any request whose `Host` is not exactly the address and
