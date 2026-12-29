@@ -98,21 +98,25 @@ function listMarked(root: string, mark: "deleting" | "deleted"): Array<{ name: s
 
 const eraseMarked = (root: string, name: string): void => rmSync(join(root, name), { recursive: true, force: true });
 
-function markDeleted(root: string, name: string): string | null {
+const listedDir = (db: Database.Database, id: string): string | null => {
+  const row = db.prepare("SELECT dir FROM pages WHERE id = ?").get(id) as { dir: string } | undefined;
+  return row && isCaptureDir(row.dir) ? row.dir : null;
+};
+
+function markDeleted(db: Database.Database, root: string, name: string, id: string): string | null {
   const marked = name.replace("deleting", "deleted");
-  try {
+  const mark = db.transaction(() => {
+    if (listedDir(db, id)) return null;
     renameSync(join(root, name), join(root, marked));
     return marked;
+  });
+  try {
+    return mark.immediate();
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new Error(`the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back`, { cause: err });
   }
 }
-
-const listedDir = (db: Database.Database, id: string): string | null => {
-  const row = db.prepare("SELECT dir FROM pages WHERE id = ?").get(id) as { dir: string } | undefined;
-  return row && isCaptureDir(row.dir) ? row.dir : null;
-};
 
 function refuseIfTaken(root: string, dir: string): void {
   if (existsSync(join(root, dir))) throw new Error(`${dir} is in the way`);
@@ -200,7 +204,7 @@ function unlistPage(db: Database.Database, root: string, id: string): { page: Pa
 function removePage(db: Database.Database, root: string, id: string): PageRecord {
   const { page, trash } = unlistPage(db, root, id);
   if (!trash) return page;
-  const marked = markDeleted(root, trash);
+  const marked = markDeleted(db, root, trash, id);
   if (!marked) return removePage(db, root, id);
   try {
     eraseMarked(root, marked);

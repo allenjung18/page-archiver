@@ -555,6 +555,68 @@ describe("remove", () => {
     expect(lib.list()).toHaveLength(2);
   });
 
+  it("deletes a page that another process listed again and had not yet put back", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const other = openLibrary(lib.root);
+    const transaction = other.db.transaction.bind(other.db);
+    let made = 0;
+    const killed = () => {
+      throw new Error("killed");
+    };
+    other.db.transaction = ((run: () => void) => transaction(++made === 2 ? killed : run)) as typeof other.db.transaction;
+    const exec = lib.db.exec.bind(lib.db);
+    let commits = 0;
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT" && ++commits === 1) expect(() => other.reindex()).toThrow("killed");
+      return lib.db;
+    };
+    expect(lib.remove(page.id).id).toBe(page.id);
+    other.close();
+    expect(commits).toBe(2);
+    expect(existsSync(lib.pathOf(page, ""))).toBe(false);
+    expect(leftovers()).toEqual([]);
+    expect(lib.list()).toHaveLength(2);
+  });
+
+  it("finds no page when another process put it back and deleted it meanwhile", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const exec = lib.db.exec.bind(lib.db);
+    let commits = 0;
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT" && ++commits === 1) {
+        const other = openLibrary(lib.root);
+        other.remove(page.id);
+        other.close();
+      }
+      return lib.db;
+    };
+    expect(() => lib.remove(page.id)).toThrow(/^no page with id/);
+    expect(leftovers()).toEqual([]);
+    expect(lib.list()).toHaveLength(2);
+  });
+
+  it("says why when the index is locked before the folder is marked deleted, and the next open brings the page back", () => {
+    reopen({ busyTimeoutMs: 100 });
+    const page = lib.search("zanzibarite")[0]!;
+    const other = new Database(join(lib.root, DB_FILE));
+    const exec = lib.db.exec.bind(lib.db);
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT") other.exec("BEGIN IMMEDIATE");
+      return lib.db;
+    };
+    try {
+      expect(() => lib.remove(page.id)).toThrow(/left the list, but its files are still in \.deleting-.*database is locked.*pa reindex puts them back/);
+    } finally {
+      other.close();
+    }
+    reopen();
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+    expect(lib.get(page.id).dir).toBe(page.dir);
+  });
+
   it("puts the files back before it lets another process write", () => {
     reopen({ busyTimeoutMs: 100 });
     const page = lib.search("zanzibarite")[0]!;

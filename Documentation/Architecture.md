@@ -400,12 +400,14 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   holds it, the delete is refused; if none holds it and all can be read, only the rows go. In one
   write transaction it renames the folder to `.deleting-<id>-<time>`, which the scan never reads,
   and drops its rows. If that fails, the folder is renamed back, before the lock is freed unless
-  SQLite has already rolled back. Once it is committed, the folder is renamed to
-  `.deleted-<id>-<time>` and erased. Only a `.deleted-*` folder is ever erased: the index can be
-  rebuilt at any time, so a page missing from it proves nothing. What a killed delete left is settled
-  by the next open (unless another process is using the index) or reindex: `.deleted-*` is erased,
-  `.deleting-*` is indexed if the index has lost it and then, once that is committed, put back. One
-  that cannot be put back is kept, each reindex reports it, and deleting its page again erases it.
+  SQLite has already rolled back. Once it is committed, a second write transaction renames the
+  folder to `.deleted-<id>-<time>`, or starts the delete again if another process has listed the
+  page meanwhile, and then it is erased. Only a `.deleted-*` folder is ever erased: the index can be
+  rebuilt at any time, so a page missing from it proves nothing. What a killed delete left is
+  settled by the next open (unless another process is using the index) or reindex: `.deleted-*` is
+  erased, `.deleting-*` is indexed if the index has lost it and then, once that is committed, put
+  back. One that cannot be put back is kept and each reindex reports it, until what is in the way is
+  moved.
 
 ## The server (`packages/server/src/`)
 
