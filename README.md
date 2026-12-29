@@ -68,8 +68,8 @@ serializes the live DOM (images as the browser chose them from `srcset`/`<pictur
 inlines every stylesheet (`@import` chains and `url()`s resolved against each sheet's own
 URL) and image as `data:` URIs, removes every script, event handler, `javascript:` URL,
 `<base>`, CSP `<meta>`, preload/prefetch hint and `<noscript>`, makes links absolute, and
-stamps the file with `page-archiver:*` metas (source URL, capture time, tool version, and
-a sha256 of the file). A resource that cannot be had (the site answers an error, or it is over a
+stamps the file with `page-archiver:*` metas (source URL, capture time, capture id, tool
+version, and a sha256 of the file). A resource that cannot be had (the site answers an error, or it is over a
 size cap) is set aside: its URL moves into a `data-page-archiver-unfetched-*` attribute or a CSS
 comment, and a warning names it, so the archive opened straight from disk asks the network
 for nothing the page loaded, with the exceptions below. One kind of URL is kept as written: a

@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { importHtml, META_FILE } from "@page-archiver/core";
+import { assemble, importHtml, META_FILE, newPageId } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { removeIndexed } from "./db.ts";
 import { DB_FILE, listCaptureFolders } from "./layout.ts";
@@ -473,6 +473,40 @@ describe("tags given with a page that is saved already", () => {
       other.close();
     }
     expect(tagsIn(saved)).toEqual([]);
+  });
+});
+
+describe("two captures of one URL in the same millisecond", () => {
+  const captured = async (url: string) => {
+    const snap = { html: page(), baseUrl: url, url, title: "", manifest: [], fonts: [], warnings: [] };
+    const { html } = await assemble({
+      tree: { snap, url, depth: 0, children: new Map() },
+      sourceUrl: url,
+      captureId: newPageId(),
+      capturedAt: new Date("2026-06-01T10:00:00.000Z"),
+      resolver: { get: async () => null, warnings: [] } as unknown as Parameters<typeof assemble>[0]["resolver"],
+    });
+    return importHtml(html);
+  };
+
+  beforeEach(() => {
+    lib.close();
+    lib = openLibrary(root, { busyTimeoutMs: 50, capture: captured });
+  });
+
+  it("are both saved, and either file is refused when it is imported again", async () => {
+    const saved = await Promise.all([lib.save(URL_), lib.save(URL_)]);
+    expect(lib.list({ allVersions: true }).map((p) => p.id).sort()).toEqual(saved.map(({ page: p }) => p.id).sort());
+    for (const { page: p } of saved) await expect(lib.importFile(lib.pathOf(p))).rejects.toThrow(`already in the library as ${p.id}`);
+    expect(lib.list({ allVersions: true })).toHaveLength(2);
+  });
+
+  it("are both listed by the next open when both saves were cut off", async () => {
+    const saved = await Promise.all([lib.save(URL_), lib.save(URL_)]);
+    for (const { page: p } of saved) unlist(p);
+    reopen();
+    expect(lib.list({ allVersions: true }).map((p) => p.id).sort()).toEqual(saved.map(({ page: p }) => p.id).sort());
+    expect(hidden()).toEqual([]);
   });
 });
 

@@ -107,7 +107,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   brought in with `pa import`, then search, a rebuilt index, versions, tags and `pa open`. Every
   command names its library and `PA_LIBRARY` points there too, so no test reaches
   `~/Archive/pages`. Four `pa save` of one URL at once each save one version, 1 to 4 (Review.md,
-  row 55).
+  row 55); two captures given the same millisecond are both saved, and importing either file again is refused.
 - **`reader-ui.spec.ts`**: `pa serve` over a test library (search, filters, Original/Reader,
   tags, versions, delete, re-capture, late and failed replies, days in three time zones, and re-capture of a page that now answers 500 or cannot be reached,
   against a loopback page the test controls), the archive route's CSP header byte for byte, and a planted script

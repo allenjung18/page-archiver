@@ -319,7 +319,9 @@ inlined or set aside with the rest of the document (`inlineAnimation`, above). `
 ## The archive file
 
 - `<meta name="page-archiver:*">` stamps (`STAMP_PREFIX`, `stamp`): source URL, canonical URL
-  (`canonicalUrl`), capture time, tool version (`TOOL_VERSION`), the summarized warnings, and a
+  (`canonicalUrl`), capture time, capture id (the page id of a capture by `capture`, kept by an
+  import, so two captures in the same millisecond differ in `sha256`; the extension writes none),
+  tool version (`TOOL_VERSION`), the summarized warnings, and a
   sha256 of the file with the hash's own value zeroed (`finalizeStamp`); `verifyStamp` checks
   it, `readStamp` reads the metas back.
 - Served and tested under `ARCHIVE_CSP` (`packages/core/src/archive.ts`):

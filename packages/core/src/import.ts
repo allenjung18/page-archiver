@@ -14,6 +14,7 @@ export interface SingleFileHeader {
 
 export interface SavedHeader extends SingleFileHeader {
   tool: "singlefile" | "page-archiver";
+  captureId?: string | undefined;
   warnings: string[];
 }
 
@@ -47,7 +48,7 @@ export function readOwnStamp(html: string): SavedHeader | null {
   } catch {
     // an unreadable warnings meta is dropped, never fatal
   }
-  return { tool: "page-archiver", url: s["source-url"], savedAt: captureDate(at), warnings };
+  return { tool: "page-archiver", url: s["source-url"], savedAt: captureDate(at), captureId: s["capture-id"], warnings };
 }
 
 export function readSavedHeader(html: string): SavedHeader | null {
@@ -95,7 +96,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     warnings = [`imported from ${opts.source ?? "a saved file"}${origin}`, ...removedNote];
   }
   const canonical = canonicalUrl(doc);
-  stamp(doc, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, toolVersion: TOOL_VERSION, warnings: stamped });
+  stamp(doc, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: stamped });
   const { html: archiveHtml, sha256 } = finalizeStamp(serializeDocument(doc));
 
   let reader: Archive["reader"];

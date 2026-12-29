@@ -9,6 +9,7 @@ export interface StampInfo {
   sourceUrl: string;
   canonicalUrl?: string | null;
   capturedAt: Date;
+  captureId?: string | undefined;
   toolVersion: string;
   warnings?: readonly string[] | undefined;
 }
@@ -38,6 +39,7 @@ export function stamp(doc: Document, info: StampInfo): void {
   add("source-url", info.sourceUrl);
   if (info.canonicalUrl) add("canonical-url", info.canonicalUrl);
   add("captured-at", info.capturedAt.toISOString());
+  if (info.captureId) add("capture-id", info.captureId);
   add("tool-version", info.toolVersion);
   if (info.warnings?.length) add("warnings", JSON.stringify(info.warnings));
   add("sha256", ZERO_HASH);

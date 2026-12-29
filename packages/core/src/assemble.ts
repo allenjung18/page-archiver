@@ -62,6 +62,7 @@ export interface AssembleOptions {
   tree: FrameCapture;
   sourceUrl: string;
   capturedAt: Date;
+  captureId?: string | undefined;
   resolver: Resolver;
   fetched?: ((url: string) => boolean) | undefined;
   requested?: ((url: string) => boolean) | undefined;
@@ -87,7 +88,7 @@ export async function assemble(opts: AssembleOptions): Promise<Assembled> {
   if (tooBig) all.push(tooBig);
   const summary = summarizeWarnings(all);
   const canonical = canonicalUrl(doc);
-  stamp(doc, { sourceUrl: opts.sourceUrl, canonicalUrl: canonical, capturedAt: opts.capturedAt, toolVersion: TOOL_VERSION, warnings: summary });
+  stamp(doc, { sourceUrl: opts.sourceUrl, canonicalUrl: canonical, capturedAt: opts.capturedAt, captureId: opts.captureId, toolVersion: TOOL_VERSION, warnings: summary });
   const { html, sha256 } = finalizeStamp(serializeDocument(doc));
   return { doc, html, sha256, canonicalUrl: canonical, warnings: all, summary, built };
 }

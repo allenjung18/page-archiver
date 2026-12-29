@@ -141,6 +141,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
     await capturePosterFrames(page, (m) => warnings.push(m));
 
     const capturedAt = now();
+    const id = opts.id ?? newPageId();
     const script = `(() => { ${bundle}\n; return PageArchiverSerializer.snapshot({}); })()`;
     const tree = await snapshotFrames(page.mainFrame(), (f: Frame) => f.evaluate(script) as Promise<Snapshot>, {
       maxDepth: opts.maxFrameDepth ?? MAX_FRAME_DEPTH,
@@ -155,7 +156,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
       fallback: (u) => fetchForPage(page.context().request, u, { pageUrl: snap.url || parsed.href, server: opts.server }),
     });
 
-    const assembled = await assemble({ tree, sourceUrl: parsed.href, capturedAt, resolver, fetched: (u) => recorder.has(u), requested: (u) => recorder.saw(u), warnings });
+    const assembled = await assemble({ tree, sourceUrl: parsed.href, capturedAt, captureId: id, resolver, fetched: (u) => recorder.has(u), requested: (u) => recorder.saw(u), warnings });
     recorder.stop();
     const { doc, html, sha256, summary, built, canonicalUrl: canonical } = assembled;
     const all = assembled.warnings;
@@ -182,7 +183,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
       finalHost = parsed.hostname;
     }
     const meta: PageMeta = {
-      id: opts.id ?? newPageId(),
+      id,
       url: parsed.href,
       canonicalUrl: canonical,
       title: reader?.view.title || snap.title.trim() || parsed.href,
