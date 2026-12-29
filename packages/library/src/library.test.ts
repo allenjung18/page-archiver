@@ -434,6 +434,16 @@ describe("remove", () => {
     expect(lib.reindex().indexed).toBe(2);
   });
 
+  it("deletes the folder the index names, not a copy of it in another folder", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const copy = join(lib.root, "2026/05/copy");
+    cpSync(lib.pathOf(page, ""), copy, { recursive: true });
+    lib.remove(page.id);
+    expect(existsSync(lib.pathOf(page, ""))).toBe(false);
+    expect(idIn(copy)).toBe(page.id);
+    expect(lib.list()).toHaveLength(2);
+  });
+
   it("leaves another page's folder alone when it stands where the page's own was", () => {
     const [kelp, bell] = [lib.search("zanzibarite")[0]!, lib.search("ledger")[0]!];
     const moved = join(lib.root, "2026/05/moved");
@@ -446,7 +456,7 @@ describe("remove", () => {
     expect(lib.list().map((p) => p.id)).toContain(bell.id);
   });
 
-  it.each(["../outside", "2026/05/.."])("never deletes a folder that is no capture's place, though the index says %s", (dir) => {
+  it.each(["../outside", "2026/05/..", "2026/05/x/.."])("never deletes a folder that is no capture's place, though the index says %s", (dir) => {
     const page = lib.search("zanzibarite")[0]!;
     const outside = join(lib.root, dir);
     for (const f of [META_FILE, ARCHIVE_FILE]) cpSync(lib.pathOf(page, f), join(outside, f));
@@ -934,6 +944,28 @@ describe("a delete that was killed", () => {
     expect(() => lib.get(page.id)).toThrow(/no page/);
   });
 
+  it("is settled under the write lock", () => {
+    kill(lib.search("zanzibarite")[0]!);
+    const { db } = lib;
+    const other = new Database(join(lib.root, DB_FILE), { timeout: 0 });
+    const prepare = db.prepare.bind(db);
+    const tries: string[] = [];
+    db.prepare = ((sql: string) => {
+      if (sql === "SELECT dir FROM pages WHERE id = ?") {
+        try {
+          other.exec("BEGIN IMMEDIATE; ROLLBACK");
+          tries.push("written");
+        } catch (err) {
+          tries.push((err as { code: string }).code);
+        }
+      }
+      return prepare(sql);
+    }) as typeof db.prepare;
+    lib.reindex();
+    other.close();
+    expect(tries).toEqual(["SQLITE_BUSY", "SQLITE_BUSY"]);
+  });
+
   it("does not hold up opening the library while another process writes", () => {
     const page = lib.search("zanzibarite")[0]!;
     kill(page);
@@ -947,6 +979,37 @@ describe("a delete that was killed", () => {
     } finally {
       other.close();
     }
+  });
+});
+
+describe("a killed delete's folder that holds another page", () => {
+  let page: PageRecord;
+  let other: PageRecord;
+  let name: string;
+
+  beforeEach(() => {
+    [page, other] = lib.list() as [PageRecord, PageRecord];
+    name = `.deleting-${page.id}-99999`;
+    rmSync(lib.pathOf(page, ""), { recursive: true });
+    renameSync(lib.pathOf(other, ""), join(lib.root, name));
+  });
+
+  it("is not erased by a delete", () => {
+    expect(() => lib.remove(page.id)).toThrow(`${name} holds page ${other.id}`);
+    expect(leftovers()).toEqual([name]);
+  });
+
+  it.each([
+    ["listed", () => {}],
+    ["not listed", () => removeIndexed(lib.db, page.id)],
+  ])("is reported, not put back, when the page it is named after is %s", (_, prepare) => {
+    prepare();
+    lib.close();
+    lib = openLibrary(lib.root);
+    expect(leftovers()).toEqual([name]);
+    expect(existsSync(lib.pathOf(page, ""))).toBe(false);
+    expect(lib.reindex().skipped).toContainEqual({ dir: name, reason: expect.stringContaining(`holds page ${other.id}`) });
+    expect(leftovers()).toEqual([name]);
   });
 });
 
@@ -1003,6 +1066,13 @@ describe("a delete that meets a broken or replaced index", () => {
     expectDeleted(1);
   });
 
+  it("deletes a page whose earlier delete was killed, when the damage is found after its folder was moved again", () => {
+    breakSearchText();
+    renameSync(lib.pathOf(page, ""), join(lib.root, `.deleting-${page.id}-99999`));
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expectDeleted(1);
+  });
+
   it("deletes the page it found first, though the new index lists another with the same prefix", () => {
     const twin = page.id.slice(0, 11) + (page.id.endsWith("0") ? "1" : "0");
     const dir = join(lib.root, `2026/05/twin-${twin}`);
@@ -1013,7 +1083,10 @@ describe("a delete that meets a broken or replaced index", () => {
     expect(lib.remove(page.id.slice(0, 11)).id).toBe(page.id);
     expect(existsSync(lib.pathOf(page))).toBe(false);
     expect(existsSync(dir)).toBe(true);
-    expect(lib.list()).toHaveLength(3);
+    const ids = lib.list().map((p) => p.id);
+    expect(ids).toHaveLength(3);
+    expect(ids).toContain(twin);
+    expect(ids).not.toContain(page.id);
     expect(leftovers()).toEqual([]);
   });
 
@@ -1074,6 +1147,46 @@ describe("a delete that meets a broken or replaced index", () => {
     });
     expect(lib.remove(page.id).id).toBe(page.id);
     expectDeleted(0);
+  });
+
+  it("finds no page when another process deleted it before the retry", () => {
+    atFirstCommit(() => {
+      const { db } = lib;
+      const close = db.close.bind(db);
+      db.close = () => {
+        rmSync(lib.pathOf(page, ""), { recursive: true, force: true });
+        return close();
+      };
+      throw new Database.SqliteError("database disk image is malformed", "SQLITE_CORRUPT");
+    });
+    expect(() => lib.remove(page.id)).toThrow(/^no page with id/);
+    expectDeleted(1);
+  });
+
+  it("says where the files are when they are back, but the new index cannot be written", () => {
+    lib.close();
+    lib = openLibrary(lib.root, { busyTimeoutMs: 50 });
+    const newer = join(tmp, "newer.db");
+    copyFileSync(dbPath(), newer);
+    const other = new Database(newer);
+    removeIndexed(other, page.id);
+    other.close();
+    let writer: Database.Database | undefined;
+    atFirstCommit((commit) => {
+      for (const suffix of ["-journal", ""]) renameSync(dbPath() + suffix, join(tmp, `moved.db${suffix}`));
+      renameSync(newer, dbPath());
+      writer = new Database(dbPath());
+      writer.exec("BEGIN IMMEDIATE");
+      commit();
+    });
+    try {
+      expect(() => lib.remove(page.id)).toThrow(`not deleted: the files are back in ${page.dir}, but not indexed (database is locked): pa reindex adds them`);
+    } finally {
+      writer?.close();
+    }
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+    lib.reindex();
+    expect(lib.get(page.id).dir).toBe(page.dir);
   });
 
   it("brings back a page whose delete was killed when an open library builds its index again", () => {

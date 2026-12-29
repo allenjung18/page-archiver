@@ -128,8 +128,19 @@ function refuseIfTaken(root: string, dir: string): void {
   if (existsSync(join(root, dir))) throw new Error(`${dir} is in the way`);
 }
 
+function refuseIfAnother(root: string, name: string, id: string): void {
+  let held: string;
+  try {
+    held = readMeta(root, name).id;
+  } catch {
+    return;
+  }
+  if (held !== id) throw new Error(`${name} holds page ${held}`);
+}
+
 function listAgain(db: Database.Database, root: string, name: string, id: string): void {
   if (listedDir(db, id)) return;
+  refuseIfAnother(root, name, id);
   const entry = readCaptureFolder(root, name);
   const dir = captureFolder(entry.meta);
   refuseIfTaken(root, dir);
@@ -139,6 +150,7 @@ function listAgain(db: Database.Database, root: string, name: string, id: string
 function putBack(db: Database.Database, root: string, name: string, id: string): void {
   const dir = listedDir(db, id);
   if (!dir) return;
+  refuseIfAnother(root, name, id);
   refuseIfTaken(root, dir);
   mkdirSync(dirname(join(root, dir)), { recursive: true });
   renameSync(join(root, name), join(root, dir));
@@ -185,6 +197,7 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
   try {
     const page = findPage(db, id);
     const left = listMarked(root, "deleting").flatMap((d) => (d.id === id ? [d.name] : []));
+    for (const name of left) refuseIfAnother(root, name, id);
     const holders = [...foldersOf(root, page), ...left];
     if (holders.length > 1) throw new Error(`more than one folder holds page ${id} (${holders.join(", ")}): not deleted`);
     const [holder] = holders;
@@ -210,10 +223,18 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
   }
 }
 
+function listUndone(db: Database.Database, root: string, dir: string): void {
+  try {
+    indexEntry(db, readCaptureFolder(root, dir));
+  } catch (err) {
+    throw new Error(`not deleted: the files are back in ${dir}, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
+  }
+}
+
 function removePage(run: Index["run"], root: string, id: string): PageRecord {
   let undone: string | null = null;
   const { page, trash } = run((db) => {
-    if (undone) indexEntry(db, readCaptureFolder(root, undone));
+    if (undone && existsSync(join(root, undone))) listUndone(db, root, undone);
     return unlistPage(db, root, id, (dir) => (undone = dir));
   });
   if (!trash) return page;
