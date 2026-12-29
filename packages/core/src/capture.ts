@@ -10,7 +10,7 @@ import { openBrowser, type BrowserOptions } from "./browser.ts";
 import { getAttr, isElement, type Document } from "./dom.ts";
 import { captureMhtml, MHTML_FILE } from "./extras/mhtml.ts";
 import { extractReader, READER_FILE, renderReader, type ReaderView } from "./extras/reader.ts";
-import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsHidden } from "./extras/shot.ts";
+import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsCleared, withSecretsHidden } from "./extras/shot.ts";
 import { firstLine, MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
 import { refusal } from "./hosts.ts";
 import { META_FILE, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
@@ -164,7 +164,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
 
     const extraWarnings: string[] = [];
     const warnExtra = (m: string) => extraWarnings.push(m);
-    const mhtml = extras.mhtml ? await attempt("MHTML copy", warnExtra, () => captureMhtml(page)) : undefined;
+    const mhtml = extras.mhtml ? await attempt("MHTML copy", warnExtra, () => withSecretsCleared(page, bundle, () => captureMhtml(page))) : undefined;
     const printable = extras.pdf && !opts.headed;
     const png = extras.png ? await attempt("screenshot", warnExtra, () => withSecretsHidden(page, bundle, () => screenshotPng(page))) : undefined;
     const pdf = printable ? await attempt("PDF", warnExtra, () => withSecretsHidden(page, bundle, () => printPdf(page), "print")) : undefined;

@@ -8,3 +8,4 @@ export { CANVAS_ATTRIBUTE, canvasToImage, readCanvas } from "./canvas.ts";
 export { openShadowRoot, shadowTemplate } from "./shadow.ts";
 export { freezeFormState, planScroll } from "./state.ts";
 export { hideSecretFields, MASK_ATTRIBUTE } from "./mask.ts";
+export { clearSecretValues } from "./values.ts";

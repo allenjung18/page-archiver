@@ -54,16 +54,16 @@ function isCardNumber(value: string): boolean {
   return sum % 10 === 0;
 }
 
-export function hidesValue(field: Element): boolean {
+export function hidesValue(field: Element, value = (field as HTMLInputElement | HTMLTextAreaElement).value): boolean {
   if (field.namespaceURI !== HTML_NAMESPACE) return false;
   switch (field.localName) {
     case "input": {
       const type = (field.getAttribute("type") ?? "text").toLowerCase();
       if (CHECKABLE_INPUT_TYPES.has(type) || BUTTON_INPUT_TYPES.has(type)) return false;
-      return holdsSecret(field, type) || isCardNumber((field as HTMLInputElement).value);
+      return holdsSecret(field, type) || isCardNumber(value);
     }
     case "textarea":
-      return holdsSecret(field, "") || isCardNumber((field as HTMLTextAreaElement).value);
+      return holdsSecret(field, "") || isCardNumber(value);
     case "select":
       return holdsSecret(field, "");
     default:

@@ -18,6 +18,7 @@ interface SecretMask {
 }
 
 export const UNHIDDEN = "a secret field could not be hidden";
+export const UNCLEARED = "the value of a secret field could not be taken out";
 export const STALLED = "the page stopped answering";
 export const MASK_DEADLINE_MS = 5000;
 export const SHOT_DEADLINES = 12;
@@ -26,12 +27,19 @@ const RELOADED = /execution context was destroyed/i;
 
 class Overdue extends Error {}
 
-export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print", deadlineMs = MASK_DEADLINE_MS): Promise<T> {
-  const script = `(() => { ${bundle}\n; return PageArchiverSerializer.hideSecretFields(); })()`;
+export function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print", deadlineMs = MASK_DEADLINE_MS): Promise<T> {
+  return withMasks(page, `(() => { ${bundle}\n; return PageArchiverSerializer.hideSecretFields(); })()`, UNHIDDEN, shoot, media, deadlineMs);
+}
+
+export function withSecretsCleared<T>(page: Page, bundle: string, copy: () => Promise<T>, deadlineMs = MASK_DEADLINE_MS): Promise<T> {
+  return withMasks(page, `(() => { ${bundle}\n; return PageArchiverSerializer.clearSecretValues(); })()`, UNCLEARED, copy, undefined, deadlineMs);
+}
+
+async function withMasks<T>(page: Page, script: string, failure: string, shoot: () => Promise<T>, media: "print" | undefined, deadlineMs: number): Promise<T> {
   const masks = new Map<Frame, JSHandle<SecretMask>>();
   const made: JSHandle<SecretMask>[] = [];
   let over = false;
-  const intime = <V>(work: Promise<V>, why = UNHIDDEN, ms = deadlineMs): Promise<V> => {
+  const intime = <V>(work: Promise<V>, why = failure, ms = deadlineMs): Promise<V> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Overdue(why)), ms)));
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
@@ -49,7 +57,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
           }
           return mask.evaluate((m) => m.count);
         });
-        return await intime(making, UNHIDDEN, end - Date.now());
+        return await intime(making, failure, end - Date.now());
       } catch (err) {
         if (frame.isDetached()) return 0;
         if (!again || err instanceof Overdue || !RELOADED.test(String(err))) throw err;
@@ -63,7 +71,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
         if (err instanceof Overdue) throw err;
         return undefined;
       });
-      if (hidden === false || (hidden === undefined && (await hide(frame, false)) > 0)) throw new Error(UNHIDDEN);
+      if (hidden === false || (hidden === undefined && (await hide(frame, false)) > 0)) throw new Error(failure);
     }
   };
   try {
@@ -71,7 +79,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
     for (const frame of page.frames()) await hide(frame, true);
     const shot = await intime(shoot(), STALLED, deadlineMs * SHOT_DEADLINES);
     for (const frame of page.frames()) {
-      if (!masks.has(frame) && (await hide(frame, false)) > 0) throw new Error(UNHIDDEN);
+      if (!masks.has(frame) && (await hide(frame, false)) > 0) throw new Error(failure);
     }
     await check();
     return shot;

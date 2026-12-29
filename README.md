@@ -48,7 +48,7 @@ pa save https://example.com/article -d article/ --tag reading
 |---|---|
 | `archive.html` | the self-contained page (below) |
 | `reader.html` | the article alone, as [Readability](https://github.com/mozilla/readability) finds it in the archive (images already inlined), in a plain script-free page; light and dark follow the system |
-| `archive.mhtml` | Chromium's own MHTML snapshot of the live page; Chromium opens it directly |
+| `archive.mhtml` | Chromium's own MHTML snapshot of the live page, taken with the values of secret fields out of its markup (below); Chromium opens it directly |
 | `shot.png` | a full-page screenshot at 1280 wide |
 | `shot.pdf` | the page printed to PDF (headless only; `--headed` skips it with a warning) |
 | `meta.json` | id, url, canonicalUrl, title, byline, site, excerpt, lang, capturedAt, bytes per file, the archive's sha256, tags, tool and warnings; its JSON Schema is `META_SCHEMA` in `packages/core/src/meta.ts` |
@@ -151,10 +151,19 @@ What the serializer freezes from the live page, not the HTML source:
   or a screenshot that takes more than thirty seconds. The check sees the page as it is after the picture: a field or a style that
   is there only while the picture is made, such as one a print handler adds and takes
   away again, is not caught. None of this covers text the page itself, by script or by style, copies out of a
-  field into the page. The MHTML copy is the browser's own serialization and is not
-  filtered: it keeps whatever a field's `value` attribute holds, which is the page's own
-  markup and, on a page whose script copies typed text into that attribute, what was
-  typed.
+  field into the page. The MHTML copy is the browser's own serialization of the page's markup,
+  so what was typed is in it only where the page's script copied it into the markup. While it is made, the
+  `value` attribute of every field the rule above matches, and the text inside such a
+  `<textarea>`, are taken out of the page, in every frame and open shadow tree, and put back
+  afterwards, also when the copy fails; a card number counts here when the markup holds
+  it, whatever the field shows. What was typed stays in the field and no input or change event
+  fires, but a field nobody typed in is empty for that moment, and the page's script can notice.
+  Then the fields are checked again: when one holds a value in the markup, because the script put it
+  back or drew the field anew, or when a frame does not answer within five seconds or the
+  copy takes more than a minute, the MHTML copy is not kept and the capture says so. It can still
+  hold a secret in a field inside a closed shadow tree or a `<template>` element, which are not
+  reached, which option of a secret list the markup marks as `selected`, text the page itself copies
+  out of a field, and a value that was back in the markup only while the copy was made.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one
