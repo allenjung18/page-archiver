@@ -260,10 +260,10 @@ describe("importHtml", () => {
 });
 
 describe("the index file", () => {
-  it("is rebuilt when it is not a database, or of another schema version", () => {
+  it("is rebuilt when it is damaged, or of another schema version", () => {
     const pages = lib.list();
     lib.close();
-    writeFileSync(join(lib.root, DB_FILE), "this is not sqlite");
+    writeFileSync(join(lib.root, DB_FILE), readFileSync(join(lib.root, DB_FILE)).fill(0x5a, 100));
     lib = openLibrary(lib.root);
     expect(lib.list()).toEqual(pages);
     lib.db.pragma("user_version = 99");

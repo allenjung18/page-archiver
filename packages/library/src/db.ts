@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, renameSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
@@ -10,6 +10,8 @@ export const BUSY_TIMEOUT_MS = 10_000;
 export const SCHEMA_VERSION = 2;
 
 const APPLICATION_ID = 0x50414c42;
+const SQLITE_MAGIC = "SQLite format 3\0";
+const APPLICATION_ID_AT = 68;
 const UNMARKED_INDEX = "page_versions pages pages_captured_at pages_fts pages_fts_config pages_fts_content pages_fts_data pages_fts_docsize pages_fts_idx pages_url_key";
 
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
@@ -83,6 +85,33 @@ function createEmpty(path: string): bigint {
   }
 }
 
+function headerId(path: string): number | undefined {
+  const header = Buffer.alloc(APPLICATION_ID_AT + 4);
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch (err) {
+    if ((err as { code?: string }).code === "ENOENT") return 0;
+    throw err;
+  }
+  try {
+    readSync(fd, header, 0, header.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  const unwritten = header.every((byte) => byte === 0);
+  if (!unwritten && header.toString("latin1", 0, SQLITE_MAGIC.length) !== SQLITE_MAGIC) return undefined;
+  return header.readUInt32BE(APPLICATION_ID_AT);
+}
+
+function assertMayOpen(path: string): void {
+  const id = headerId(path);
+  if (id !== 0 && id !== APPLICATION_ID) throw notOurs(path);
+}
+
+const notOurs = (path: string) =>
+  new Error(`${path} is not a page-archiver index, or is too damaged to tell: choose another library folder, or move that file away`);
+
 const SIDE_FILES = ["-journal", "-wal", "-shm"];
 
 function keptName(path: string): string | undefined {
@@ -95,10 +124,10 @@ function isHalfSetAside(path: string): boolean {
   return kept !== undefined && SIDE_FILES.some((suffix) => existsSync(kept + suffix));
 }
 
-function setAside(path: string, judged: bigint, busyTimeoutMs: number): void {
+function setAside(path: string, judged: bigint, knownOurs: boolean, busyTimeoutMs: number): void {
   const lock = new Database(`${path}.lock`, { timeout: busyTimeoutMs });
   try {
-    lock.transaction(() => renameJudged(path, judged)).immediate();
+    lock.transaction(() => renameJudged(path, judged, knownOurs)).immediate();
   } catch (err) {
     if (!isLost(err)) throw err;
     throw new Error(`${path} could not be set aside, because ${path}.lock is not a lock file: delete ${path}.lock and run this again`, { cause: err });
@@ -107,9 +136,11 @@ function setAside(path: string, judged: bigint, busyTimeoutMs: number): void {
   }
 }
 
-function renameJudged(path: string, judged: bigint): void {
+function renameJudged(path: string, judged: bigint, knownOurs: boolean): void {
   const kept = keptName(path);
   if (kept === undefined || inodeOf(path) !== judged) return;
+  const id = headerId(path);
+  if (id !== APPLICATION_ID && !(knownOurs && id === 0)) throw notOurs(path);
   console.warn(`${path} could not be read as an index: keeping it as ${kept}, and building a new one from the folders`);
   for (const suffix of [...SIDE_FILES, ""]) keep(path + suffix, kept + suffix);
 }
@@ -123,8 +154,10 @@ function keep(from: string, to: string): void {
   }
 }
 
+const idOf = (db: Database.Database) => db.pragma("application_id", { simple: true });
+
 function isOurs(db: Database.Database): boolean {
-  const id = db.pragma("application_id", { simple: true });
+  const id = idOf(db);
   if (id === APPLICATION_ID) return true;
   const names = db.prepare("SELECT name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name").pluck().all().join(" ");
   const unused = names === "" && db.pragma("user_version", { simple: true }) === 0;
@@ -133,7 +166,15 @@ function isOurs(db: Database.Database): boolean {
 
 function assertOurs(db: Database.Database): void {
   if (db.transaction(isOurs)(db)) return;
-  throw new Error(`${db.name} is not a page-archiver index: choose another library folder, or move that file away`);
+  throw notOurs(db.name);
+}
+
+function canTellOurs(db: Database.Database): boolean {
+  try {
+    return db.transaction(isOurs)(db);
+  } catch {
+    return false;
+  }
 }
 
 export interface Index {
@@ -146,18 +187,19 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   const path = join(root, DB_FILE);
   let closed = false;
   const timeoutMs = Math.max(0, Math.floor(busyTimeoutMs));
-  let { db, inode } = open();
+  let { db, inode, unmarked } = open();
 
   function canRetry(err: unknown, used: bigint): boolean {
     const movedAway = ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR") && inodeOf(path) !== used;
     return movedAway || isLost(err);
   }
 
-  function open(): { db: Database.Database; inode: bigint } {
+  function open(): { db: Database.Database; inode: bigint; unmarked: boolean } {
     for (let attempt = 0; ; attempt++) {
       const before = inodeOf(path) ?? createEmpty(path);
+      assertMayOpen(path);
       if (isHalfSetAside(path)) {
-        setAside(path, before, timeoutMs);
+        setAside(path, before, true, timeoutMs);
         continue;
       }
       let opened: Database.Database | undefined;
@@ -165,18 +207,20 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         opened = new Database(path);
         opened.pragma(`busy_timeout = ${timeoutMs}`);
         ensureIndex(opened, root);
-        return { db: opened, inode: before };
+        return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {
+        const retry = attempt === 0 && canRetry(err, before);
+        const knownOurs = retry && opened !== undefined && canTellOurs(opened);
         opened?.close();
-        if (attempt > 0 || !canRetry(err, before)) throw err;
-        setAside(path, before, timeoutMs);
+        if (!retry) throw err;
+        setAside(path, before, knownOurs, timeoutMs);
       }
     }
   }
 
   function reopen(): void {
     db.close();
-    ({ db, inode } = open());
+    ({ db, inode, unmarked } = open());
   }
 
   return {
@@ -190,7 +234,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       } catch (err) {
         if (!canRetry(err, inode)) throw err;
         db.close();
-        setAside(path, inode, timeoutMs);
+        setAside(path, inode, unmarked, timeoutMs);
         reopen();
         return use(db);
       }

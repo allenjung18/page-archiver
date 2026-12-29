@@ -348,9 +348,14 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   `library.db` without it is refused, its contents unchanged (SQLite may still fold in a journal or
   write-ahead file left beside it), unless its application id is 0 and it either holds exactly
   the tables of an index made before the id, or holds nothing and has `user_version` 0
-  (`assertOurs`, read in one transaction, on open and again inside a rebuild). A file SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on
+  (`assertOurs`, read in one transaction, on open and again inside a rebuild). Before SQLite opens
+  the file, `assertMayOpen` reads its header: one that is not SQLite's, or that names another
+  application id, is refused with its side files untouched, since SQLite can play a journal into
+  a file it cannot read. A header of zeros goes on to SQLite, as the first build can write other pages before that
+  one. An index that SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on
   stderr, then renames it, side files first, to `library.db.bad-<birth time>-<inode>`, if it is
-  still the file that failed (by inode). It holds a write lock on `library.db.lock` meanwhile, so
+  still the file that failed (by inode) and its header carries `APPLICATION_ID`, or carries 0 and
+  the file was already known as an index made before the id; any other is refused. It holds a write lock on `library.db.lock` meanwhile, so
   two processes cannot move each other's file, and the name is the file's own, so a run cut short
   is finished by the next open, which finds a kept side file under that name (`isHalfSetAside`).
   A kept file is never overwritten. An open library runs every query through

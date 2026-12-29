@@ -7,11 +7,17 @@ import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library, type LibraryOptions } from "./library.ts";
 
-const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void), renames: Infinity, renamed: null as null | (() => void) }));
+const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void), renames: Infinity, renamed: null as null | (() => void), opening: {} as Record<string, (path: string) => void> }));
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs")>();
   return {
     ...real,
+    openSync: (path: string, flags: string) => {
+      const first = probe.opening[flags];
+      delete probe.opening[flags];
+      first?.(path);
+      return real.openSync(path, flags);
+    },
     renameSync: (from: string, to: string) => {
       if (probe.renames-- <= 0) throw new Error("stopped here");
       real.renameSync(from, to);
@@ -60,6 +66,7 @@ afterEach(() => {
   probe.db = null;
   probe.after = null;
   probe.renames = Infinity;
+  probe.opening = {};
   vi.restoreAllMocks();
   lib.close();
   rmSync(tmp, { recursive: true, force: true });
@@ -116,7 +123,7 @@ function overwrite(path: string, at: number, bytes: Buffer): void {
   closeSync(fd);
 }
 
-const breakHeader = (path: string) => overwrite(path, 0, Buffer.alloc(100, 0x5a));
+const breakHeader = (path: string) => overwrite(path, 16, Buffer.alloc(52, 0x5a));
 
 function breakTables(path: string): void {
   const pageSize = 4096;
@@ -157,40 +164,71 @@ describe("a library.db that is not ours", () => {
     expect(notes).toEqual(["keep me"]);
   });
 
-  it("is kept under one name with its journal when the renames were cut short and run again", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it.each<[string, Buffer]>([
+    ["an encrypted database", Buffer.alloc(65536, 0xa7)],
+    ["a text file", Buffer.from("milk, eggs, bread\n")],
+    ["a file of one byte", Buffer.from("x")],
+    ["a file of zeros", Buffer.alloc(8192)],
+  ])("is refused and left as it was, with the files beside it: %s", (_, bytes) => {
     const root = join(tmp, "elsewhere");
     mkdirSync(root);
-    writeFileSync(join(root, DB_FILE), Buffer.alloc(65536, 0xa7));
-    writeFileSync(join(root, `${DB_FILE}-journal`), Buffer.alloc(512));
-    probe.renames = 1;
-    expect(() => openLibrary(root).close()).toThrow("stopped here");
-    expect(warn, "said before the first rename").toHaveBeenCalledOnce();
-    probe.renames = Infinity;
-    const later = new Date(Date.now() + 60_000);
-    utimesSync(join(root, DB_FILE), later, later);
-    writeFileSync(join(root, `${DB_FILE}-journal`), Buffer.alloc(100));
-    openLibrary(root).close();
-    const kept = readdirSync(root).filter((n) => n.startsWith(`${DB_FILE}.bad-`)).sort();
-    expect(kept).toEqual([kept[0], `${kept[0]}-journal`, `${kept[0]}-journal-again`]);
-    expect(kept.map((n) => statSync(join(root, n)).size)).toEqual([65536, 512, 100]);
+    const names = [DB_FILE, `${DB_FILE}-journal`, `${DB_FILE}-wal`];
+    writeFileSync(join(root, names[0]!), bytes);
+    for (const name of names.slice(1)) writeFileSync(join(root, name), "theirs");
+    expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
+    if (bytes[0] !== 0) expect(readdirSync(root).sort()).toEqual(names);
+    expect(readFileSync(join(root, DB_FILE)).equals(bytes)).toBe(true);
   });
 
-  it("is kept under another name, with its journal, when it cannot be read", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it.each<[string, string, number, Buffer]>([
+    ["a newer file format under its own application id", "PRAGMA application_id = 7", 18, Buffer.from([3, 3])],
+    ["a damaged schema under its own application id", "PRAGMA application_id = 7", 100, Buffer.alloc(8, 0x5a)],
+    ["a damaged schema and no application id", "PRAGMA application_id = 0", 100, Buffer.alloc(8, 0x5a)],
+  ])("is refused and left as it was when SQLite cannot read it: %s", (_, sql, at, damage) => {
     const root = join(tmp, "elsewhere");
     mkdirSync(root);
+    const path = join(root, DB_FILE);
+    const theirs = new Database(path);
+    theirs.exec(`CREATE TABLE notes (note TEXT); ${sql}`);
+    theirs.close();
+    overwrite(path, at, damage);
+    const before = readFileSync(path);
+    expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
+    expect(readFileSync(path).equals(before)).toBe(true);
+    expect(readdirSync(root).filter((n) => n.includes(".bad-"))).toEqual([]);
+  });
+
+  it("is refused and left as it was when it appears while a new library is opened", () => {
+    const root = join(tmp, "elsewhere");
+    probe.opening["a"] = (path) => writeFileSync(path, "theirs");
+    expect(() => openLibrary(root).close()).toThrow(/not a page-archiver index/);
+    expect(readFileSync(join(root, DB_FILE), "utf8")).toBe("theirs");
+  });
+
+  it("is refused and left as it was when it is damaged, has no application id and is written over an open index", () => {
+    const from = join(tmp, "notes.db");
+    const theirs = new Database(from);
+    theirs.exec("CREATE TABLE notes (note TEXT)");
+    theirs.close();
+    overwrite(from, 100, Buffer.alloc(8, 0x5a));
+    writeFileSync(dbPath(), readFileSync(from));
+    expect(() => lib.list()).toThrow(/not a page-archiver index/);
+    expect(readFileSync(dbPath()).equals(readFileSync(from))).toBe(true);
+    expect(setAside()).toEqual([]);
+  });
+
+  it.each([
+    ["an index", 0x50414c42],
+    ["an index made before the application id", 0],
+  ])("is refused and left as it was when it is written over %s that is open", (_, id) => {
+    lib.db.pragma(`application_id = ${id}`);
+    lib.close();
+    lib = openLibrary(lib.root);
     const opaque = Buffer.alloc(65536, 0xa7);
-    writeFileSync(join(root, DB_FILE), opaque);
-    writeFileSync(join(root, `${DB_FILE}-journal`), Buffer.alloc(512));
-    openLibrary(root).close();
-    const kept = readdirSync(root).filter((n) => n.startsWith(`${DB_FILE}.bad-`)).sort();
-    expect(kept).toHaveLength(2);
-    expect(readFileSync(join(root, kept[0]!)).equals(opaque)).toBe(true);
-    expect(kept[1]).toBe(`${kept[0]}-journal`);
-    expect(readFileSync(join(root, kept[1]!))).toHaveLength(512);
-    expect(warn).toHaveBeenCalledOnce();
-    expect(warn.mock.calls[0]![0]).toContain(kept[0]);
+    writeFileSync(dbPath(), opaque);
+    expect(() => lib.list()).toThrow(/not a page-archiver index/);
+    expect(readFileSync(dbPath()).equals(opaque)).toBe(true);
+    expect(setAside()).toEqual([]);
   });
 
   it("is refused when it has the tables of our index under another application id", () => {
@@ -216,6 +254,86 @@ describe("a library.db that is not ours", () => {
 describe("an index that cannot be used", () => {
   beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  it("is kept under one name with its journal when the renames were cut short and run again", () => {
+    lib.close();
+    breakHeader(dbPath());
+    const { size } = statSync(dbPath());
+    writeFileSync(`${dbPath()}-journal`, Buffer.alloc(512));
+    probe.renames = 1;
+    expect(() => openLibrary(lib.root).close()).toThrow("stopped here");
+    expect(console.warn, "said before the first rename").toHaveBeenCalledOnce();
+    probe.renames = Infinity;
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(dbPath(), later, later);
+    writeFileSync(`${dbPath()}-journal`, Buffer.alloc(100));
+    openLibrary(lib.root).close();
+    const kept = setAside().sort();
+    expect(kept).toEqual([kept[0], `${kept[0]}-journal`, `${kept[0]}-journal-again`]);
+    expect(kept.map((n) => statSync(join(lib.root, n)).size)).toEqual([size, 512, 100]);
+  });
+
+  it("is kept with its journal when it was made before the application id and the renames were cut short", () => {
+    lib.db.pragma("application_id = 0");
+    lib.db.pragma("user_version = 1");
+    lib.close();
+    breakTables(dbPath());
+    writeFileSync(`${dbPath()}-shm`, "side");
+    probe.renames = 3;
+    expect(() => openLibrary(lib.root).close()).toThrow("stopped here");
+    probe.renames = Infinity;
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+    const kept = setAside().sort();
+    expect(kept).toEqual([kept[0], `${kept[0]}-shm`]);
+  });
+
+  it("is waited for while another process has written its pages but not yet its header", () => {
+    const root = join(tmp, "fresh");
+    mkdirSync(root);
+    const other = new Database(join(root, DB_FILE));
+    other.pragma("cache_size = 1");
+    other.exec("BEGIN IMMEDIATE; CREATE TABLE filler (x)");
+    const fill = other.prepare("INSERT INTO filler VALUES (zeroblob(3000))");
+    for (let i = 0; i < 200; i++) fill.run();
+    const written = readFileSync(join(root, DB_FILE));
+    expect(written.length).toBeGreaterThan(4096);
+    expect(written.subarray(0, 100).equals(Buffer.alloc(100))).toBe(true);
+    expect(() => openLibrary(root, { busyTimeoutMs: 20 })).toThrow(/locked/);
+    other.exec("ROLLBACK");
+    other.close();
+    openLibrary(root).close();
+  });
+
+  it("is built again when another process moves it away just before its header is read", () => {
+    lib.close();
+    probe.opening["r"] = (path) => rmSync(path);
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+  });
+
+  it("is kept as it was under another name, which the warning gives", () => {
+    lib.close();
+    breakHeader(dbPath());
+    const before = readFileSync(dbPath());
+    openLibrary(lib.root).close();
+    const [kept] = setAside();
+    expect(readFileSync(join(lib.root, kept!)).equals(before)).toBe(true);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([[expect.stringContaining(kept!)]]);
+  });
+
+  it.each([
+    ["by a query", 2],
+    ["by the rebuild on open", 1],
+  ])("is set aside when it was made before the application id and its tables are found damaged %s", (_, version) => {
+    lib.db.pragma("application_id = 0");
+    lib.db.pragma(`user_version = ${version}`);
+    lib.close();
+    breakTables(dbPath());
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+    expect(setAside()).toHaveLength(1);
   });
 
   it("is left alone when the open fails only because another process is writing", () => {
