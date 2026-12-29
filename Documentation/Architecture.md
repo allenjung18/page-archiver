@@ -94,18 +94,19 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
    (`extras/mhtml.ts`, CDP `Page.captureSnapshot`), `screenshotPng` and `printPdf`
    (`extras/shot.ts`; no PDF when headed), each inside `withSecretsHidden`, which runs the
-   serializer's `hideSecretFields` (`mask.ts`) in every frame and undoes it afterwards: the
+   serializer's `hideSecretFields` (`mask.ts`) in every frame, again in one that reloads before the picture is made, and undoes
+   it afterwards: the
    fields `hidesValue` matches, file inputs aside, get a marker attribute and inline
    `!important` styles that draw them and what is inside them as dots, which no rule of the
    page in the same tree can beat, so the check need not know the paper's size. Page rules can
    still reach the parts of a date field and elements inside an option, so those fields are
-   emptied with `content-visibility`, at their size. A `::slotted` rule beats an inline style:
+   emptied with `content-visibility`, and `contain-intrinsic-size` gives them the room their
+   content took, so a width the page sets still follows the paper. A `::slotted` rule beats an inline style:
    each open shadow tree that slots a field gets a first style element whose layer comes before
-   the page's own, and the field, or the last slot that forwards it, gets a `slot` name nothing
-   has, which takes it out of a closed tree. After the picture (for the PDF
+   the page's own, and the field (a password field aside, which no page rule can show), or the
+   last slot that forwards it, gets a random `slot` name, which takes it out of a closed tree. After the picture (for the PDF
    under emulated print media) it asks each mask whether every secret field still has the
-   marker and those styles, masks again a frame whose page was replaced (trying again within
-   the limit when it reloads meanwhile), and
+   marker and those styles, masks again a frame whose page was replaced, and
    looks for secret fields in frames that arrived meanwhile; a field found unhidden, or
    a frame that does not answer within `MASK_DEADLINE_MS`, drops the picture with a
    warning (`UNHIDDEN`). Switching to the print styles has the same limit and the picture

@@ -523,6 +523,11 @@ describe("hiding secret fields for a picture of the page", () => {
   it("undoes what it marked when it fails partway", () => {
     document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="pin" type="date">`;
     const before = document.body.innerHTML;
+    const a = document.getElementById("a")!;
+    a.removeAttribute = (name: string) => {
+      if (name === "style") throw new Error("frozen element");
+      Element.prototype.removeAttribute.call(a, name);
+    };
     const style = document.getElementById("b")!.style;
     const set = style.setProperty.bind(style);
     style.setProperty = (name: string, ...rest: [string, string?]) => {
@@ -530,6 +535,7 @@ describe("hiding secret fields for a picture of the page", () => {
       set(name, ...rest);
     };
     expect(() => hideSecretFields()).toThrow("frozen element");
-    expect(document.body.innerHTML.replaceAll(' style=""', "")).toBe(before);
+    expect(document.body.innerHTML.replace(/<input id="a"[^>]*>/, "")).toBe(before.replace(/<input id="a"[^>]*>/, ""));
+    expect(a.hasAttribute("data-page-archiver-masked")).toBe(false);
   });
 });

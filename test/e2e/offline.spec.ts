@@ -629,7 +629,10 @@ const RULES: [string, string, RegExp][] = [
   ["a container's width", styled(`body { container-type: inline-size } @container (max-width: 900px) { #pin { ${NONE} } }`), /•/],
   ["its own style attribute", `<input id="pin" name="pin" value="2580" style="-webkit-text-security: if(media(max-width: 900px): none; else: disc) !important">`, /•/],
   ["an option of a list", styled(`${PAPER} { option { ${NONE} } }`, '<select id="pin" name="pin" size="2"><option>2580</option></select>'), /•/],
-  ["the parts of a date", styled(`${PAPER} { #pin::-webkit-datetime-edit { ${NONE} } }`, DATE), /^[^•]*$/],
+  ["an option of a grouped and divided list", styled(`${PAPER} { option { ${NONE} } }`, '<select id="pin" name="pin" size="4"><optgroup label="g"><option>2580</option></optgroup><hr><option>2580</option></select>'), /•/],
+  ...[["date", "2580-02-08"], ["DATE", "2580-02-08"], ["datetime-local", "2580-02-08T08:08"], ["month", "2580-08"], ["time", "08:08"], ["week", "2580-W08"]].map(
+    ([type, value]): [string, string, RegExp] => [`the parts of a field of type ${type}`, styled(`${PAPER} { #pin::-webkit-datetime-edit { ${NONE} } }`, `<input id="pin" name="pin" type="${type}" value="${value}">`), /^[^•]*$/],
+  ),
   ["what is inside an element of an option", `<select id="pin" name="pin" size="2"><option><x-y>2580</x-y></option></select><script>customElements.define("x-y", class extends HTMLElement {
       connectedCallback() { this.attachShadow({ mode: "closed" }).innerHTML = "<style>${PAPER} { :host { ${NONE} } }</style><slot></slot>"; } })</script>`, /^[^•]*$/],
   ["a slot", slotted(`${PAPER} { ::slotted(input) { ${NONE} } }`, `${PIN}<input name="pin" value="2580">`), /•/],
@@ -686,22 +689,32 @@ test("a secret field that the page lays bare while the picture is made costs the
       [plain, "pin.type = 'date'"],
       [inSlot, "host.shadowRoot.querySelector('style').remove()"],
       [inSlot, "host.shadowRoot.prepend(document.createElement('style'))"],
+      [inSlot, "host.shadowRoot.querySelector('style').sheet.disabled = true"],
+      [inSlot, "host.shadowRoot.querySelector('style').type = 'text/plain'"],
       [plain, "pin.removeAttribute('slot')"],
-      [plain, "pin.parentElement.insertAdjacentHTML('beforeend', '<div id=late></div>'); late.attachShadow({ mode: 'open' }).innerHTML = '<slot name=page-archiver-no-slot></slot>'; late.append(pin)"],
+      [plain, "pin.parentElement.insertAdjacentHTML('beforeend', '<div id=late></div>'); late.attachShadow({ mode: 'open' }).innerHTML = '<slot name=' + pin.slot + '></slot>'; late.append(pin)"],
     ] as const) {
       await expect(during(html, change)(), change).rejects.toThrow(UNHIDDEN);
     }
     expect(await during(plain, "document.title = 'x'")(), "a page that leaves the field alone").toBe("shot");
     const styles = () => page.evaluate(() => [pin.getAttribute("style"), pin.offsetWidth, pin.offsetHeight]);
-    await page.setContent(DATE.replace("value", 'style="color: red; box-sizing: content-box !important" value'));
+    await page.setContent(DATE.replace("value", 'style="color: red; padding: 3px 7px; -webkit-text-security: circle !important" value'));
     const [, ...size] = await styles();
+    const onPaper = async () => {
+      await page.setViewportSize({ width: 794, height: 600 });
+      const [, ...narrow] = await styles();
+      await page.setViewportSize(VIEWPORT);
+      return narrow;
+    };
     const hidden = await withSecretsHidden(page, serializerBundle(), async () => {
       const [, ...during] = await styles();
       await page.evaluate(() => (pin.style.opacity = "0.9"));
       return during;
     });
     expect(hidden, "an emptied field keeps its size").toEqual(size);
-    expect((await styles())[0], "and a style the page set meanwhile is kept").toBe("color: red; box-sizing: content-box !important; opacity: 0.9;");
+    expect((await styles())[0], "and a style the page set meanwhile is kept").toBe("color: red; padding: 3px 7px; -webkit-text-security: circle !important; opacity: 0.9;");
+    await page.setContent(DATE.replace("value", 'style="width: 100%; padding: 3px 7px" value'));
+    expect(await withSecretsHidden(page, serializerBundle(), onPaper), "and a width the page sets follows the paper").toEqual(await onPaper());
     await page.setContent(plain);
     await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => (document.body.innerHTML += "")));
     await withSecretsHidden(page, serializerBundle(), async () => "shot");
@@ -732,6 +745,26 @@ test("a frame that reloads while its fields are being hidden is tried again, unt
     const masked = () => page.frameLocator("iframe").locator("[data-page-archiver-masked]").count();
     expect(await withSecretsHidden(page, reloading(3), masked), "hidden once the frame stays").toBe(1);
     await expect(withSecretsHidden(page, reloading(Infinity), masked, undefined, 700)).rejects.toThrow(UNHIDDEN);
+
+    const SECRET = "<input name=pin>";
+    const leaving = `${serializerBundle()};
+      const real = PageArchiverSerializer.hideSecretFields;
+      PageArchiverSerializer = { hideSecretFields: () => {
+        if (top === window || !document.querySelector("input")) return real();
+        frameElement.srcdoc = "gone";
+        return new Promise(() => undefined);
+      } };`;
+    for (const [what, before] of [["a frame that was there", "<iframe srcdoc='empty'></iframe>"], ["a frame that arrived", ""]] as const) {
+      await page.setContent(before);
+      const shown = async () => {
+        await page.evaluate((srcdoc) => {
+          const frame = document.querySelector("iframe") ?? document.body.appendChild(document.createElement("iframe"));
+          frame.srcdoc = srcdoc;
+        }, SECRET);
+        await page.frameLocator("iframe").locator("input").waitFor();
+      };
+      await expect(withSecretsHidden(page, leaving, shown), `${what} showed a secret field in the picture and is gone at the check`).rejects.toThrow();
+    }
   } finally {
     await context.close();
   }
