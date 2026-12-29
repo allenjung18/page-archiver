@@ -172,9 +172,9 @@ for (const fixture of Object.keys(CHECKS)) {
   });
 }
 
-test("a page the server may not keep is not saved, and nothing is downloaded, with the server running or not", async ({}, testInfo) => {
+test("a page the server may not keep is not saved, and nothing is downloaded, with the server running or not", async () => {
   test.setTimeout(120_000);
-  const server = await startServer({ library: testInfo.outputPath("library"), port: 0 });
+  const server = await startServer({ library: test.info().outputPath("library"), port: 0 });
   const ext = await launchWithExtension();
   let running = true;
   try {
