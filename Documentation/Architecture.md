@@ -398,9 +398,11 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`). While it does, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
   removed once the page is listed. One that is left means a killed or failed save, and is settled
-  where a killed delete is, and before each save or import (`settleSaves`): a folder with a
+  where a killed delete is, after it, and both also before each save or import (`settleAll`); a reindex
+  settles saves once the index is rebuilt, so that it knows every older copy (`settleSaves`): a folder with a
   `meta.json`, which is written last, is indexed; without one there is nothing to list, and the file
-  is removed unless its process still runs. One whose `meta.json` cannot be read or names another
+  is removed unless its process still runs. If the folder is gone and the page is still listed there (a
+  second copy was being dropped), its rows go. One whose `meta.json` cannot be read or names another
   page is kept, and each reindex reports it. A save is indexed in one write transaction that first looks for
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
@@ -429,6 +431,9 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 
 A running server's `close` refuses new requests (503), waits up to `CLOSE_WAIT_MS` for those that are
 running to finish and be answered, then cuts the connections and closes the library it opened.
+Its captures run with `keepOnSignal`, or Playwright would close the browser, and on SIGINT end the
+process, as soon as the signal comes. `pa serve` exits when `close` is done, or at a second signal, and
+Playwright then ends a browser that is still open.
 `startServer` (`index.ts`) listens on `DEFAULT_HOST` (`127.0.0.1`) only, on `DEFAULT_PORT`
 (47320) unless told otherwise, with a write token of 24 random bytes in hex (`newToken`).
 `createApp` (`api.ts`) refuses (403) any request whose `Host` is not exactly the address and
