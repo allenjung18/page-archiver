@@ -33,10 +33,15 @@ export interface ImportHtmlOptions extends ImportFileOptions {
 
 export class AlreadySavedError extends Error {
   readonly id: string;
-  constructor(id: string) {
-    super(`already in the library as ${id}`);
+  constructor(id: string, untagged?: unknown) {
+    super(`already in the library as ${id}${untagged === undefined ? "" : `; tagging it failed: ${firstLine(untagged)}`}`, { cause: untagged });
     this.id = id;
   }
+}
+
+interface Carried {
+  had: readonly string[];
+  own: readonly string[];
 }
 
 export interface LibraryOptions {
@@ -209,12 +214,23 @@ function listedTwin(db: Database.Database, root: string, meta: PageMeta): string
   return rows.find((row) => holdsListed(root, row))?.id ?? null;
 }
 
-function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta): string | null {
+function carryOver(db: Database.Database, root: string, dir: string, meta: PageMeta, { had, own }: Carried): void {
+  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id);
+  const now = prev ? findPage(db, prev.id).tags : [];
+  const since = readMeta(root, dir).tags.filter((t) => !had.includes(t));
+  meta.tags = normalizeTags([...now, ...since, ...own]);
+  if (prev) meta.versionOf = prev.id;
+  else delete meta.versionOf;
+  writeAtomic(join(root, dir, META_FILE), serializeMeta(meta));
+}
+
+function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, carried?: Carried): string | null {
   const dropped = `.deleted-${meta.id}-${Date.now()}`;
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
   const list = db.transaction(() => {
     const twin = listedTwin(db, root, meta);
     if (!twin) {
+      if (carried) carryOver(db, root, dir, meta, carried);
       indexEntry(db, entry ? { ...entry, meta: readMeta(root, dir) } : readCaptureFolder(root, dir));
       return null;
     }
@@ -376,7 +392,40 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
   const settlePending = () => run((db) => settleUnlessBusy(db, root));
   const find = (idOrPrefix: string) => run((db) => findPage(db, idOrPrefix));
 
-  async function add(archive: Archive): Promise<PageRecord> {
+  function tag(idOrPrefix: string, addTags: readonly string[], remove: readonly string[] = []): PageRecord {
+    const drop = new Set(normalizeTags(remove));
+    let saved = false;
+    const change = (db: Database.Database): string => {
+      const page = findPage(db, idOrPrefix);
+      const meta = readMeta(root, page.dir);
+      const tags = normalizeTags([...meta.tags, ...addTags]).filter((t) => !drop.has(t));
+      writeAtomic(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
+      saved = true;
+      setIndexedTags(db, page.id, tags);
+      return page.id;
+    };
+    let id: string;
+    try {
+      id = run((db) => db.transaction(change).immediate(db));
+    } catch (err) {
+      if (!saved) throw err;
+      throw new Error(`tags saved, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
+    }
+    return find(id);
+  }
+
+  function refuseSaved(twin: string, tags: readonly string[]): never {
+    if (normalizeTags(tags).length) {
+      try {
+        tag(twin, tags);
+      } catch (err) {
+        throw new AlreadySavedError(twin, err);
+      }
+    }
+    throw new AlreadySavedError(twin);
+  }
+
+  async function store(archive: Archive, carried?: Carried): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
     const abs = join(root, dir);
     if (existsSync(abs)) throw new Error(`${dir} already exists in the library`);
@@ -391,7 +440,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     archive.file = archive.files.archive;
     let twin: string | null;
     try {
-      twin = run((db) => listSaved(db, root, dir, archive.meta));
+      twin = run((db) => listSaved(db, root, dir, archive.meta, carried));
     } catch (err) {
       if (!existsSync(abs)) {
         eraseMarked(root, mark);
@@ -400,9 +449,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       throw new Error(`saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     eraseMarked(root, mark);
-    if (twin) throw new AlreadySavedError(twin);
+    if (twin) refuseSaved(twin, carried ? carried.own : archive.meta.tags);
     return find(archive.meta.id);
   }
+
+  const add = (archive: Archive): Promise<PageRecord> => store(archive);
 
   async function importText(html: string, opts: ImportHtmlOptions = {}): Promise<{ archive: Archive; page: PageRecord }> {
     settlePending();
@@ -410,11 +461,12 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
     const prev = url ? run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
-    const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
-    const archive = importHtml(html, { url, savedAt, tags, source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
+    const had = prev ? find(prev.id).tags : [];
+    const own = opts.tags ?? [];
+    const archive = importHtml(html, { url, savedAt, tags: [...had, ...own], source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
     const twin = run((db) => listedTwin(db, root, archive.meta));
-    if (twin) throw new AlreadySavedError(twin);
-    return { archive, page: await add(archive) };
+    if (twin) refuseSaved(twin, own);
+    return { archive, page: await store(archive, { had, own }) };
   }
 
   return {
@@ -427,9 +479,10 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       settlePending();
       const prev = run((db) => previousVersion(db, url, LATEST));
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
-      const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
-      const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags, ...(prev ? { versionOf: prev.id } : {}) });
-      return { archive, page: await add(archive) };
+      const had = prev ? find(prev.id).tags : [];
+      const own = opts.tags ?? [];
+      const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(prev ? { versionOf: prev.id } : {}) });
+      return { archive, page: await store(archive, { had, own }) };
     },
     async importFile(file, opts = {}) {
       const html = readFileSync(file, "utf8");
@@ -442,16 +495,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     versions: (url) => run((db) => versionsOf(db, url)),
     facets: () => run(listFacets),
     remove: (idOrPrefix) => removePage(run, root, find(idOrPrefix).id),
-    tag(idOrPrefix, addTags, remove = []) {
-      const page = find(idOrPrefix);
-      const metaPath = join(root, page.dir, META_FILE);
-      const meta = JSON.parse(readFileSync(metaPath, "utf8")) as PageMeta;
-      const drop = new Set(normalizeTags(remove));
-      meta.tags = normalizeTags([...(meta.tags ?? []), ...addTags]).filter((t) => !drop.has(t));
-      writeAtomic(metaPath, serializeMeta(meta));
-      run((db) => setIndexedTags(db, page.id, meta.tags));
-      return find(page.id);
-    },
+    tag,
     pathOf: (page, file = ARCHIVE_FILE) => join(root, page.dir, file),
     reindex: () =>
       run((db) => {

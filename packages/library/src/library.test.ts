@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ARCHIVE_FILE, importHtml, META_FILE, type CaptureOptions, type PageMeta } from "@page-archiver/core";
+import { ARCHIVE_FILE, importHtml, META_FILE, type Archive, type CaptureOptions, type PageMeta } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { indexEntry, removeIndexed } from "./db.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
@@ -237,7 +237,7 @@ describe("save", () => {
     const v1 = lib.list({ allVersions: true }).find((p) => p.url === ARTICLES[2]!.url && p.version === 1)!;
     lib.tag(v1.id, ["bells"]);
     const { page } = await saver.save(ARTICLES[2]!.url, { extras: { mhtml: false }, tags: ["new"] });
-    expect(seen[0]).toMatchObject({ versionOf: v1.id, extras: { reader: true, mhtml: false, png: true, pdf: true } });
+    expect(seen[0]).toMatchObject({ versionOf: v1.id, tags: ["sea", "bells", "new"], extras: { reader: true, mhtml: false, png: true, pdf: true } });
     expect(page).toMatchObject({ version: 2, versions: 2, versionOf: v1.id });
     expect(page.tags).toEqual(["sea", "bells", "new"]);
     expect(lib.list({ tags: ["bells"] }).map((p) => p.id)).toEqual([page.id]);
@@ -245,6 +245,73 @@ describe("save", () => {
     expect(fresh).toMatchObject({ version: 1, versions: 1, versionOf: null });
     expect(seen[1]?.versionOf).toBeUndefined();
     saver.close();
+  });
+
+  const BELLS = ARTICLES[2]!;
+  const metaOf = (page: PageRecord) => JSON.parse(readFileSync(lib.pathOf(page, META_FILE), "utf8")) as PageMeta;
+
+  async function recapture(during: (v1: PageRecord, archive: Archive) => void | Promise<void>, tags: string[] = ["new"], html = save({ ...BELLS, savedAt: "2026-10-01T00:00:00Z" })) {
+    const v1 = lib.list().find((p) => p.url === BELLS.url)!;
+    const saver = openLibrary(lib.root, {
+      capture: async (url, opts) => {
+        const archive = importHtml(html, { url, versionOf: opts?.versionOf, tags: opts?.tags });
+        await during(v1, archive);
+        return archive;
+      },
+    });
+    try {
+      const { page, archive } = await saver.save(v1.url, { tags });
+      return { v1, page, archive };
+    } finally {
+      saver.close();
+    }
+  }
+
+  it("gives the new version the tags the page has when the capture ends, not when it began", async () => {
+    const { page, archive } = await recapture((v1) => void lib.tag(v1.id, ["added-during"], ["sea"]));
+    expect(page.tags).toEqual(["added-during", "new"]);
+    expect(metaOf(page).tags).toEqual(["added-during", "new"]);
+    expect(archive.meta.tags).toEqual(["added-during", "new"]);
+    expect(lib.list({ tags: ["added-during"] }).map((p) => p.id)).toEqual([page.id]);
+    expect(lib.list({ tags: ["sea"] }).map((p) => p.id)).not.toContain(page.id);
+    lib.reindex();
+    expect(lib.get(page.id).tags).toEqual(["added-during", "new"]);
+  });
+
+  it("keeps a tag given with the save, though the page lost that tag meanwhile", async () => {
+    const { page } = await recapture((v1) => void lib.tag(v1.id, [], ["sea"]), ["sea"]);
+    expect(page.tags).toEqual(["sea"]);
+  });
+
+  it("is a version of the one that was saved meanwhile, with its tags", async () => {
+    let between: PageRecord | undefined;
+    const { v1, page, archive } = await recapture(async () => {
+      between = await lib.importFile(file("between.html", save({ ...BELLS, body: "The bell, again.", savedAt: "2026-09-01T00:00:00Z" })), { tags: ["mid"] });
+    });
+    expect(between).toMatchObject({ versionOf: v1.id });
+    expect(page).toMatchObject({ version: 3, versionOf: between!.id, tags: ["sea", "mid", "new"] });
+    expect(metaOf(page).versionOf).toBe(between!.id);
+    expect(archive.meta.versionOf).toBe(between!.id);
+  });
+
+  it("is a first version when the one before it was deleted meanwhile", async () => {
+    const { page } = await recapture((v1) => void lib.remove(v1.id));
+    expect(page).toMatchObject({ version: 1, versions: 1, versionOf: null, tags: ["new"] });
+    expect(metaOf(page)).not.toHaveProperty("versionOf");
+  });
+
+  it("is not a version of itself when a reindex lists it before the save does", async () => {
+    const { v1, page } = await recapture((_, archive) => {
+      Object.defineProperty(archive, "files", { get: () => ({ archive: "" }), set: () => lib.reindex() });
+    });
+    expect(page).toMatchObject({ version: 2, versionOf: v1.id, tags: ["sea", "new"] });
+  });
+
+  it("adds only the tags given with it to a page that is saved already", async () => {
+    const stored = lib.list().find((p) => p.url === BELLS.url)!;
+    const refused = recapture((v1) => void lib.tag(v1.id, [], ["sea"]), ["again"], save(BELLS));
+    await expect(refused).rejects.toThrow(`already in the library as ${stored.id}`);
+    expect(lib.get(stored.id).tags).toEqual(["again"]);
   });
 });
 
@@ -265,6 +332,14 @@ describe("importHtml", () => {
     const made = importHtml(save({ ...ARTICLES[1]!, body: "The zanzibarite shelf, behind a login.", savedAt: "2026-10-20T07:00:00Z" }), { reader: false });
     const { page } = await lib.importHtml(made.html, { url: v1.url, tags: ["login"] });
     expect(page).toMatchObject({ version: 2, versionOf: v1.id, tags: ["sea", "login"] });
+  });
+
+  it("gives the new version the tags the page has when it is listed, not when the import began", async () => {
+    const v1 = lib.search("zanzibarite")[0]!;
+    const made = importHtml(save({ ...ARTICLES[1]!, body: "The zanzibarite shelf, behind a login.", savedAt: "2026-10-20T07:00:00Z" }), { reader: false });
+    const importing = lib.importHtml(made.html, { url: v1.url, tags: ["login"] });
+    lib.tag(v1.id, ["added-during"], ["sea"]);
+    expect((await importing).page).toMatchObject({ version: 2, versionOf: v1.id, tags: ["added-during", "login"] });
   });
 });
 
@@ -362,6 +437,57 @@ describe("tags", () => {
     lib.reindex();
     expect(lib.list({ tags: ["to-read"] }).map((p) => p.id)).toEqual([page.id]);
     expect(lib.tag(page.id, [], ["to-read"]).tags).toEqual(["kelp"]);
+  });
+
+  it("keeps the tags another process adds while it waits to write", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const other = openLibrary(lib.root);
+    const transaction = lib.db.transaction.bind(lib.db);
+    const spy = vi.spyOn(lib.db, "transaction").mockImplementationOnce(((fn: () => unknown) => {
+      other.tag(page.id, ["theirs"]);
+      return transaction(fn);
+    }) as never);
+    try {
+      expect(lib.tag(page.id, ["mine"]).tags).toEqual(["sea", "theirs", "mine"]);
+    } finally {
+      spy.mockRestore();
+      other.close();
+    }
+    expect((JSON.parse(readFileSync(lib.pathOf(page, META_FILE), "utf8")) as PageMeta).tags).toEqual(["sea", "theirs", "mine"]);
+  });
+
+  it("changes nothing while another process holds the write lock", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const before = readFileSync(lib.pathOf(page, META_FILE), "utf8");
+    reopen({ busyTimeoutMs: 50 });
+    const other = holdWriteLock();
+    try {
+      expect(() => lib.tag(page.id, ["kelp"])).toThrow(/^database is locked$/);
+    } finally {
+      other.exec("ROLLBACK");
+      other.close();
+    }
+    expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(before);
+    expect(lib.get(page.id).tags).toEqual(["sea"]);
+  });
+
+  it("says that the tags are saved, and how to list them, when the index cannot take them", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(/^tags saved, but not indexed \(no room\): pa reindex adds them$/);
+    lib.db.exec("DROP TRIGGER no_tags");
+    expect(lib.get(page.id).tags).toEqual(["sea"]);
+    lib.reindex();
+    expect(lib.get(page.id).tags).toEqual(["sea", "kelp"]);
+  });
+
+  it("refuses a meta.json whose tags are not a list, and leaves it as it is", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const path = lib.pathOf(page, META_FILE);
+    const edited = JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), tags: "news" });
+    writeFileSync(path, edited);
+    expect(() => lib.tag(page.id, ["x"])).toThrow("meta.json tags is not a list of strings");
+    expect(readFileSync(path, "utf8")).toBe(edited);
   });
 
   it("finds pages by unique id prefix and refuses an unknown or ambiguous one", () => {

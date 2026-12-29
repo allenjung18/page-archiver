@@ -380,12 +380,51 @@ describe("the same page imported again while another process writes the index", 
     const other = new Database(join(root, DB_FILE));
     other.exec("BEGIN IMMEDIATE");
     try {
-      await expect(lib.importHtml(page())).rejects.toThrow(AlreadySavedError);
+      await expect(lib.importHtml(page())).rejects.toThrow(new RegExp(`^already in the library as ${saved.id}$`));
     } finally {
       other.close();
     }
     expect(listCaptureFolders(root)).toEqual([saved.dir]);
     expect(hidden()).toEqual([]);
+  });
+});
+
+describe("tags given with a page that is saved already", () => {
+  const tagsIn = (saved: PageRecord) => (JSON.parse(readFileSync(join(root, saved.dir, META_FILE), "utf8")) as { tags: string[] }).tags;
+
+  it("are added to the listed page by an import", async () => {
+    const { page: saved } = await lib.importHtml(page(), { tags: ["sea"] });
+    await expect(lib.importHtml(page(), { tags: ["kelp", " "] })).rejects.toThrow(new RegExp(`^already in the library as ${saved.id}$`));
+    expect(lib.get(saved.id).tags).toEqual(["sea", "kelp"]);
+    expect(tagsIn(saved)).toEqual(["sea", "kelp"]);
+  });
+
+  it("are added to the listed page when both were written at once", async () => {
+    const results = await Promise.allSettled([lib.importHtml(page(), { tags: ["one"] }), lib.importHtml(page(), { tags: ["two"] })]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    const [listed] = lib.list({ allVersions: true });
+    expect([...listed!.tags].sort()).toEqual(["one", "two"]);
+    expect([...tagsIn(listed!)].sort()).toEqual(["one", "two"]);
+  });
+
+  it("are added to the listed page by a capture handed to add", async () => {
+    const { page: saved } = await lib.importHtml(page(), { tags: ["sea"] });
+    await expect(lib.add(importHtml(page(), { tags: ["kelp"] }))).rejects.toThrow(AlreadySavedError);
+    expect(lib.get(saved.id).tags).toEqual(["sea", "kelp"]);
+  });
+
+  it("are named as not added when the listed page cannot be tagged", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const other = new Database(join(root, DB_FILE));
+    other.exec("BEGIN IMMEDIATE");
+    try {
+      const refused = await lib.importHtml(page(), { tags: ["kelp"] }).catch((err: unknown) => err);
+      expect(refused).toBeInstanceOf(AlreadySavedError);
+      expect(refused).toMatchObject({ id: saved.id, message: `already in the library as ${saved.id}; tagging it failed: database is locked` });
+    } finally {
+      other.close();
+    }
+    expect(tagsIn(saved)).toEqual([]);
   });
 });
 

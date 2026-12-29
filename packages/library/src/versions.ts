@@ -25,13 +25,13 @@ export interface VersionRef {
   version: number;
 }
 
-export function previousVersion(db: Database.Database, url: string, at: string): VersionRef | null {
+export function previousVersion(db: Database.Database, url: string, at: string, except = ""): VersionRef | null {
   const row = db
     .prepare(
       `SELECT id, captured_at AS capturedAt, version FROM page_versions
-       WHERE url_key = ? AND captured_at <= ? ORDER BY captured_at DESC, id DESC LIMIT 1`,
+       WHERE url_key = ? AND captured_at <= ? AND id != ? ORDER BY captured_at DESC, id DESC LIMIT 1`,
     )
-    .get(urlKey(url), at) as VersionRef | undefined;
+    .get(urlKey(url), at, except) as VersionRef | undefined;
   return row ?? null;
 }
 
