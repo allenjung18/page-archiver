@@ -149,7 +149,7 @@ describe("dropCssCredentials", () => {
     ["@import ' //bob:s3cret@a.test/i.css';", "@import ' //a.test/i.css';"],
     [`/* page content: fonts */ @import "//bob:s3cret@a.test/i.css";`, `/* page content: fonts */ @import "//a.test/i.css";`],
     [`p{--content:"//bob:s3cret@a.test/i.png"}`, `p{--content:"//a.test/i.png"}`],
-    [`.content:hover,a[href="//bob:s3cret@a.test/"]{b:c}`, `.content:hover,a[href="//a.test/"]{b:c}`],
+    [`.content:hover,.subcontent:hover,a[href="//bob:s3cret@a.test/"]{b:c}`, `.content:hover,.subcontent:hover,a[href="//a.test/"]{b:c}`],
   ])("takes them out of %j", (text, clean) => {
     expect(css(text)).toBe(clean);
   });
