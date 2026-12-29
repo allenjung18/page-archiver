@@ -244,15 +244,19 @@ describe("writes", () => {
   });
 
   it("save refuses a URL that carries a user name or a password, without repeating it", async () => {
-    for (const url of ["https://bob:s3cret@new.example/page", "https://s3cret@new.example/page", "https://:s3cret@new.example/page"]) {
+    for (const url of ["https://bob:s3cret@new.example/page", "https://s3cret@new.example/page", "https://:s3cret@new.example/page", "ftp://bob:s3cret@new.example/page", "https://bob:s3cret@new.example:99999/", `http://bob:s3cret@${HOST}/`]) {
       for (const html of [undefined, save({ ...ARTICLES[1]!, url: "https://new.example/page" })]) {
         const res = await write("POST", "/api/save", { url, html });
         expect(res.status, url).toBe(400);
         expect(await res.text()).not.toContain("s3cret");
       }
     }
+    const { page } = await lib.importHtml(save({ ...ARTICLES[1]!, url: "https://bob:s3cret@old.example/" }));
+    const again = await write("POST", `/api/pages/${page.id}/recapture`);
+    expect(again.status).toBe(400);
+    expect(await again.text()).not.toContain("s3cret");
     expect(captured).toEqual([]);
-    expect(lib.list()).toHaveLength(2);
+    expect(lib.list()).toHaveLength(3);
   });
 
   it("save and re-capture refuse this server's own pages, which carry its token", async () => {

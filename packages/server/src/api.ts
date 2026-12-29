@@ -100,10 +100,10 @@ function httpUrl(value: unknown): string {
   try {
     u = new URL(value);
   } catch {
-    throw new HttpError(400, `not a URL: ${value}`);
+    throw new HttpError(400, "not a URL");
   }
-  if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, `only http and https URLs: ${value}`);
   if (u.username || u.password) throw new HttpError(400, "the archive would keep the user name and password in this URL: leave them out");
+  if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, `only http and https URLs: ${value}`);
   return value;
 }
 
@@ -184,7 +184,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.post("/api/pages/:id/recapture", write, async (c) => {
     const old = pageOf(lib, c.req.param("id"));
-    const { page, archive } = await lib.save(notOurs(old.url), { server: ownUrl(), keepOnSignal: true });
+    const { page, archive } = await lib.save(notOurs(httpUrl(old.url)), { server: ownUrl(), keepOnSignal: true });
     return c.json({ page, warnings: archive.warnings }, 201);
   });
 
