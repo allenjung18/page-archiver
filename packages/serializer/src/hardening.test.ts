@@ -221,6 +221,8 @@ describe("form state", () => {
     ["an aria-label", `<input aria-label="Passcode">`],
     ["a placeholder", `<input placeholder="Enter the OTP we sent">`],
     ["the element aria-labelledby names", `<span id="a">Your</span><span id="b">password</span><input aria-labelledby="a b">`],
+    ["two elements aria-labelledby names together", `<span id="a">Security</span><span id="b">code</span><input aria-labelledby="a b">`],
+    ["two elements that are one word each", `<span id="a">Card</span><span id="b">pin</span><input aria-labelledby="a b">`],
     ["one of two labels", `<label for="x">Step 2</label><label for="x">CVC</label><input id="x">`],
     ["a label split over two elements", `<label><span>PIN</span><span>code</span><input></label>`],
   ])("never writes a field labelled by %s", (_what, markup) => {
@@ -246,11 +248,39 @@ describe("form state", () => {
       <label>Spin <input id="b"></label><label for="gone">Password</label><input id="c">
       <span id="pw">Password</span><input id="d" aria-labelledby="missing">
       <label>Colour <select><option>PIN</option></select><input id="e"></label>
-      <label>Notes <textarea>ask for the password</textarea><button>Reset passcode</button><input id="f"></label>`;
-    const ids = ["a", "b", "c", "d", "e", "f"];
+      <label>Notes <textarea>ask for the password</textarea><button>Reset passcode</button><input id="f"></label>
+      <span id="tint">Tint <select><option>PIN</option></select></span><input id="g" aria-labelledby="tint">
+      <label>Theme <style>.pin { color: red }</style><script type="text/plain">passcode</script><input id="h"></label>`;
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
     for (const id of ids) (document.getElementById(id) as unknown as HTMLInputElement).value = `typed-${id}`;
     const out = parsed(snapshot().html);
     expect(ids.map((id) => out.getElementById(id)!.getAttribute("value"))).toEqual(ids.map((id) => `typed-${id}`));
+  });
+
+  it("finds the labelling element on a page that names an image getElementById", () => {
+    document.body.innerHTML = `<span id="a">Password</span><input aria-labelledby="a">`;
+    (document.querySelector("input") as unknown as HTMLInputElement).value = "typed-secret";
+    Object.defineProperty(document, "getElementById", { value: document.createElement("img"), configurable: true });
+    try {
+      expect(snapshot().html).not.toContain("typed-secret");
+    } finally {
+      delete (document as { getElementById?: unknown }).getElementById;
+    }
+  });
+
+  it("finds the labelling element of a field in a shadow tree", () => {
+    document.body.innerHTML = `<span id="a">Name</span><div id="host"></div>`;
+    const shadow = document.getElementById("host")!.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<span id="a">Password</span><input aria-labelledby="a">`;
+    (shadow.querySelector("input") as unknown as HTMLInputElement).value = "typed-secret";
+    expect(snapshot().html).not.toContain("typed-secret");
+  });
+
+  it("captures a page with an input or a textarea that is not an HTML one", () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const name of ["input", "textarea"]) svg.append(document.createElementNS("http://www.w3.org/2000/svg", name));
+    document.body.append(svg);
+    expect(parsed(snapshot().html).querySelectorAll("svg > *")).toHaveLength(2);
   });
 
   it.each([
@@ -458,25 +488,37 @@ describe("hiding secret fields for a picture of the page", () => {
   it("marks the fields whose value is withheld, styles them with a sheet of its own, and undoes both", () => {
     document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="city"><input id="c"><textarea id="d" name="passcode"></textarea>
       <select id="e" autocomplete="cc-exp-month"><option>07</option></select><input id="f" type="checkbox" name="pin">
-      <input id="g" type="submit" name="pin" value="Send"><textarea id="h"></textarea><textarea id="i"></textarea>`;
+      <input id="g" type="submit" name="pin" value="Send"><textarea id="h"></textarea><textarea id="i"></textarea><input id="j" type="file">`;
     (document.getElementById("h") as unknown as HTMLTextAreaElement).value = "4111-1111-1111-1111";
     (document.getElementById("i") as unknown as HTMLTextAreaElement).value = "4111-1111-1111-1112";
     (document.getElementById("c") as unknown as HTMLInputElement).value = "4111 1111 1111 1111";
     const own = new CSSStyleSheet();
     document.adoptedStyleSheets = [own];
-    const show = hideSecretFields();
+    const mask = hideSecretFields();
     expect(marked()).toEqual(["a", "c", "d", "e", "h"]);
+    expect(mask.count).toBe(5);
     expect(document.adoptedStyleSheets).toHaveLength(2);
     expect(document.adoptedStyleSheets[0]).toBe(own);
-    show();
+    mask.show();
     expect(marked()).toEqual([]);
     expect(document.adoptedStyleSheets).toEqual([own]);
+  });
+
+  it.each([
+    ["added", () => document.body.insertAdjacentHTML("beforeend", `<input name="pin">`)],
+    ["drawn again", () => (document.getElementById("a")!.outerHTML = `<input id="a" name="pin">`)],
+    ["turned into", () => document.getElementById("b")!.setAttribute("name", "pin")],
+  ])("says a secret field %s after the marking is not hidden", (_what, change) => {
+    document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="city"><input type="file">`;
+    const mask = hideSecretFields();
+    change();
+    expect(mask.hidden()).toBe(false);
   });
 
   it("leaves a page with no secret field untouched", () => {
     document.body.innerHTML = `<input name="city" value="typed">`;
     const before = document.documentElement.outerHTML;
-    hideSecretFields();
+    expect(hideSecretFields().count).toBe(0);
     expect(document.adoptedStyleSheets).toHaveLength(0);
     expect(document.documentElement.outerHTML).toBe(before);
   });

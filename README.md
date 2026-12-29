@@ -117,19 +117,26 @@ What the serializer freezes from the live page, not the HTML source:
   contains `passw`, `pwd`, `cvc`, `cvv`, `passcode`, `security code` or `card num`
   (`cardNumber`, `card-number`), or has `pin`, `ccnum`, `otp`, `totp`, `hotp` or `otpcode`
   as a word of its own (`userPin`, `cc-number`, `login_otp`, `OTPInput`; not `spin`,
-  `shipping` or `footprint`); `otp` also counts beside `sms`, `mfa`, `email`, `login` or
-  `code` (`smsotp`, `MFAOTP`, `loginOTPSMSCode`). Whatever the field is called, a typed
+  `shipping` or `footprint`); `otp` also counts right after `sms`, `mfa`, `email` or `login`
+  and right before `code` or `sms` (`smsotp`, `MFAOTP`, `loginOTPSMSCode`; not `otpemail`). The
+  elements `aria-labelledby` names are read together, in the order it names them. Whatever the field is called, a typed
   value that is a card number is not written: 13 to 19 digits, spaces and dashes aside,
   that pass the Luhn check. Any other field is written, whatever a person typed in it: a
   password shown as plain text by a "show password" button in a field with none of these
   hints cannot be told from an ordinary one, and a lowercase compound such as `pincode`
   is not split. The `value` a page gives a checkbox, a radio button or a
   button is the page's own and is kept. The screenshot and the PDF show the same fields as
-  dots, the way a password field looks: they are restyled while the two are made and
-  never emptied, so the page keeps what was typed, and a field inside a closed shadow
-  tree is not reached. When the fields cannot be restyled, neither picture is made and the
-  capture says so. The MHTML copy is the browser's own serialization: it holds no typed
-  value, but it keeps a `value` the page's own markup gives a field.
+  dots, the way a password field looks: they are restyled while each picture is made and
+  never emptied, so the page keeps what was typed. A file input is left as it is, so the
+  name of a chosen file shows, and a field inside a closed shadow tree is not reached.
+  After each picture the fields are checked again: when one could not be restyled, when
+  the page's own style draws it as text all the same, or when the page drew a secret
+  field anew or loaded one in a new frame while the picture was made, that picture is not
+  kept and the capture says so. None of this covers text the page itself copies out of a
+  field into the page. The MHTML copy is the browser's own serialization and is not
+  filtered: it keeps whatever a field's `value` attribute holds, which is the page's own
+  markup and, on a page whose script copies typed text into that attribute, what was
+  typed.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one

@@ -93,10 +93,13 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `finalizeStamp` (`stamp.ts`).
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
    (`extras/mhtml.ts`, CDP `Page.captureSnapshot`), `screenshotPng` and `printPdf`
-   (`extras/shot.ts`; no PDF when headed), both inside `withSecretsHidden`, which runs the
+   (`extras/shot.ts`; no PDF when headed), each inside `withSecretsHidden`, which runs the
    serializer's `hideSecretFields` (`mask.ts`) in every frame and undoes it afterwards: the
-   fields `hidesValue` matches get a marker attribute and an adopted sheet that draws them
-   as dots; and the reader copy, `extractReader` +
+   fields `hidesValue` matches, file inputs aside, get a marker attribute and an adopted
+   sheet that draws them as dots. After the picture it asks each mask whether every secret
+   field still has the marker and is still drawn as dots, and looks for secret fields in
+   frames that arrived meanwhile; if not, the picture is dropped with a warning
+   (`UNHIDDEN`). Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
 9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, after removing an
@@ -121,9 +124,9 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   the first of `LAZY_SRC_ATTRIBUTES` it has; `collapsePicture` reduces a `<picture>` to its
   `<img>`.
 - **State** (`state.ts`): `freezeFormState` writes typed values, checked boxes, chosen options
-  and open `<details>` into attributes (never the value of a field `holdsSecret` matches: a
-  password or file input, one whose `autocomplete`, `name`, `id` or label marks a secret, or
-  one whose typed value is a card number by `isCardNumber`; the
+  and open `<details>` into attributes (never the value of a field `hidesValue` matches: a
+  password or file input, one whose `autocomplete`, `name`, `id` or label marks a secret
+  (`holdsSecret`), or one whose typed value is a card number (`isCardNumber`); the
   `value` a page gives a checkbox, a radio button or a button is kept);
   `planScroll` keeps a scrolled box's position.
 

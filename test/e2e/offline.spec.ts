@@ -5,7 +5,7 @@ import { expect, test, type Browser } from "@playwright/test";
 import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
-import { screenshotPng, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
+import { screenshotPng, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
 import { diffScreenshots } from "./compare.ts";
 import { fixtureUrl, VIEWPORT } from "./env.ts";
@@ -468,12 +468,12 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
   try {
     const page = await context.newPage();
-    await page.setContent(`<input id="top" autocomplete="cc-number" value="typed"><input id="city" value="typed">
+    await page.setContent(`<style>#top { -webkit-text-security: none }</style><input id="top" autocomplete="cc-number" value="typed"><input id="city" value="typed">
       <input id="empty" name="password" placeholder="Password"><input id="box" type="checkbox" name="pin" checked>
       <input id="send" type="submit" name="pin" value="Send"><input id="file" type="file">
       <textarea id="area" name="passcode">typed</textarea><select id="pick" name="pin"><option>1234</option></select>
       <div id="host"></div><iframe srcdoc='<input autocomplete="current-password" value="typed">'></iframe>
-      <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<input name="pin" value="1234">';</script>`);
+      <script>document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = '<span id="l">PIN</span><input aria-labelledby="l" value="1234">';</script>`);
     await page.frameLocator("iframe").locator("input").waitFor();
     const security = () =>
       page.evaluate(() => {
@@ -498,11 +498,40 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
     await expect(unhidden, "no shot of a page whose fields could not be hidden").rejects.toThrow("no serializer");
     expect(shot).toBe(false);
 
-    const dropsFrames = "document.querySelector('iframe')?.remove(); var PageArchiverSerializer = { hideSecretFields: () => () => undefined };";
+    const dropsFrames = "document.querySelector('iframe')?.remove(); var PageArchiverSerializer = { hideSecretFields: () => ({ count: 0, hidden: () => true, show: () => undefined }) };";
     expect(await withSecretsHidden(page, dropsFrames, async () => "shot"), "a frame that went away is no reason to skip the shot").toBe("shot");
+    const late = withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => void (document.body.innerHTML += "<iframe srcdoc='<input name=pin>'></iframe>")).then(() => page.frameLocator("iframe").locator("input").waitFor()));
+    await expect(late, "a frame with a secret field that arrived during the shot").rejects.toThrow(UNHIDDEN);
+    expect(await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count()).toBe(0);
+    await page.evaluate(() => (document.querySelector("iframe")!.srcdoc = "<input name=city>"));
+    await page.frameLocator("iframe").locator("[name=city]").waitFor();
+    const plain = withSecretsHidden(page, serializerBundle(), async () => {
+      await page.evaluate(() => void (document.body.innerHTML += "<iframe id=ad srcdoc='<input name=q>'></iframe>"));
+      await page.frameLocator("#ad").locator("input").waitFor();
+      return "shot";
+    });
+    expect(await plain, "a new frame with no secret field is no reason to skip the shot").toBe("shot");
+    const gone = withSecretsHidden(page, serializerBundle(), async () => {
+      await page.evaluate(() => document.querySelector("#ad")!.remove());
+      return "shot";
+    });
+    expect(await gone, "nor is a frame that went away during the shot").toBe("shot");
   } finally {
     await context.close();
   }
+});
+
+test("a picture in which a secret field could show is not made, and the capture says so", async ({ browser }, testInfo) => {
+  const of = async (mode: string) => {
+    const a = await capture(`${fixtureUrl("secret-field")}#${mode}`, { outDir: testInfo.outputPath(mode), browser, extras: { reader: false, mhtml: false, png: true, pdf: true } });
+    expect(a.html).toContain("A secret field the page keeps hold of");
+    expect(a.html).not.toContain("2580");
+    return { png: a.png !== undefined, pdf: a.pdf !== undefined, warnings: a.warnings };
+  };
+  expect(await of("plain")).toEqual({ png: true, pdf: true, warnings: [] });
+  expect(await of("forced")).toEqual({ png: false, pdf: false, warnings: [`no screenshot: ${UNHIDDEN}`, `no PDF: ${UNHIDDEN}`] });
+  expect(await of("frozen")).toEqual({ png: false, pdf: false, warnings: ["no screenshot: frame.evaluateHandle: Error: style sheets are frozen", "no PDF: frame.evaluateHandle: Error: style sheets are frozen"] });
+  expect(await of("print")).toEqual({ png: true, pdf: false, warnings: [`no PDF: ${UNHIDDEN}`] });
 });
 
 test("the screenshot and the PDF are each made without the other, and no PDF in a headed browser", async ({ browser }, testInfo) => {

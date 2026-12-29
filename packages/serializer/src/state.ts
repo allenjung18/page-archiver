@@ -4,6 +4,7 @@ const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
 const SECRET_AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code"]);
 const SECRET_NAME = /passw|pwd|cvc|cvv|pass[\W_]*code|security[\W_]*code|card[\W_]*num/i;
 const SECRET_WORD = /(?:^|[^a-z])(?:cc[\W_]*num|pins?(?![a-z])|(?:sms|mfa|email|login)*[ht]?otp(?:code|sms)*s?(?![a-z]))/i;
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 const UNLABELLING = new Set(["input", "textarea", "select", "button", "script", "style"]);
 
 function holdsSecret(input: Element, type: string): boolean {
@@ -24,10 +25,9 @@ function labelTexts(field: Element): (string | null)[] {
   const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
   for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
   const root = field.getRootNode() as Document | ShadowRoot;
-  for (const id of (field.getAttribute("aria-labelledby") ?? "").split(/\s+/)) {
-    const named = id ? root.getElementById(id) : null;
-    if (named) texts.push(textOutsideFields(named));
-  }
+  const byId = ("host" in root ? DocumentFragment : Document).prototype.getElementById;
+  const named = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id ? byId.call(root, id) : null));
+  texts.push(named.map((el) => (el ? textOutsideFields(el) : "")).join(" "));
   return texts;
 }
 
@@ -52,6 +52,7 @@ function isCardNumber(value: string): boolean {
 }
 
 export function hidesValue(field: Element): boolean {
+  if (field.namespaceURI !== HTML_NAMESPACE) return false;
   switch (field.localName) {
     case "input": {
       const type = (field.getAttribute("type") ?? "text").toLowerCase();
