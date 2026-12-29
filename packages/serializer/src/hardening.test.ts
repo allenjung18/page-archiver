@@ -52,6 +52,38 @@ describe("form state", () => {
     expect(html).not.toMatch(/pw|typed-secret/);
   });
 
+  it.each([
+    ["a password shown as text", `<input id="x" type="text" autocomplete="current-password">`],
+    ["a new password shown as text", `<input id="x" type="text" autocomplete="section-a NEW-PASSWORD">`],
+    ["a one-time code", `<input id="x" inputmode="numeric" autocomplete="one-time-code">`],
+    ["a card number", `<input id="x" autocomplete="cc-number">`],
+    ["a card security code", `<input id="x" type="tel" autocomplete="billing cc-csc">`],
+    ["a field named like a password", `<input id="x" type="text" name="userPassword">`],
+    ["a field named pwd", `<input id="x" name="login_pwd">`],
+    ["a field named cvc", `<input id="x" name="card-cvc">`],
+    ["a field with a cvv id", `<input id="CVV">`],
+    ["a field with an otp id", `<input id="otp-1">`],
+  ])("never writes %s", (_what, markup) => {
+    document.body.innerHTML = markup.replace("<input ", `<input value="author-secret" `);
+    (document.querySelector("input") as unknown as HTMLInputElement).value = "typed-secret";
+    const { html } = snapshot();
+    expect(parsed(html).querySelector("input")!.hasAttribute("value")).toBe(false);
+    expect(html).not.toMatch(/typed-secret|author-secret/);
+  });
+
+  it("still writes fields that only look close to a secret one, and a button's label", () => {
+    document.body.innerHTML = `<input id="a" autocomplete="username"><input id="b" autocomplete="postal-code" name="zip">
+      <input id="c" name="account"><input id="otp-send" type="submit" value="Send code">
+      <input id="pwd-keep" type="checkbox">`;
+    const $ = (id: string) => document.getElementById(id) as unknown as HTMLInputElement;
+    for (const id of ["a", "b", "c"]) $(id).value = `typed-${id}`;
+    $("pwd-keep").checked = true;
+    const out = parsed(snapshot().html);
+    expect(["a", "b", "c"].map((id) => out.getElementById(id)!.getAttribute("value"))).toEqual(["typed-a", "typed-b", "typed-c"]);
+    expect(out.getElementById("otp-send")!.getAttribute("value")).toBe("Send code");
+    expect(out.getElementById("pwd-keep")!.hasAttribute("checked")).toBe(true);
+  });
+
   it("leaves elements that are not form controls alone", () => {
     const live = document.createElement("div");
     const clone = live.cloneNode() as Element;
@@ -112,6 +144,24 @@ describe("canvas", () => {
     expect(snap.warnings).toEqual(["canvas #bad is tainted by a cross-origin image and cannot be read; it is empty in the archive"]);
   });
 
+  it("warns for a WebGL canvas that reads back cleared", () => {
+    document.body.innerHTML = `<canvas class="chart big" width="300" height="150"></canvas>`;
+    const proto = HTMLCanvasElement.prototype;
+    const original = proto.toDataURL;
+    proto.toDataURL = () => "data:image/png;base64,BLANK";
+    try {
+      const c = document.querySelector("canvas") as HTMLCanvasElement;
+      c.getContext = (() => null) as unknown as HTMLCanvasElement["getContext"];
+      const snap = snapshot();
+      expect(parsed(snap.html).querySelector("canvas")).not.toBeNull();
+      expect(snap.warnings).toEqual([
+        "canvas canvas.chart.big is a WebGL canvas that reads back cleared (no preserveDrawingBuffer); it is empty in the archive",
+      ]);
+    } finally {
+      proto.toDataURL = original;
+    }
+  });
+
   it("keeps an alt the canvas carried", () => {
     const c = document.createElement("canvas");
     c.setAttribute("alt", "chart");
@@ -131,6 +181,17 @@ describe("styles", () => {
     expect(styleElementText(style("empty"))).toMatch(/^b \{ color: green; \}$/);
     const out = parsed(snapshot().html);
     expect(out.getElementById("empty")!.textContent).toMatch(/color: green/);
+  });
+
+  it("switches off a disabled stylesheet link in the archive and leaves an enabled one on", () => {
+    document.head.innerHTML = `<link id="off" rel="stylesheet" href="/off.css"><link id="on" rel="stylesheet" href="/on.css">
+      <link id="icon" rel="icon" href="/i.png">`;
+    const sheet = (id: string, disabled: boolean) => Object.defineProperty(document.getElementById(id)!, "sheet", { value: { disabled } });
+    sheet("off", true);
+    sheet("on", false);
+    sheet("icon", true);
+    const out = parsed(snapshot().html);
+    expect(["off", "on", "icon"].map((id) => out.getElementById(id)!.getAttribute("media"))).toEqual(["not all", null, null]);
   });
 
   it("writes adopted sheets as <style> elements, a disabled one as media=not all", () => {

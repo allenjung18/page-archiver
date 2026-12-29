@@ -107,9 +107,14 @@ What the serializer freezes from the live page, not the HTML source:
   (`<template shadowrootmode="open">`), frozen like the rest. Closed roots cannot be read.
 - **Canvas**: each canvas becomes an `<img>` of its bitmap. A canvas tainted by a
   cross-origin image cannot be read; it stays empty and is reported.
-- **State**: typed values, checked boxes, selected options, open `<details>` (never a
-  password or file input's value), and the scroll position of scrolled boxes, restored
-  without script through `scroll-initial-target` where the browser supports it.
+- **State**: typed values, checked boxes, selected options, open `<details>`, and the
+  scroll position of scrolled boxes, restored without script through
+  `scroll-initial-target` where the browser supports it. A field's value is never written
+  when it is a password or file input, when its `autocomplete` names a password, a
+  one-time code or a payment card (`cc-*`), or when its `name` or `id` contains `passw`,
+  `pwd`, `cvc`, `cvv` or `otp`. A password shown as plain text by a "show password" button
+  that carries none of these hints cannot be told from an ordinary text field, and its
+  value is written.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one

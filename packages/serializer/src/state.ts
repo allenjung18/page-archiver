@@ -1,6 +1,15 @@
 const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
+const SECRET_AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code"]);
+const SECRET_NAME = /passw|pwd|cvc|cvv|otp/i;
+
+function holdsSecret(input: Element, type: string): boolean {
+  if (SECRET_INPUT_TYPES.has(type)) return true;
+  const tokens = (input.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+  if (tokens.some((t) => SECRET_AUTOCOMPLETE.has(t) || t.startsWith("cc-"))) return true;
+  return SECRET_NAME.test(input.getAttribute("name") ?? "") || SECRET_NAME.test(input.getAttribute("id") ?? "");
+}
 
 export function freezeFormState(live: Element, clone: Element): void {
   switch (live.localName) {
@@ -8,8 +17,8 @@ export function freezeFormState(live: Element, clone: Element): void {
       const input = live as HTMLInputElement;
       const type = (input.getAttribute("type") ?? "text").toLowerCase();
       if (CHECKABLE_INPUT_TYPES.has(type)) toggle(clone, "checked", input.checked);
-      else if (SECRET_INPUT_TYPES.has(type)) clone.removeAttribute("value");
       else if (BUTTON_INPUT_TYPES.has(type)) break;
+      else if (holdsSecret(input, type)) clone.removeAttribute("value");
       else clone.setAttribute("value", input.value);
       break;
     }
