@@ -8,7 +8,7 @@ import { ARCHIVE_FILE, importHtml, META_FILE, type Archive, type CaptureOptions,
 import Database from "better-sqlite3";
 import { indexEntry, removeIndexed } from "./db.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
-import { AlreadySavedError, openLibrary, type Library } from "./library.ts";
+import { AlreadySavedError, openLibrary, type Library, type LibraryErrorKind } from "./library.ts";
 import { QueryError, toFtsQuery, type PageRecord } from "./search.ts";
 
 function save(opts: { url: string; title: string; site?: string; body: string; savedAt: string }): string {
@@ -23,6 +23,9 @@ function save(opts: { url: string; title: string; site?: string; body: string; s
 --><head><meta charset="utf-8"><title>${opts.title}</title>${site}</head>
 <body><nav>Home · About</nav><article><h1>${opts.title}</h1>${paragraphs}</article></body></html>`;
 }
+
+const failure = (kind: LibraryErrorKind, message: RegExp | string): unknown =>
+  expect.objectContaining({ kind, message: typeof message === "string" ? expect.stringContaining(message) : expect.stringMatching(message) });
 
 let tmp: string;
 let lib: Library;
@@ -564,7 +567,7 @@ describe("another process holding the write lock", () => {
     const other = holdWriteLock();
     try {
       const html = save({ url: "https://x.example/late", title: "Locked Out", body: "A plinthwort waits.", savedAt: "2026-08-02T00:00:00Z" });
-      await expect(lib.importHtml(html)).rejects.toThrow(/^saved to 2026\/08\/locked-out-[0-9a-z]{12}, but not indexed \(database is locked\): pa reindex adds it$/);
+      await expect(lib.importHtml(html)).rejects.toThrow(failure("saved-unlisted", /^saved to 2026\/08\/locked-out-[0-9a-z]{12}, but not indexed \(database is locked\): pa reindex adds it$/));
     } finally {
       other.exec("ROLLBACK");
       other.close();
@@ -600,7 +603,7 @@ describe("tags", () => {
     const other = lib.list().find((p) => p.id !== page.id)!;
     const held = readFileSync(lib.pathOf(other, META_FILE), "utf8");
     writeFileSync(lib.pathOf(page, META_FILE), held);
-    expect(() => lib.tag(page.id, ["kelp"])).toThrow(`not tagged: ${page.dir} holds page ${other.id}, not ${page.id}; pa reindex lists each page under the folder that holds it`);
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(failure("tag-refused", `not tagged: ${page.dir} holds page ${other.id}, not ${page.id}; pa reindex lists each page under the folder that holds it`));
     expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(held);
     expect(lib.get(page.id).tags).toEqual(["sea"]);
   });
@@ -612,7 +615,7 @@ describe("tags", () => {
     const held = readFileSync(join(outside, META_FILE), "utf8");
     const dir = relative(lib.root, outside);
     lib.db.prepare("UPDATE pages SET dir = ? WHERE id = ?").run(dir, page.id);
-    expect(() => lib.tag(page.id, ["kelp"])).toThrow(`not tagged: ${dir} is not a page's folder in this library; pa reindex lists each page under the folder that holds it`);
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(failure("tag-refused", `not tagged: ${dir} is not a page's folder in this library; pa reindex lists each page under the folder that holds it`));
     expect(readFileSync(join(outside, META_FILE), "utf8")).toBe(held);
     expect(lib.get(page.id).tags).toEqual(["sea"]);
   });
@@ -652,7 +655,7 @@ describe("tags", () => {
   it("says that the tags are saved, and how to list them, when the index cannot take them", () => {
     const page = lib.search("zanzibarite")[0]!;
     lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
-    expect(() => lib.tag(page.id, ["kelp"])).toThrow(/^tags saved, but not indexed \(no room\): pa reindex lists them$/);
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(failure("tags-unlisted", /^tags saved, but not indexed \(no room\): pa reindex lists them$/));
     lib.db.exec("DROP TRIGGER no_tags");
     expect(lib.get(page.id).tags).toEqual(["sea"]);
     lib.reindex();
@@ -976,7 +979,7 @@ describe("remove", () => {
       return lib.db;
     };
     try {
-      expect(() => lib.remove(page.id)).toThrow(/left the list, but its files are still in \.deleting-.*database is locked.*pa reindex puts them back/);
+      expect(() => lib.remove(page.id)).toThrow(failure("delete-unfinished", /left the list, but its files are still in \.deleting-.*database is locked.*pa reindex puts them back/));
     } finally {
       other.close();
     }
@@ -1026,7 +1029,7 @@ describe("remove", () => {
       return lib.db;
     };
     try {
-      expect(() => lib.remove(page.id)).toThrow(/left the list, but its files are still in \.deleting-.*EACCES.*pa reindex puts them back/);
+      expect(() => lib.remove(page.id)).toThrow(failure("delete-unfinished", /left the list, but its files are still in \.deleting-.*EACCES.*pa reindex puts them back/));
     } finally {
       chmodSync(lib.root, 0o755);
     }
@@ -1043,7 +1046,7 @@ describe("remove", () => {
       mkdirSync(lib.pathOf(page, "in the way"), { recursive: true });
       throw new Error("disk full");
     };
-    expect(() => lib.remove(page.id)).toThrow(/^disk full; the files of .* are still in \.deleting-.*pa reindex/);
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-undone", /^disk full; the files of .* are still in \.deleting-.*pa reindex/));
     lib.db.exec = exec;
     expect(lib.get(page.id).id).toBe(page.id);
     rmSync(lib.pathOf(page, ""), { recursive: true });
@@ -1072,7 +1075,7 @@ describe("remove", () => {
     mkdirSync(stuck);
     writeFileSync(join(stuck, "file"), "x");
     chmodSync(stuck, 0o555);
-    expect(() => lib.remove(page.id)).toThrow(/left the library, but its files are still in \.deleted-.*pa reindex/);
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-unerased", /left the library, but its files are still in \.deleted-.*pa reindex/));
     const [left] = leftovers();
     try {
       expect(lib.reindex()).toMatchObject({ indexed: 2, skipped: [{ dir: left }] });
@@ -1340,7 +1343,7 @@ describe("a killed delete's folder that holds another page", () => {
 
   it("is not erased by a delete when its meta.json cannot be read", () => {
     writeFileSync(join(lib.root, name, META_FILE), "{ not json");
-    expect(() => lib.remove(page.id)).toThrow(`${name} cannot be checked`);
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-unreadable", `${name} cannot be checked`));
     expect(leftovers()).toEqual([name]);
   });
 
@@ -1391,10 +1394,11 @@ describe("the way out that a refused delete names", () => {
   const DAMAGED = "Expected property name or '}' in JSON at position 2 (line 1 column 3)";
   const move = (from: string, to: string) => renameSync(join(lib.root, from), join(lib.root, to));
   const moveOut = (dir: string) => renameSync(join(lib.root, dir), join(tmp, `out-${dir.replaceAll("/", "-")}`));
-  const refusal = (id: string): string => {
+  const refusal = (id: string, kind: LibraryErrorKind): string => {
     try {
       lib.remove(id);
     } catch (err) {
+      expect(err).toHaveProperty("kind", kind);
       return (err as Error).message;
     }
     throw new Error("the delete was not refused");
@@ -1420,7 +1424,7 @@ describe("the way out that a refused delete names", () => {
     const dir = place();
     const meta = readFileSync(join(lib.root, dir, META_FILE), "utf8");
     damage(dir);
-    expect(refusal(page.id)).toBe(`${dir} cannot be checked (${DAMAGED}): not deleted; repair it or move it out of the library, then delete the page again`);
+    expect(refusal(page.id, "delete-unreadable")).toBe(`${dir} cannot be checked (${DAMAGED}): not deleted; repair it or move it out of the library, then delete the page again`);
     moveOut(dir);
     lib.remove(page.id);
     expect(listed()).toEqual([other.id, third.id].sort());
@@ -1436,7 +1440,7 @@ describe("the way out that a refused delete names", () => {
     const path = lib.pathOf(page, META_FILE);
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), capturedAt: "bad\nskipped 2026/x" }));
     writeFileSync(join(lib.root, `.saving-bbbbbbbbbbbb-${process.pid}`), "2026/08/new-bbbbbbbbbbbb");
-    expect(refusal(page.id)).toMatch(/ cannot be checked \([^\n]*: bad\): not deleted; repair it or move it out of the library, then delete the page again$/);
+    expect(refusal(page.id, "delete-unreadable")).toMatch(/ cannot be checked \([^\n]*: bad\): not deleted; repair it or move it out of the library, then delete the page again$/);
   });
 
   it("is to repair a killed delete's folder where it is", () => {
@@ -1444,7 +1448,7 @@ describe("the way out that a refused delete names", () => {
     const path = join(lib.root, left, META_FILE);
     const meta = readFileSync(path, "utf8");
     damage(left);
-    expect(refusal(page.id)).toContain("; repair it or");
+    expect(refusal(page.id, "delete-unreadable")).toContain("; repair it or");
     writeFileSync(path, meta);
     lib.remove(page.id);
     expect(lib.reindex()).toEqual({ indexed: 2, skipped: [] });
@@ -1458,7 +1462,7 @@ describe("the way out that a refused delete names", () => {
     moveOut(page.dir);
     move(other.dir, left);
     const { id } = target();
-    expect(refusal(id)).toBe(`${left} holds page ${other.id}: not deleted; move it to ${other.dir}, delete the page again, then run pa reindex`);
+    expect(refusal(id, "delete-mislabelled")).toBe(`${left} holds page ${other.id}: not deleted; move it to ${other.dir}, delete the page again, then run pa reindex`);
     move(left, other.dir);
     lib.remove(id);
     lib.reindex();
@@ -1471,7 +1475,7 @@ describe("the way out that a refused delete names", () => {
     move(own, left);
     for (const change of [() => removeIndexed(lib.db, other.id), () => indexEntry(lib.db, { ...readCaptureFolder(lib.root, left), dir: third.dir })]) {
       change();
-      expect(refusal(page.id)).toContain(`; move it to ${own}, delete`);
+      expect(refusal(page.id, "delete-mislabelled")).toContain(`; move it to ${own}, delete`);
     }
     move(left, own);
     lib.remove(page.id);
@@ -1492,7 +1496,7 @@ describe("the way out that a refused delete names", () => {
   ])("is to move a mislabelled folder out of the library when its page is there too, %s", (_, prepare) => {
     cpSync(lib.pathOf(other, ""), join(lib.root, left), { recursive: true });
     prepare();
-    expect(refusal(page.id)).toBe(`${left} holds page ${other.id}: not deleted; move it out of the library, delete the page again, then run pa reindex`);
+    expect(refusal(page.id, "delete-mislabelled")).toBe(`${left} holds page ${other.id}: not deleted; move it out of the library, delete the page again, then run pa reindex`);
     moveOut(left);
     lib.remove(page.id);
     expect(lib.reindex()).toEqual({ indexed: 2, skipped: [] });
@@ -1509,7 +1513,7 @@ describe("the way out that a refused delete names", () => {
     fill(own);
     mkdirSync(join(lib.root, dirname(own), `moved-2-${basename(own)}`));
     const free = `${dirname(own)}/moved-3-${basename(own)}`;
-    expect(refusal(page.id)).toBe(`${left} holds page ${other.id}: not deleted; move it to ${free}, delete the page again, then run pa reindex`);
+    expect(refusal(page.id, "delete-mislabelled")).toBe(`${left} holds page ${other.id}: not deleted; move it to ${free}, delete the page again, then run pa reindex`);
     move(left, free);
     lib.remove(page.id);
     expect(lib.reindex().skipped).toContainEqual({ dir: own, reason: `${reason(free)} of the library, then run pa reindex again` });
@@ -1527,7 +1531,7 @@ describe("the way out that a refused delete names", () => {
     const meta = JSON.parse(readFileSync(path, "utf8")) as PageMeta;
     writeFileSync(path, JSON.stringify({ ...meta, capturedAt: "2026-09-10T00:00:00.000Z" }));
     const home = `${month}/${basename(other.dir)}`;
-    expect(refusal(page.id)).toContain(`; make the folder ${month} and move it to ${home}, delete`);
+    expect(refusal(page.id, "delete-mislabelled")).toContain(`; make the folder ${month} and move it to ${home}, delete`);
     mkdirSync(join(lib.root, month));
     move(left, home);
     lib.remove(page.id);
@@ -1559,7 +1563,7 @@ describe("the way out that a refused delete names", () => {
         return parse(text) as unknown;
       });
     }
-    expect(refusal(page.id)).toBe(`${dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, repair it or move it out of the library, then delete the page again`);
+    expect(refusal(page.id, "delete-saving")).toBe(`${dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, repair it or move it out of the library, then delete the page again`);
     cpSync(lib.pathOf(other, ""), join(lib.root, dir), { recursive: true });
     writeFileSync(join(lib.root, dir, META_FILE), JSON.stringify({ ...JSON.parse(readFileSync(lib.pathOf(other, META_FILE), "utf8")), id: "bbbbbbbbbbbb" }));
     rmSync(join(lib.root, `.saving-bbbbbbbbbbbb-${process.pid}`), { force: true });
@@ -1572,7 +1576,7 @@ describe("the way out that a refused delete names", () => {
     mkdirSync(join(lib.root, dir), { recursive: true });
     writeFileSync(join(lib.root, ".saving-bbbbbbbbbbbb-1"), dir);
     moveOut(page.dir);
-    expect(refusal(page.id)).toContain("; if no save is running, repair it or move it out of the library, then delete the page again");
+    expect(refusal(page.id, "delete-saving")).toContain("; if no save is running, repair it or move it out of the library, then delete the page again");
     moveOut(dir);
     lib.remove(page.id);
     expect(listed()).toEqual([other.id, third.id].sort());
@@ -1582,7 +1586,7 @@ describe("the way out that a refused delete names", () => {
     cpSync(lib.pathOf(page, ""), join(lib.root, "2026/05/copy"), { recursive: true });
     move(page.dir, left);
     const holders = ["2026/05/copy", left];
-    expect(refusal(page.id)).toBe(`more than one folder holds page ${page.id} (${holders.join(", ")}): not deleted; move all but one out of the library, then delete the page again`);
+    expect(refusal(page.id, "delete-many")).toBe(`more than one folder holds page ${page.id} (${holders.join(", ")}): not deleted; move all but one out of the library, then delete the page again`);
     moveOut(holders[1 - keep]!);
     lib.remove(page.id);
     expect(holders.map((dir) => existsSync(join(lib.root, dir)))).toEqual([false, false]);
@@ -1927,7 +1931,7 @@ describe("a delete that meets a broken or replaced index", () => {
       commit();
     });
     try {
-      expect(() => lib.remove(page.id)).toThrow(`not deleted: the files are back in ${page.dir}, but not indexed (database is locked): pa reindex adds them`);
+      expect(() => lib.remove(page.id)).toThrow(failure("delete-undone", `not deleted: the files are back in ${page.dir}, but not indexed (database is locked): pa reindex adds them`));
     } finally {
       writer?.close();
     }

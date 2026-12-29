@@ -39,6 +39,27 @@ export class AlreadySavedError extends Error {
   }
 }
 
+export type LibraryErrorKind =
+  | "saved-unlisted"
+  | "save-gone"
+  | "tags-unlisted"
+  | "tag-refused"
+  | "delete-unreadable"
+  | "delete-saving"
+  | "delete-many"
+  | "delete-mislabelled"
+  | "delete-undone"
+  | "delete-unfinished"
+  | "delete-unerased";
+
+export class LibraryError extends Error {
+  readonly kind: LibraryErrorKind;
+  constructor(kind: LibraryErrorKind, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.kind = kind;
+  }
+}
+
 interface Carried {
   had: readonly string[];
   own: readonly string[];
@@ -113,9 +134,9 @@ function foldersOf(root: string, page: { id: string; dir: string }): string[] {
   const found = listCaptureFolders(root).filter(holdsPage);
   const suspect = unreadable.find(({ dir }) => !found.length || dir === page.dir || dir.endsWith(`-${page.id}`));
   if (suspect && [writing, beingWritten(root)].some((dirs) => dirs.has(suspect.dir))) {
-    throw new Error(`${suspect.dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
+    throw new LibraryError("delete-saving", `${suspect.dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
   }
-  if (suspect) throw new Error(`${uncheckable(suspect.dir, suspect.err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
+  if (suspect) throw new LibraryError("delete-unreadable", `${uncheckable(suspect.dir, suspect.err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
   return found;
 }
 
@@ -150,7 +171,7 @@ function markDeleted(run: Index["run"], root: string, name: string, id: string):
     return run((db) => markUnlessListed(db, root, name, id));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back, or erases them if the page is saved again already`, { cause: err });
+    throw new LibraryError("delete-unfinished", `the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back, or erases them if the page is saved again already`, { cause: err });
   }
 }
 
@@ -277,9 +298,9 @@ function listedTwin(db: Database.Database, root: string, meta: PageMeta): string
 
 function heldMeta(root: string, page: { id: string; dir: string }): PageMeta {
   const advice = "pa reindex lists each page under the folder that holds it";
-  if (!isCaptureDir(page.dir)) throw new Error(`not tagged: ${page.dir} is not a page's folder in this library; ${advice}`);
+  if (!isCaptureDir(page.dir)) throw new LibraryError("tag-refused", `not tagged: ${page.dir} is not a page's folder in this library; ${advice}`);
   const meta = readMeta(root, page.dir);
-  if (meta.id !== page.id) throw new Error(`not tagged: ${page.dir} holds page ${meta.id}, not ${page.id}; ${advice}`);
+  if (meta.id !== page.id) throw new LibraryError("tag-refused", `not tagged: ${page.dir} holds page ${meta.id}, not ${page.id}; ${advice}`);
   return meta;
 }
 
@@ -491,10 +512,10 @@ function leftBehind(db: Database.Database, root: string, id: string): string[] {
       meta = readMeta(root, name);
     } catch (err) {
       if (named !== id) return [];
-      throw new Error(`${uncheckable(name, err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: err });
+      throw new LibraryError("delete-unreadable", `${uncheckable(name, err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: err });
     }
     if (named !== id && meta.id !== id) return [];
-    if (named !== meta.id) throw new Error(`${name} holds page ${meta.id}: not deleted; ${moveHome(db, root, name, meta)}, delete the page again, then run pa reindex`);
+    if (named !== meta.id) throw new LibraryError("delete-mislabelled", `${name} holds page ${meta.id}: not deleted; ${moveHome(db, root, name, meta)}, delete the page again, then run pa reindex`);
     return [name];
   });
 }
@@ -506,7 +527,7 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
   try {
     const page = findPage(db, id);
     const holders = [...foldersOf(root, page), ...leftBehind(db, root, id)];
-    if (holders.length > 1) throw new Error(`more than one folder holds page ${id} (${holders.join(", ")}): not deleted; move all but one out of the library, ${DELETE_AGAIN}`);
+    if (holders.length > 1) throw new LibraryError("delete-many", `more than one folder holds page ${id} (${holders.join(", ")}): not deleted; move all but one out of the library, ${DELETE_AGAIN}`);
     const [holder] = holders;
     if (holder) {
       renameSync(join(root, holder), join(root, trash));
@@ -522,7 +543,7 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
         onUndo(movedFrom);
       }
     } catch (undo) {
-      throw new Error(`${firstLine(err)}; the files of ${id} are still in ${trash} (${firstLine(undo)}): pa reindex puts them back`, { cause: err });
+      throw new LibraryError("delete-undone", `${firstLine(err)}; the files of ${id} are still in ${trash} (${firstLine(undo)}): pa reindex puts them back`, { cause: err });
     } finally {
       if (db.inTransaction) db.exec("ROLLBACK");
     }
@@ -534,7 +555,7 @@ function listUndone(db: Database.Database, root: string, dir: string): void {
   try {
     indexEntry(db, readCaptureFolder(root, dir));
   } catch (err) {
-    throw new Error(`not deleted: the files are back in ${dir}, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
+    throw new LibraryError("delete-undone", `not deleted: the files are back in ${dir}, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
   }
 }
 
@@ -550,7 +571,7 @@ function removePage(run: Index["run"], root: string, id: string): PageRecord {
   try {
     eraseMarked(root, marked);
   } catch (err) {
-    throw new Error(`${id} left the library, but its files are still in ${marked} (${firstLine(err)}): pa reindex erases them`, { cause: err });
+    throw new LibraryError("delete-unerased", `${id} left the library, but its files are still in ${marked} (${firstLine(err)}): pa reindex erases them`, { cause: err });
   }
   return page;
 }
@@ -588,7 +609,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       id = run((db) => db.transaction(change).immediate(db));
     } catch (err) {
       if (!saved) throw err;
-      throw new Error(`tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
+      throw new LibraryError("tags-unlisted", `tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
     }
     return find(id);
   }
@@ -634,9 +655,9 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     } catch (err) {
       if (!existsSync(abs)) {
         eraseMark(root, mark);
-        throw new Error(`not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
+        throw new LibraryError("save-gone", `not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
       }
-      throw new Error(`saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
+      throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     eraseMark(root, mark);
     if (twin) refuseSaved(twin, carried ? carried.own : archive.meta.tags);

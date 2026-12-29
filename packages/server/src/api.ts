@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { pageUrl, RefusedUrlError, summarizeWarnings } from "@page-archiver/core";
-import { AlreadySavedError, QueryError, type Filters, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
+import { AlreadySavedError, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
 export const DEFAULT_UI_DIR = fileURLToPath(new URL("../dist/ui/", import.meta.url));
@@ -24,6 +24,22 @@ export const UI_CSP = [
 const OPEN = "";
 const CLOSE = "";
 const SEE_OUTPUT = "the error is in the output of pa serve";
+
+const NAMES_FOLDER = "the output of pa serve names the folder";
+const NOT_DELETED = "the page was not deleted";
+const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string }> = {
+  "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet: run pa reindex to add it" },
+  "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
+  "tags-unlisted": { status: 500, answer: "the tags are saved, but not in the list yet: run pa reindex to add them" },
+  "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
+  "delete-unreadable": { status: 409, answer: `${NOT_DELETED}: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMES_FOLDER})` },
+  "delete-saving": { status: 409, answer: `${NOT_DELETED}: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMES_FOLDER})` },
+  "delete-many": { status: 409, answer: `${NOT_DELETED}: more than one folder holds it; move all but one out of the library, then delete the page again (${NAMES_FOLDER}s)` },
+  "delete-mislabelled": { status: 409, answer: `${NOT_DELETED}: a folder left by an earlier delete holds another page; move it as the output of pa serve says, delete the page again, then run pa reindex` },
+  "delete-undone": { status: 500, answer: `${NOT_DELETED}, but the delete stopped partway: run pa reindex to put the page back, then delete it again` },
+  "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },
+  "delete-unerased": { status: 500, answer: "the page is deleted, but some of its files are not erased: run pa reindex to erase them" },
+};
 
 export interface Segment {
   text: string;
@@ -122,7 +138,11 @@ export function createApp(opts: AppOptions): Hono {
     if (err instanceof QueryError || err instanceof RefusedUrlError) return c.json({ error: err.message }, 400);
     if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
     console.error(err);
-    if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; tagging it failed: ${SEE_OUTPUT}` }, 409);
+    if (err instanceof LibraryError) return c.json({ error: TO_DO[err.kind].answer }, TO_DO[err.kind].status);
+    if (err instanceof AlreadySavedError) {
+      const tagging = err.cause instanceof LibraryError ? TO_DO[err.cause.kind].answer : `tagging it failed: ${SEE_OUTPUT}`;
+      return c.json({ error: `already in the library as ${err.id}; ${tagging}` }, 409);
+    }
     const notLoaded = /^page\.goto: (?:net::)?(ERR_[A-Z0-9_]+|Timeout \d+ms exceeded|Download is starting)/.exec(err.message)?.[1];
     return c.json({ error: notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}` }, 500);
   });

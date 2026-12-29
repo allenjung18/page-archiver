@@ -439,6 +439,10 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Versions** (`versions.ts`): captures of one URL (`urlKey`: the fragment ignored) are its
   versions, numbered from the captures' URLs and times every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
+- **Errors with a next step** (`LibraryError`, `library.ts`): a save, tag change or delete that stopped halfway or was refused
+  throws one, with a `kind`. Its message names the folder and is what the command line prints. The server never
+  sends that message: it maps the `kind` to a status and a fixed answer (`TO_DO`, `api.ts`), 409 when nothing
+  was changed and 500 when something was left half done, and prints the error.
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (a folder it cannot finish is erased again; an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import

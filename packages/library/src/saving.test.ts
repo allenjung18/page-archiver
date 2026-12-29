@@ -987,7 +987,7 @@ describe("the same page imported twice at once", () => {
     });
     lib.close();
     lib = openLibrary(root, { capture: async () => archive });
-    await expect(lib.save(URL_)).rejects.toThrow(/^not saved: .* is gone/);
+    await expect(lib.save(URL_)).rejects.toThrow(expect.objectContaining({ kind: "save-gone", message: expect.stringMatching(/^not saved: .* is gone/) as string }));
     expect(hidden()).toEqual([]);
   });
 

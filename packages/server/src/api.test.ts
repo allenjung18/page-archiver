@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml, RefusedUrlError } from "@page-archiver/core";
-import { AlreadySavedError, openLibrary, type Library, type PageRecord } from "@page-archiver/library";
+import { AlreadySavedError, LibraryError, openLibrary, type Library, type LibraryErrorKind, type PageRecord } from "@page-archiver/library";
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
 import { startServer, type RunningServer } from "./index.ts";
 
@@ -322,6 +322,54 @@ describe("an error the server did not expect", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already in the library as abc123def456; tagging it failed: the error is in the output of pa serve" });
     expect(printed.mock.calls).toEqual([[err]]);
+  });
+});
+
+describe("an error that leaves something to do", () => {
+  const SECRET = "2026/05/secret-title-abc123def456";
+  const NAMED = "the output of pa serve names the folder";
+  const CASES: Record<LibraryErrorKind, { status: number; answer: string }> = {
+    "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet: run pa reindex to add it" },
+    "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
+    "tags-unlisted": { status: 500, answer: "the tags are saved, but not in the list yet: run pa reindex to add them" },
+    "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
+    "delete-unreadable": { status: 409, answer: `the page was not deleted: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMED})` },
+    "delete-saving": { status: 409, answer: `the page was not deleted: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMED})` },
+    "delete-many": { status: 409, answer: "the page was not deleted: more than one folder holds it; move all but one out of the library, then delete the page again (the output of pa serve names the folders)" },
+    "delete-mislabelled": { status: 409, answer: "the page was not deleted: a folder left by an earlier delete holds another page; move it as the output of pa serve says, delete the page again, then run pa reindex" },
+    "delete-undone": { status: 500, answer: "the page was not deleted, but the delete stopped partway: run pa reindex to put the page back, then delete it again" },
+    "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },
+    "delete-unerased": { status: 500, answer: "the page is deleted, but some of its files are not erased: run pa reindex to erase them" },
+  };
+  const kinds = Object.entries(CASES).map(([kind, expected]) => ({ kind: kind as LibraryErrorKind, ...expected }));
+
+  it.each(kinds)("says what to do, and prints the folder: $kind", async ({ kind, status, answer }) => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new LibraryError(kind, `${SECRET} (EACCES: permission denied)`);
+    vi.spyOn(lib, "save").mockRejectedValue(err);
+    const res = await write("POST", "/api/save", { url: "https://new.example/" });
+    expect(res.status).toBe(status);
+    expect(await res.json()).toEqual({ error: answer });
+    expect(printed.mock.calls).toEqual([[err]]);
+  });
+
+  it("says that the tags given with a page saved already are saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(lib, "save").mockRejectedValue(new AlreadySavedError("abc123def456", new LibraryError("tags-unlisted", SECRET)));
+    const res = await write("POST", "/api/save", { url: "https://new.example/", tags: ["x"] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: `already in the library as abc123def456; ${CASES["tags-unlisted"].answer}` });
+  });
+
+  it("answers a delete the library refuses, and keeps the page", async () => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = tides();
+    writeFileSync(lib.pathOf(page, "meta.json"), "{ not json");
+    const res = await write("DELETE", `/api/pages/${page.id}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: CASES["delete-unreadable"].answer });
+    expect(String(printed.mock.calls[0]![0])).toContain(page.dir);
+    expect(existsSync(lib.pathOf(page))).toBe(true);
   });
 });
 
