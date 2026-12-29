@@ -44,7 +44,8 @@ beforeEach(async () => {
       captured.push(url);
       refusedServers.push((opts as { server?: unknown } | undefined)?.server);
       keptOnSignal.push(opts?.keepOnSignal);
-      return importHtml(save({ ...ARTICLES[1]!, body: "The zanzibarite shelf, captured again.", savedAt: "2026-10-01T00:00:00Z" }), { url, versionOf: opts?.versionOf, tags: opts?.tags });
+      const archive = await importHtml(save({ ...ARTICLES[1]!, body: "The zanzibarite shelf, captured again.", savedAt: "2026-10-01T00:00:00Z" }), { url, versionOf: opts?.versionOf, tags: opts?.tags });
+      return { ...archive, warnings: ["https://img.example/a.png: HTTP 404", "https://img.example/b.png: HTTP 404"] };
     },
   });
   for (const [i, a] of ARTICLES.entries()) {
@@ -219,8 +220,9 @@ describe("writes", () => {
     const kelp = lib.search("zanzibarite")[0]!;
     const res = await write("POST", `/api/pages/${kelp.id}/recapture`);
     expect(res.status).toBe(201);
-    const { page } = (await res.json()) as { page: PageRecord };
+    const { page, warnings } = (await res.json()) as { page: PageRecord; warnings: string[] };
     expect(captured).toEqual([kelp.url]);
+    expect(warnings).toEqual(["2 resources could not be loaded, set aside"]);
     expect(page).toMatchObject({ url: kelp.url, version: 2, versions: 2, versionOf: kelp.id, tags: ["sea"] });
   });
 

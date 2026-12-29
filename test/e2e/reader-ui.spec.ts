@@ -445,19 +445,24 @@ test("a job that fails late names its page, and the error goes when another page
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
-test("a re-capture locks every version of the page", async ({ page }) => {
+test("a re-capture locks every version of the page, and its notice stays while they are looked at", async ({ page }) => {
   const lib = test.info().outputPath("library");
   await importPage(lib, "v1.html", { url: "https://ferry.example/times#top", title: "Ferry Times", savedAt: "2026-03-01T12:00:00Z" });
   await importPage(lib, "v2.html", { url: "https://ferry.example/times", title: "Ferry Times, Revised", savedAt: "2026-04-01T12:00:00Z" });
   server = await serve(lib, await listed(lib));
   await openApp(page, server);
   await open(page, "Ferry Times, Revised");
-  await hold(page, /\/recapture$/);
+  const captures = await hold(page, /\/recapture$/);
   await button(page, "Re-capture").click();
   await button(page, "v1 (2026-03-01)").click();
   await expect(heading(page)).toHaveText("Ferry Times");
   await expect(page.locator(".busy")).toHaveText("Capturing…");
   for (const name of ["Re-capture", "Add"]) await expect(button(page, name), name).toBeDisabled();
+  await captures.release((route) => route.fulfill({ status: 500, json: { error: "hung up" } }));
+  await expect(page.getByRole("alert")).toContainText("hung up");
+  await button(page, "v2 (2026-04-01)").click();
+  await expect(heading(page)).toHaveText("Ferry Times, Revised");
+  await expect(page.getByRole("alert"), "the notice stays while the page's versions are looked at").toContainText("hung up");
 });
 
 test("jobs that fail on two pages are both reported, until the page is tried again", async ({ page }) => {
@@ -573,6 +578,15 @@ test("a page opened in a narrow window is scrolled into view", async ({ page }) 
   await results(page).first().click();
   await expect(heading(page)).toBeInViewport();
   await expect(viewer(page)).toBeInViewport();
+  const captures = await hold(page, /\/recapture$/);
+  await button(page, "Re-capture").click();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await captures.release((route) => route.fulfill({ status: 500, json: { error: "the site hung up\n".repeat(60) } }));
+  await expect(page.getByRole("alert"), "a notice is seen from further down the page too").toBeInViewport();
+  expect((await page.locator(".notices").boundingBox())!.height, "a long notice leaves room for the page").toBeLessThan(250);
+  await results(page).nth(1).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(heading(page)).toBeInViewport();
 });
 
 test("a long title with no spaces stays inside the window", async ({ page }) => {
@@ -602,17 +616,25 @@ test("a late search reply does not replace a newer one", async ({ page }) => {
   await expect(row(page, SOURDOUGH)).toBeVisible();
 });
 
-test("a re-capture that came with warnings lists them until another page is opened", async ({ page }) => {
+test("a re-capture that came with warnings lists them one to a line until another page is opened", async ({ page }) => {
   const s = await start();
   const p = s.pages.find((x) => x.title === SOURDOUGH)!;
   await openApp(page, s);
   await open(page, SOURDOUGH);
-  await page.route(/\/recapture$/, (route) => route.fulfill({ status: 201, json: { page: p, warnings: ["the page answered HTTP 500", "2 resources could not be loaded"] } }));
+  await page.route(/\/recapture$/, (route) => route.fulfill({ status: 201, json: { page: p, warnings: ["the page answered HTTP 500", `--wait-for ${"x".repeat(400)} never appeared`] } }));
+  const captures = await hold(page, /\/recapture$/);
   await button(page, "Re-capture").click();
+  await open(page, NIGHT_TRAIN);
+  await captures.release((route) => route.fallback());
   const notice = page.getByRole("alert");
-  await expect(notice).toContainText(SOURDOUGH);
-  await expect(notice).toContainText("the page answered HTTP 500");
-  await expect(notice).toContainText("2 resources could not be loaded");
+  const lines = new RegExp(`^${SOURDOUGH}: the new version may be incomplete\nthe page answered HTTP 500\n--wait-for x+ never appeared$`);
+  await expect(notice).toHaveText(lines, { useInnerText: true });
+  expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await open(page, SOURDOUGH);
+  await page.getByLabel("New tag").fill("bread");
+  await button(page, "Add").click();
+  await expect(button(page, "Remove tag bread")).toBeVisible();
+  await expect(notice, "opening the page it names, or tagging it, keeps the list").toHaveText(lines, { useInnerText: true });
   await open(page, NIGHT_TRAIN);
   await expect(notice).toHaveCount(0);
 });
@@ -808,7 +830,7 @@ test("a page deleted by a job whose reply is lost does not stay open", async ({ 
   await button(page, "Delete").click();
   await button(page, "Yes, delete").click();
   await expect(results(page)).toHaveCount(5);
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("no page with id");
+  await expect(page.locator(".viewer").getByRole("alert")).toContainText("no page with id");
   await expect(heading(page)).toHaveCount(0);
   await expect(button(page, "Re-capture")).toHaveCount(0);
 });

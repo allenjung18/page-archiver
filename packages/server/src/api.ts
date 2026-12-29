@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { isServer } from "@page-archiver/core";
+import { isServer, summarizeWarnings } from "@page-archiver/core";
 import { AlreadySavedError, QueryError, type Filters, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
@@ -188,7 +188,7 @@ export function createApp(opts: AppOptions): Hono {
   app.post("/api/pages/:id/recapture", write, async (c) => {
     const old = pageOf(lib, c.req.param("id"));
     const { page, archive } = await lib.save(notOurs(httpUrl(old.url)), { server: ownUrl(), keepOnSignal: true });
-    return c.json({ page, warnings: archive.warnings }, 201);
+    return c.json({ page, warnings: summarizeWarnings(archive.warnings) }, 201);
   });
 
   app.post("/api/pages/:id/tags", write, async (c) => {

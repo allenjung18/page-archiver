@@ -137,6 +137,11 @@ function Copy({ src, title }: { src: string; title: string }) {
   );
 }
 
+interface Notice {
+  error?: string | undefined;
+  warnings?: string | undefined;
+}
+
 type Job = () => Promise<{ next: string | null; warnings?: string[] }>;
 
 interface ViewerProps {
@@ -145,7 +150,7 @@ interface ViewerProps {
   view: View;
   jobs: Record<string, string | undefined>;
   onView: (view: View) => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, key: string) => void;
   onRetry: () => void;
   onJob: (page: PageRecord, label: string, job: Job) => void;
 }
@@ -224,7 +229,7 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: 
             <p className="versions">
               Versions:{" "}
               {versions.map((v) => (
-                <button key={v.id} type="button" className="link" disabled={v.id === page.id} onClick={() => onOpen(v.id)}>
+                <button key={v.id} type="button" className="link" disabled={v.id === page.id} onClick={() => onOpen(v.id, jobKey(page))}>
                   v{v.version} ({day(v.capturedAt)})
                 </button>
               ))}
@@ -301,7 +306,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("original");
   const [jobs, setJobs] = useState<Record<string, string | undefined>>({});
-  const [notices, setNotices] = useState<Record<string, string | undefined>>({});
+  const [notices, setNotices] = useState<Record<string, Notice | undefined>>({});
   const [listError, setListError] = useState<LoadError | null>(null);
   const [facetsError, setFacetsError] = useState<LoadError | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -310,23 +315,24 @@ export function App() {
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
 
-  const open = (id: string) => {
+  const open = (id: string, key: string) => {
     setSelected(id);
-    setNotices({});
+    setNotices((n) => ({ [key]: n[key] }));
     main.current?.scrollIntoView();
   };
 
   const runJob = async (page: PageRecord, label: string, job: Job) => {
     const key = jobKey(page);
-    const notify = (message: string) => setNotices((n) => ({ ...n, [key]: `${page.title || page.url}: ${message}` }));
-    setNotices((n) => ({ ...n, [key]: undefined }));
+    const name = page.title || page.url;
+    const notify = (notice: Notice) => setNotices((n) => ({ ...n, [key]: { ...n[key], ...notice } }));
+    notify({ error: undefined });
     setJobs((j) => ({ ...j, [key]: label }));
     try {
-      const { next, warnings = [] } = await job();
-      if (warnings.length > 0) notify(["the new version may be incomplete", ...warnings].join("\n"));
+      const { next, warnings } = await job();
+      if (warnings) notify({ warnings: warnings.length > 0 ? [`${name}: the new version may be incomplete`, ...warnings].join("\n") : undefined });
       setSelected((current) => (current === page.id ? next : current));
     } catch (e) {
-      notify((e as Error).message);
+      notify({ error: `${name}: ${(e as Error).message}` });
     } finally {
       refresh();
       setJobs((j) => ({ ...j, [key]: undefined }));
@@ -382,14 +388,6 @@ export function App() {
           <input type="search" aria-label="Search" placeholder="Search titles and text" value={query.q} onChange={(e) => setQuery({ ...query, q: e.target.value })} />
         </form>
         <Filters query={query} facets={facets} onChange={setQuery} />
-        {Object.entries(notices).map(
-          ([key, message]) =>
-            message && (
-              <p key={key} className="error" role="alert">
-                {message}
-              </p>
-            ),
-        )}
         {loadError && <Failure error={loadError} onRetry={refresh} />}
         <p className="hint" role="status">
           {results === null ? (
@@ -408,12 +406,24 @@ export function App() {
         {results !== null && results.pages.length > 0 && (
           <ul className="results" aria-label="Pages">
             {results.pages.map((p) => (
-              <ResultItem key={p.id} page={p} selected={p.id === selected} onOpen={() => open(p.id)} />
+              <ResultItem key={p.id} page={p} selected={p.id === selected} onOpen={() => open(p.id, jobKey(p))} />
             ))}
           </ul>
         )}
       </aside>
       <main ref={main}>
+        <div className="notices">
+          {Object.entries(notices).flatMap(([key, notice]) =>
+            [notice?.error, notice?.warnings].map(
+              (message, i) =>
+                message && (
+                  <p key={`${i} ${key}`} className="error" role="alert">
+                    {message}
+                  </p>
+                ),
+            ),
+          )}
+        </div>
         {selected ? (
           <Viewer key={selected} id={selected} generation={generation} view={view} jobs={jobs} onView={setView} onOpen={open} onRetry={refresh} onJob={(page, label, job) => void runJob(page, label, job)} />
         ) : (
