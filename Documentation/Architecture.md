@@ -116,8 +116,15 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
 9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, after removing an
-   earlier capture's files, so a folder with a `meta.json` is complete; or `outFile` gets the
-   archive alone.
+   earlier capture's files, and flushes each to the disk before the next, so a folder with a
+   `meta.json` is complete; or `outFile` gets the archive alone.
+
+`pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI
+and the server: it refuses what is not http or https, a URL with a user name or a password, and a
+page of the server named in `opts.server`. `refuseEnd` checks the page's own address for the last
+two after the snapshot and again after the extras, since a page can redirect or move meanwhile; it
+reads `page.url()`, as the page's `location` leaves the password out. Both throw `RefusedUrlError`,
+whose message never holds the URL; the server answers it with 400.
 
 ## What the serializer freezes (`packages/serializer/src/`)
 

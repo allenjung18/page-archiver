@@ -493,7 +493,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const prev = url ? run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
     const had = prev ? find(prev.id).tags : [];
     const own = opts.tags ?? [];
-    const archive = importHtml(html, { url, savedAt, tags: [...had, ...own], source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
+    const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
     const twin = run((db) => listedTwin(db, root, archive.meta));
     if (twin) refuseSaved(twin, own);
     return { archive, page: await store(archive, { had, own }) };

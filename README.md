@@ -215,6 +215,10 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 - `tag` writes the tags into the page's `meta.json` first, so they survive a reindex.
 - `open` opens the archive (or `--reader`, the reader copy) in the default browser;
   `--print` prints its path instead.
+- `save` and `import` refuse a URL with a user name or password in it, which the archive would
+  keep, and do not print it. `save` also refuses a page that ends on such a URL, or on the
+  `pa serve` of the default port. For a file saved from such a URL, give `import` the URL
+  without them (`--url`): they are then taken out of the file's own links too.
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
   and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
@@ -277,7 +281,8 @@ and `/archive/<id>/<view>` answers HEAD as well as GET. The writes, `POST save` 
 and answers 409 when those bytes are in the library already, its tags added to that page), `POST pages/<id>/recapture`,
 `POST pages/<id>/tags` (`{"add", "remove"}`) and `DELETE pages/<id>` (the whole id), need
 `Authorization: Bearer <token>`; the reader UI is handed the token in its page. A save or
-re-capture is refused for a URL with a user name or password in it, and for a page of this server.
+re-capture is refused with 400 for a URL with a user name or password in it, and for a page of
+this server, also when the page asked for ends on one of the two.
 An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Requests
 that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open

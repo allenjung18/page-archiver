@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { isServer, summarizeWarnings } from "@page-archiver/core";
+import { pageUrl, RefusedUrlError, summarizeWarnings } from "@page-archiver/core";
 import { AlreadySavedError, QueryError, type Filters, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
@@ -95,16 +95,9 @@ function stringList(value: unknown, name: string): string[] {
   return value as string[];
 }
 
-function httpUrl(value: unknown): string {
+function httpUrl(value: unknown, server: string | undefined): string {
   if (typeof value !== "string") throw new HttpError(400, "url must be a string");
-  let u: URL;
-  try {
-    u = new URL(value);
-  } catch {
-    throw new HttpError(400, "not a URL");
-  }
-  if (u.username || u.password) throw new HttpError(400, "the archive would keep the user name and password in this URL: leave them out");
-  if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, `only http and https URLs: ${value}`);
+  pageUrl(value, server);
   return value;
 }
 
@@ -122,15 +115,10 @@ export function createApp(opts: AppOptions): Hono {
     const own = [...opts.hosts][0];
     return own ? `http://${own}/` : undefined;
   };
-  const notOurs = (url: string): string => {
-    const own = ownUrl();
-    if (own && isServer(new URL(url), new URL(own))) throw new HttpError(400, `a page of this server is not saved, as it carries the write token: ${url}`);
-    return url;
-  };
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
-    if (err instanceof QueryError) return c.json({ error: err.message }, 400);
+    if (err instanceof QueryError || err instanceof RefusedUrlError) return c.json({ error: err.message }, 400);
     if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
     console.error(err);
     if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; tagging it failed: ${SEE_OUTPUT}` }, 409);
@@ -173,7 +161,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.post("/api/save", write, async (c) => {
     const body = await jsonBody(c);
-    const url = notOurs(httpUrl(body["url"]));
+    const url = httpUrl(body["url"], ownUrl());
     const tags = stringList(body["tags"], "tags");
     const html = body["html"];
     if (html === undefined) {
@@ -187,7 +175,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.post("/api/pages/:id/recapture", write, async (c) => {
     const old = pageOf(lib, c.req.param("id"));
-    const { page, archive } = await lib.save(notOurs(httpUrl(old.url)), { server: ownUrl(), keepOnSignal: true });
+    const { page, archive } = await lib.save(httpUrl(old.url, ownUrl()), { server: ownUrl(), keepOnSignal: true });
     return c.json({ page, warnings: summarizeWarnings(archive.warnings) }, 201);
   });
 

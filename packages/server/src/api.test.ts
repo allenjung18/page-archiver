@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { importHtml } from "@page-archiver/core";
+import { importHtml, RefusedUrlError } from "@page-archiver/core";
 import { AlreadySavedError, openLibrary, type Library, type PageRecord } from "@page-archiver/library";
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
 import { startServer, type RunningServer } from "./index.ts";
@@ -253,7 +253,8 @@ describe("writes", () => {
         expect(await res.text()).not.toContain("s3cret");
       }
     }
-    const { page } = await lib.importHtml(save({ ...ARTICLES[1]!, url: "https://bob:s3cret@old.example/" }));
+    const old = importHtml(save({ ...ARTICLES[1]!, url: "https://old.example/" }));
+    const page = await lib.add({ ...old, meta: { ...old.meta, url: "https://bob:s3cret@old.example/" } });
     const again = await write("POST", `/api/pages/${page.id}/recapture`);
     expect(again.status).toBe(400);
     expect(await again.text()).not.toContain("s3cret");
@@ -269,6 +270,16 @@ describe("writes", () => {
     expect((await write("POST", `/api/pages/${page.id}/recapture`)).status).toBe(400);
     expect(captured).toEqual([]);
     expect((await write("POST", "/api/save", { url: "http://127.0.0.1:4000/" })).status, "another server on this machine").toBe(201);
+  });
+
+  it("save and re-capture answer 400 with the reason when the capture refuses where the page ended", async () => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(lib, "save").mockRejectedValue(new RefusedUrlError("the page ends elsewhere"));
+    for (const res of [await write("POST", "/api/save", { url: "https://new.example/" }), await write("POST", `/api/pages/${tides().id}/recapture`)]) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "the page ends elsewhere" });
+    }
+    expect(printed).not.toHaveBeenCalled();
   });
 
   it("save and re-capture tell the capture this server's own address, which a page may not have fetched", async () => {

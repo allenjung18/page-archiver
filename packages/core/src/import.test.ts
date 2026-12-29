@@ -65,6 +65,36 @@ describe("importHtml", () => {
     expect(() => importHtml(plain, { url: "file:///etc/passwd" })).toThrow(/only http/);
   });
 
+  it("refuses a URL with a password, given or in the file, without repeating it", () => {
+    const signedIn = SAVE.replace(/url: https?:\/\//, "$&bob:s3cret@");
+    expect(signedIn).not.toBe(SAVE);
+    expect(() => importHtml(SAVE, { url: "https://bob:s3cret@a.test/" })).toThrow(/^(?!.*s3cret).*user name or a password/);
+    expect(() => importHtml(signedIn)).toThrow(/^(?!.*s3cret)the file was saved from a URL with a user name or a password.*pass the URL without them$/);
+  });
+
+  it("keeps no copy of the password of the URL a file was saved from, when another URL is given", () => {
+    const own = "https://bob:s3&cret@a.test/k";
+    const html = `<!doctype html><html><!--\n Page saved with SingleFile\n url: ${own}\n saved date: 2026-03-12T10:00:00Z\n--><head><title>T</title></head><body><a href="https://bob:s3&amp;cret@a.test/next">bob next</a></body></html>`;
+    const a = importHtml(html, { url: "https://a.test/k" });
+    expect(JSON.stringify(a)).not.toMatch(/s3&|cret/);
+    expect(a.html).toContain('<a href="https://a.test/next">bob next</a>');
+    expect(a.meta.url).toBe("https://a.test/k");
+  });
+
+  it("keeps no password in the warnings of one of its own archives either", () => {
+    const own = "https://bob:s3cret@a.test/k";
+    const html = `<!doctype html><html><head><meta name="page-archiver:source-url" content="${own}"><meta name="page-archiver:captured-at" content="2026-03-12T10:00:00.000Z"><meta name="page-archiver:warnings" content="[&quot;not fetched: ${own}.png&quot;]"><title>T</title></head><body><p>x</p></body></html>`;
+    const a = importHtml(html, { url: "https://a.test/k" });
+    expect(a.meta.warnings).toContain("not fetched: https://a.test/k.png");
+    expect(JSON.stringify(a)).not.toContain("s3cret");
+  });
+
+  it("takes the URL given when the one in the file cannot be read", () => {
+    const html = "<!doctype html><!--\n Page saved with SingleFile\n url: nowhere\n--><title>T</title><p>x</p>";
+    expect(() => importHtml(html)).toThrow(/^not a URL/);
+    expect(importHtml(html, { url: "https://a.test/k" }).meta.url).toBe("https://a.test/k");
+  });
+
   it("lets an explicit URL win over the file's own", () => {
     expect(importHtml(SAVE, { url: "https://other.test/k" }).meta.url).toBe("https://other.test/k");
   });

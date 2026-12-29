@@ -125,3 +125,12 @@ describe("parseServeArgs", () => {
     }
   });
 });
+
+describe("the URL of save and import", () => {
+  it.each(["https://bob:s3cret@a.test/", "https://bob:s3cret@a.test:99999/", "ftp://a.test/s3cret"])("is refused as a usage error that does not repeat it: %s", (url) => {
+    for (const parse of [() => parseSaveArgs([url]), () => parseLibraryArgs("import", ["a.html", "--url", url])]) {
+      expect(parse).toThrow(UsageError);
+      expect(parse).not.toThrow(/s3cret/);
+    }
+  });
+});

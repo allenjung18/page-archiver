@@ -1,11 +1,12 @@
 import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpServer, type RequestListener } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { readStamp, verifyStamp } from "@page-archiver/core";
+import { capture, readStamp, verifyStamp } from "@page-archiver/core";
+import { startServer } from "@page-archiver/server";
 import { fixtureUrl } from "./env.ts";
 
 const run = promisify(execFile);
@@ -239,4 +240,108 @@ test("pa serve on a port in use exits 1 and names --port", async () => {
   } finally {
     await new Promise<void>((resolve) => holder.close(() => resolve()));
   }
+});
+
+async function site(answer: RequestListener): Promise<string> {
+  const server = createHttpServer(answer);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanUp.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const HTML = { "Content-Type": "text/html" };
+
+test("a save is refused, with the reason and no password, when the page ends on this server or on a URL with a password", async () => {
+  const library = test.info().outputPath("lib");
+  const server = await startServer({ library, port: 0 });
+  try {
+    const host = await site((req, res) => {
+      const signedIn = `http://bob:s3cret@${req.headers.host}/end`;
+      if (req.url === "/to-server") return void res.writeHead(302, { Location: server.url }).end();
+      if (req.url === "/script-to-server") return void res.writeHead(200, HTML).end(`<!doctype html><p>Moving on.</p><script>setTimeout(() => (location.href = "${server.url}"), 100)</script>`);
+      if (req.url === "/to-password") return void res.writeHead(302, { Location: signedIn }).end();
+      if (req.url === "/script-to-password") return void res.writeHead(200, HTML).end(`<!doctype html><p>Moving on.</p><script>location.href = "${signedIn}"</script>`);
+      res.writeHead(200, HTML).end("<!doctype html><title>End</title><p>The end.</p>");
+    });
+    for (const [path, why] of [
+      ["to-server", "the page ends on a page of the page-archiver server"],
+      ["script-to-server", "the page ends on a page of the page-archiver server"],
+      ["to-password", "the page ends on a URL with a user name or a password"],
+      ["script-to-password", "the page ends on a URL with a user name or a password"],
+    ] as const) {
+      const res = await fetch(`${server.url}api/save`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ url: `http://${host}/${path}` }),
+      });
+      const text = await res.text();
+      expect(res.status, `${path}: ${text}`).toBe(400);
+      expect(text).toContain(why);
+      expect(text).not.toContain("s3cret");
+    }
+    expect(server.library.list()).toEqual([]);
+
+    const out = test.info().outputPath("end.html");
+    const saved = await pa(["save", `http://${host}/to-password`, "-o", out]);
+    expect(saved).toMatchObject({ code: 1, stdout: "", stderr: expect.stringMatching(/^pa: the page ends on a URL with a user name or a password/) });
+    expect(saved.stderr).not.toContain("s3cret");
+    expect(existsSync(out)).toBe(false);
+  } finally {
+    await server.close();
+  }
+});
+
+test("a page is refused by where it was when its text was read and by where it is when the copies are made", async () => {
+  const server = await startServer({ library: test.info().outputPath("lib"), port: 0 });
+  const outDir = test.info().outputPath("out");
+  try {
+    let go = () => {};
+    const host = await site((req, res) => {
+      const url = new URL(req.url!, `http://${req.headers.host}`);
+      if (url.pathname === "/end") return void res.writeHead(200, HTML).end("<!doctype html><title>End</title><p>The end.</p>");
+      if (url.pathname === "/signed-in") return void res.writeHead(302, { Location: `http://bob:s3cret@${req.headers.host}/?to=http://${req.headers.host}/end` }).end();
+      if (url.pathname === "/go") return void (go = () => res.end("go"));
+      if (url.pathname === "/late.png") {
+        go();
+        return void setTimeout(() => res.writeHead(404).end(), 1_500);
+      }
+      res.writeHead(200, HTML).end(`<!doctype html><p>Waiting.</p><img hidden loading="lazy" src="/late.png"><script>fetch(location.origin + "/go").then((r) => r.text()).then(() => (location.href = "${url.searchParams.get("to")}"))</script>`);
+    });
+    for (const [path, why] of [
+      [`?to=${server.url}`, /^the page ends on a page of the page-archiver server/],
+      ["signed-in", /^the page ends on a URL with a user name or a password/],
+    ] as const) {
+      await expect(capture(`http://${host}/${path}`, { server: server.url, outDir, idleCapMs: 300 })).rejects.toThrow(why);
+      expect(existsSync(outDir)).toBe(false);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test("capture refuses a URL it may not save before it starts a browser", async () => {
+  const browser = { newContext: () => Promise.reject(new Error("a browser was started")) } as never;
+  for (const url of ["https://bob:s3cret@a.test/", "ftp://a.test/s3cret", "http://localhost:47320/s3cret"]) {
+    await expect(capture(url, { browser, server: "http://127.0.0.1:47320/" })).rejects.toThrow(/^(?!.*s3cret)(?!a browser)/);
+  }
+});
+
+test("pa import refuses a file saved from a URL with a password, and a URL in place of a file, and takes the others", async () => {
+  const file = (name: string, url: string) => {
+    const path = test.info().outputPath(name);
+    writeFileSync(path, `<!DOCTYPE html><html><!--\n Page saved with SingleFile\n url: ${url}\n saved date: 2026-03-12T10:00:00Z\n--><head><meta charset="utf-8"><title>${name}</title></head><body><p>Some ordinary prose.</p></body></html>`);
+    return path;
+  };
+  const bad = file("signed-in.html", "https://bob:s3cret@import.example/a");
+  const good = file("good.html", "https://import.example/b");
+  const res = await pa(["import", "https://bob:s3cret@import.example/", bad, good]);
+  expect(res.code).toBe(1);
+  expect(res.stdout).toMatch(/^imported \S*good\.html as .*\n$/);
+  expect(res.stderr).toContain("pa: import takes saved files, not URLs");
+  expect(res.stderr).toContain(`pa: ${bad}: the file was saved from a URL with a user name or a password`);
+  expect(res.stderr).not.toContain("s3cret");
+  expect((await pa(["import", bad, "--url", "https://import.example/a"])).code).toBe(0);
 });

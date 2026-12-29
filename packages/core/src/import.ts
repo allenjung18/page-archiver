@@ -4,6 +4,7 @@ import { documentLang } from "./capture.ts";
 import { allElements, parseDocument, serializeDocument, textOf } from "./dom.ts";
 import { extractReader, renderReader } from "./extras/reader.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
+import { hasCredentials, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeDocument } from "./sanitize.ts";
 import { canonicalUrl, finalizeStamp, readStamp, stamp, verifyStamp } from "./stamp.ts";
 
@@ -69,26 +70,28 @@ export interface ImportOptions {
   source?: string | undefined;
 }
 
+function withoutCredentialsOf(url: string): (text: string) => string {
+  const own = /(?<=:)[\\/]*[^\\/?#]*@/.exec(url)![0];
+  return (text) => text.replaceAll(own, "//").replaceAll(own.replaceAll("&", "&amp;"), "//");
+}
+
 export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const header = readSavedHeader(html);
   const url = opts.url ?? header?.url ?? null;
   if (!url) throw new Error("the file does not say which URL it was saved from; pass the URL");
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error(`not a URL: ${url}`);
-  }
-  if (!/^https?:$/.test(parsed.protocol)) throw new Error(`only http and https pages: ${url}`);
+  const signedIn = header?.url && URL.canParse(header.url) && hasCredentials(new URL(header.url)) ? header.url : null;
+  if (signedIn && !opts.url) throw new RefusedUrlError("the file was saved from a URL with a user name or a password, which the archive would keep; pass the URL without them");
+  const parsed = pageUrl(url);
+  const clean = signedIn ? withoutCredentialsOf(signedIn) : (text: string) => text;
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
-  const doc = parseDocument(html);
+  const doc = parseDocument(clean(html));
   const removed = sanitizeDocument(doc);
   const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
   let stamped: string[];
   let warnings: string[];
   if (header?.tool === "page-archiver") {
-    stamped = [...header.warnings, ...removedNote];
+    stamped = [...header.warnings.map(clean), ...removedNote];
     warnings = [...stamped];
   } else {
     const origin = header ? " (SingleFile)" : "";

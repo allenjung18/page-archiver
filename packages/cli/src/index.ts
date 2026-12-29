@@ -159,6 +159,11 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
       case "import": {
         let failed = 0;
         for (const file of args.files) {
+          if (/^https?:/i.test(file)) {
+            failed++;
+            console.error("pa: import takes saved files, not URLs: pa save <url> captures a page");
+            continue;
+          }
           try {
             const page = await lib.importFile(file, { url: args.url, tags: args.tags });
             console.log(`imported ${file} as ${page.id} (version ${page.version} of ${page.versions}) ${relative(lib.root, lib.pathOf(page, "")) || "."}`);

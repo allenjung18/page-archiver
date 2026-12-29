@@ -14,6 +14,7 @@ import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsHidden } from "
 import { MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
 import { refusal } from "./hosts.ts";
 import { META_FILE, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
+import { pageUrl, refuseEnd } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
 import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
@@ -119,8 +120,7 @@ export function serializerBundle(): string {
 }
 
 export async function capture(url: string, opts: CaptureOptions = {}): Promise<Archive> {
-  const parsed = new URL(url);
-  if (!/^https?:$/.test(parsed.protocol)) throw new Error(`only http and https pages can be captured: ${url}`);
+  const parsed = pageUrl(url, opts.server);
   if (opts.outDir && opts.outFile) throw new Error("capture takes outDir or outFile, not both");
   const bundle = serializerBundle();
   const now = opts.now ?? (() => new Date());
@@ -148,6 +148,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
       warn: (m) => warnings.push(m),
     });
     const snap = tree.snap;
+    refuseEnd(page.url(), opts.server);
 
     const resolver = createResolver({
       recorder,
@@ -167,6 +168,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
     const printable = extras.pdf && !opts.headed;
     const png = extras.png ? await attempt("screenshot", warnExtra, () => withSecretsHidden(page, bundle, () => screenshotPng(page))) : undefined;
     const pdf = printable ? await attempt("PDF", warnExtra, () => withSecretsHidden(page, bundle, () => printPdf(page), "print")) : undefined;
+    refuseEnd(page.url(), opts.server);
     if (extras.pdf && opts.headed) warnExtra("no PDF: Chromium prints PDFs only when headless");
     let reader: Archive["reader"];
     if (extras.reader) {

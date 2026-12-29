@@ -11,5 +11,6 @@ export { sanitizeHtml } from "./sanitize.ts";
 export { readStamp, verifyStamp } from "./stamp.ts";
 export { DEFAULT_DISMISS_SELECTORS } from "./consent.ts";
 export { MAX_FRAME_DEPTH } from "./frames.ts";
+export { pageUrl, RefusedUrlError } from "./page-url.ts";
 export { hostClass, isServer, refusal, type HostClass } from "./hosts.ts";
 export { FONTS_CAP_MS, fontsWarning, summarizeWarnings } from "./warnings.ts";

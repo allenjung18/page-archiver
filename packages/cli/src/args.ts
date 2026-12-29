@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { pageUrl } from "@page-archiver/core";
 
 export interface SaveArgs {
   url: string;
@@ -15,6 +16,14 @@ export interface SaveArgs {
 }
 
 export class UsageError extends Error {}
+
+function checkUrl(url: string): void {
+  try {
+    pageUrl(url);
+  } catch (err) {
+    throw new UsageError((err as Error).message);
+  }
+}
 
 export const SAVE_USAGE = `usage: pa save <url> [--library <dir> | -d <dir> | -o <file>] [--profile <dir>] [--wait-for <selector>] [--dismiss <selector>]... [--no-default-dismiss] [--headed]
        into the library or -d: [--tag <tag>]... [--no-reader] [--no-mhtml] [--no-shot] [--no-pdf]`;
@@ -53,13 +62,7 @@ export function parseSaveArgs(argv: string[]): SaveArgs {
   const folderOnly = ["tag", "no-reader", "no-mhtml", "no-shot", "no-pdf"].filter((k) => values[k as keyof typeof values] !== undefined);
   if (values.out && folderOnly.length) throw new UsageError(`--${folderOnly[0]} needs -d <dir> or the library: -o writes the archive alone\n${SAVE_USAGE}`);
   const url = positionals[0]!;
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-  } catch {
-    throw new UsageError(`not a URL: ${url}`);
-  }
-  if (!/^https?:$/.test(parsedUrl.protocol)) throw new UsageError(`only http and https URLs: ${url}`);
+  checkUrl(url);
   const noShot = values["no-shot"] ?? false;
   const args: SaveArgs = {
     url,
@@ -211,13 +214,7 @@ export function parseLibraryArgs(command: LibraryArgs["command"], argv: string[]
       const out: ImportArgs = { command, files: positionals, tags: values.tag ?? [] };
       if (values.library) out.library = values.library;
       if (values.url) {
-        let u: URL;
-        try {
-          u = new URL(values.url);
-        } catch {
-          throw new UsageError(`not a URL: ${values.url}`);
-        }
-        if (!/^https?:$/.test(u.protocol)) throw new UsageError(`only http and https URLs: ${values.url}`);
+        checkUrl(values.url);
         out.url = values.url;
       }
       return out;
