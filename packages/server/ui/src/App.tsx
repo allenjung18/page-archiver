@@ -40,12 +40,19 @@ function FacetOptions({ facets, value }: { facets: Facet[]; value: string }) {
   );
 }
 
-function Failure({ message, onRetry }: { message: string; onRetry: () => void }) {
+interface LoadError {
+  message: string;
+  retrying: boolean;
+}
+
+const retrying = (error: LoadError | null) => error && { ...error, retrying: true };
+
+function Failure({ error, onRetry }: { error: LoadError; onRetry: () => void }) {
   return (
-    <p className="error" role="alert">
-      {message}{" "}
+    <p className="error">
+      <span role="alert">{error.message}</span>{" "}
       <button type="button" onClick={onRetry}>
-        Try again
+        {error.retrying ? "Trying again…" : "Try again"}
       </button>
     </p>
   );
@@ -145,28 +152,33 @@ interface ViewerProps {
 
 function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: ViewerProps) {
   const [data, setData] = useState<{ page: PageRecord; versions: VersionRef[] } | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<LoadError | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [presses, setPresses] = useState(0);
 
   useEffect(() => {
     let live = true;
-    setFailure(null);
+    setFailure(retrying);
     api
       .page(id)
       .then((d) => {
         if (!live) return;
         setData(d);
+        setFailure(null);
         if (!d.page.hasReader) onView("original");
       })
-      .catch((e: Error) => live && setFailure(e.message));
+      .catch((e: Error) => {
+        if (!live) return;
+        if (e instanceof api.ApiError && e.status === 404) setData(null);
+        setFailure({ message: e.message, retrying: false });
+      });
     return () => {
       live = false;
     };
   }, [id, generation, onView]);
 
-  const failed = failure !== null && <Failure message={failure} onRetry={onRetry} />;
+  const failed = failure && <Failure error={failure} onRetry={onRetry} />;
   if (!data) return <section className="viewer empty">{failed || "Loading…"}</section>;
   const { page, versions } = data;
   const busy = jobs[jobKey(page)];
@@ -287,8 +299,8 @@ export function App() {
   const [view, setView] = useState<View>("original");
   const [jobs, setJobs] = useState<Record<string, string | undefined>>({});
   const [jobErrors, setJobErrors] = useState<Record<string, string | undefined>>({});
-  const [listError, setListError] = useState<string | null>(null);
-  const [facetsError, setFacetsError] = useState<string | null>(null);
+  const [listError, setListError] = useState<LoadError | null>(null);
+  const [facetsError, setFacetsError] = useState<LoadError | null>(null);
   const [generation, setGeneration] = useState(0);
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
@@ -315,18 +327,19 @@ export function App() {
 
   useEffect(() => {
     let live = true;
-    setListError(null);
+    setListError(retrying);
     const timer = setTimeout(() => {
       api
         .find(query)
         .then((pages) => {
           if (!live) return;
           setResults({ query, pages });
+          setListError(null);
         })
         .catch((e: Error) => {
           if (!live) return;
           setResults((r) => (r?.query === query ? r : null));
-          setListError(e.message);
+          setListError({ message: e.message, retrying: false });
         });
     }, query.q ? 150 : 0);
     return () => {
@@ -337,11 +350,15 @@ export function App() {
 
   useEffect(() => {
     let live = true;
-    setFacetsError(null);
+    setFacetsError(retrying);
     api
       .facets()
-      .then((f) => live && setFacets(f))
-      .catch((e: Error) => live && setFacetsError(e.message));
+      .then((f) => {
+        if (!live) return;
+        setFacets(f);
+        setFacetsError(null);
+      })
+      .catch((e: Error) => live && setFacetsError({ message: e.message, retrying: false }));
     return () => {
       live = false;
     };
@@ -365,7 +382,7 @@ export function App() {
               </p>
             ),
         )}
-        {loadError && <Failure message={loadError} onRetry={refresh} />}
+        {loadError && <Failure error={loadError} onRetry={refresh} />}
         {results === null ? (
           !listError && <p className="hint">Loading…</p>
         ) : results.pages.length === 0 ? (

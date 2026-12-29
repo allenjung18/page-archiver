@@ -533,10 +533,11 @@ test("a list that cannot be loaded says so and can be tried again, and a failed 
   await page.unroute(/\/api\/pages\?/, locked);
   const again = await hold(page, /\/api\/pages\?/);
   await button(page, "Try again").click();
-  await expect(page.locator(".sidebar")).toContainText("Loading…");
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await again.release();
+  await expect(button(page, "Trying again…"), "the button pressed keeps the focus").toBeFocused();
+  await again.release((route) => route.fulfill({ status: 500, json: { error: "database is locked" } }));
+  await expect(button(page, "Try again")).toBeFocused();
   await page.unroute(/\/api\/pages\?/);
+  await button(page, "Try again").click();
   await expect(results(page)).toHaveCount(6);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -553,7 +554,10 @@ test("filters that cannot be loaded say so and can be tried again", async ({ pag
   await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 500, json: { error: "no filters today" } }), { times: 1 });
   await openApp(page, s);
   await expect(page.getByRole("alert")).toContainText("no filters today");
+  const again = await hold(page, /\/api\/facets$/);
   await button(page, "Try again").click();
+  await expect(button(page, "Trying again…")).toBeFocused();
+  await again.release();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
 });
@@ -565,7 +569,7 @@ test("a late filters reply does not replace a newer one", async ({ page }) => {
   await openApp(page, s);
   await expect.poll(() => asked.length).toBe(1);
   await open(page, NIGHT_TRAIN);
-  await page.getByLabel("New tag").fill("trains");
+  await page.getByLabel("New tag").fill(" trains ");
   await button(page, "Add").click();
   await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)", "trains (1)"]);
   await asked[0]!.fulfill({ json: { sites: [], tags: [] } });
@@ -608,6 +612,7 @@ test("a link clicked in an archived page brings the copy back and says that link
   await open(page, SOURDOUGH);
   const frame = page.frameLocator("main iframe");
   const note = page.getByText("Links do not open inside a saved copy");
+  await expect(page.locator("main").getByRole("status").filter({ hasText: /^$/ }), "the note's region is there before its text").toHaveCount(1);
   await frame.locator("#inside").click();
   await page.waitForTimeout(300);
   await expect(note).toHaveCount(0);
@@ -656,8 +661,13 @@ test("a page that cannot be loaded says so, can be tried again, and leaves no er
   await row(page, SOURDOUGH).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("no page with that id");
   await expect(page.getByRole("main")).not.toContainText("Loading…");
+  const again = await hold(page, path);
   await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
+  await expect(button(page, "Trying again…")).toBeFocused();
+  await again.release();
   await expect(heading(page)).toHaveText(SOURDOUGH);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.unroute(path);
 
   await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "no page with that id" } }));
   await open(page, NIGHT_TRAIN);
@@ -671,6 +681,41 @@ test("a page that cannot be loaded says so, can be tried again, and leaves no er
   await button(page, "Add").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("database is locked");
   await expect(viewer(page), "the copy being read stays").toBeVisible();
+});
+
+test("a late failed read of the open page does not replace a newer one", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, NIGHT_TRAIN);
+  const reads: Route[] = [];
+  await page.route(new RegExp(`/api/pages/${s.pages.find((x) => x.title === NIGHT_TRAIN)!.id}$`), (route) => (reads.push(route) === 1 ? undefined : route.continue()));
+  for (const tag of ["one", "two"]) {
+    await page.getByLabel("New tag").fill(tag);
+    await button(page, "Add").click();
+    await expect(button(page, `Remove tag ${tag}`)).toBeVisible();
+  }
+  await expect.poll(() => reads.length).toBe(2);
+  await reads[0]!.fulfill({ status: 404, json: { error: "no page with that id" } });
+  await page.waitForTimeout(200);
+  await expect(viewer(page)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a page deleted by a job whose reply is lost does not stay open", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await page.route(new RegExp(`/api/pages/${s.pages.find((x) => x.title === SOURDOUGH)!.id}$`), async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await button(page, "Delete").click();
+  await button(page, "Yes, delete").click();
+  await expect(results(page)).toHaveCount(5);
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("no page with id");
+  await expect(heading(page)).toHaveCount(0);
+  await expect(button(page, "Re-capture")).toHaveCount(0);
 });
 
 test("every version is listed as captures, an older one opens from its button, and a page with no reader copy cannot switch to it", async ({ page }) => {
@@ -688,6 +733,7 @@ test("every version is listed as captures, an older one opens from its button, a
   const all = await hold(page, /all=1/);
   await page.getByLabel("Every version").check();
   await expect.poll(all.count).toBe(1);
+  await expect(button(page, "Trying again…"), "a first load is not a retry").toHaveCount(0);
   await expect(page.getByTestId("count"), "the count names the list on screen").toHaveText("2 pages");
   await all.release();
   await expect(page.getByTestId("count")).toHaveText("3 captures");

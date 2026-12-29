@@ -26,7 +26,13 @@ export interface VersionRef {
 
 const token = document.querySelector<HTMLMetaElement>('meta[name="pa-token"]')?.content ?? "";
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -34,7 +40,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(data.error ?? `${method} ${path}: ${res.status}`);
+  if (!res.ok) throw new ApiError(data.error ?? `${method} ${path}: ${res.status}`, res.status);
   return data;
 }
 
