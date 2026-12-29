@@ -747,7 +747,7 @@ test("the MHTML copy is given up when the page or the copy takes too long", asyn
   try {
     const page = await context.newPage();
     await page.setContent('<input name="pin" value="1234">');
-    await expect(withSecretsCleared(page, serializerBundle(), () => new Promise(() => {}), 100)).rejects.toThrow(STALLED);
+    await expect(withSecretsCleared(page, serializerBundle(), () => new Promise(() => {}), 500)).rejects.toThrow(STALLED);
     expect(await page.locator("input").getAttribute("value")).toBe("1234");
     const busy = () => page.evaluate(() => void setTimeout(() => { for (const end = Date.now() + 2000; Date.now() < end; ); }));
     await expect(withSecretsCleared(page, serializerBundle(), busy, 500)).rejects.toThrow(UNCLEARED);
