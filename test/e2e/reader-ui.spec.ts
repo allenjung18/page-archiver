@@ -746,6 +746,54 @@ test("filters that cannot be loaded say so and can be tried again", async ({ pag
   await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
 });
 
+test("the list's error and the filters' error are shown and cleared apart", async ({ page }) => {
+  const s = await start();
+  const fail = (error: string) => (route: Route) => route.fulfill({ status: 500, json: { error } });
+  const list = /\/api\/pages\?/;
+  const facets = /\/api\/facets$/;
+  await page.route(list, fail("database is locked"));
+  await page.route(facets, fail("no filters today"));
+  await page.goto(s.url);
+  const alerts = page.getByRole("alert");
+  await expect(alerts).toHaveText(["List: database is locked", "Filters: no filters today"]);
+
+  const lateFilters = await hold(page, facets);
+  await page.route(list, fail("disk is full"));
+  await button(page, "Try again").first().click();
+  await expect(alerts).toHaveText(["List: disk is full", "Filters: no filters today"]);
+  await lateFilters.release();
+  await expect(alerts).toHaveText(["List: disk is full"]);
+
+  await page.route(facets, fail("no filters today"));
+  await button(page, "Try again").click();
+  await expect(alerts).toHaveText(["List: disk is full", "Filters: no filters today"]);
+  await page.route(list, (route) => route.continue());
+  await button(page, "Try again").last().click();
+  await expect(results(page)).toHaveCount(6);
+  await expect(alerts).toHaveText(["Filters: no filters today"]);
+});
+
+for (const { what, path, text } of [
+  { what: "list", path: /\/api\/pages\?/, text: "List: database is locked" },
+  { what: "filters", path: /\/api\/facets$/, text: "Filters: database is locked" },
+  { what: "page", path: /\/api\/pages\/[^/?]+$/, text: "database is locked" },
+]) {
+  test(`the ${what} failing again with the same message puts a new alert on the page and keeps the focus`, async ({ page }) => {
+    const s = await start();
+    await page.route(path, (route) => route.fulfill({ status: 500, json: { error: "database is locked" } }));
+    await page.goto(s.url);
+    if (what === "page") await row(page, SOURDOUGH).click();
+    const alert = page.getByRole("alert");
+    for (let failure = 1; failure <= 3; failure++) {
+      await expect(alert).toHaveText(text);
+      await expect(alert, `failure ${failure} has its own alert`).not.toHaveAttribute("data-heard");
+      await alert.evaluate((e) => e.setAttribute("data-heard", ""));
+      await button(page, "Try again").click();
+      await expect(button(page, "Try again")).toBeFocused();
+    }
+  });
+}
+
 test("a late filters reply does not replace a newer one", async ({ page }) => {
   const s = await start();
   const asked: Route[] = [];
@@ -841,9 +889,9 @@ test("a page that cannot be loaded says so, can be tried again, and leaves no er
   const p = s.pages.find((x) => x.title === SOURDOUGH)!;
   await openApp(page, s);
   const path = new RegExp(`/api/pages/${p.id}$`);
-  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "no page with that id" } }));
+  await page.route(path, (route) => route.fulfill({ status: 500, json: { error: "database is locked" } }));
   await row(page, SOURDOUGH).click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("no page with that id");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("database is locked");
   await expect(page.getByRole("main")).not.toContainText("Loading…");
   const again = await hold(page, path);
   await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
@@ -865,6 +913,21 @@ test("a page that cannot be loaded says so, can be tried again, and leaves no er
   await button(page, "Add").click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("database is locked");
   await expect(viewer(page), "the copy being read stays").toBeVisible();
+});
+
+const GONE = "This page is no longer in the archive.";
+
+test("a page the archive no longer has says so and cannot be tried again", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  const path = new RegExp(`/api/pages/${s.pages.find((x) => x.title === SOURDOUGH)!.id}$`);
+  await page.route(path, (route) => route.fulfill({ status: 500, json: { error: "database is locked" } }));
+  await row(page, SOURDOUGH).click();
+  await expect(button(page, "Try again")).toBeVisible();
+  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "any other words" } }));
+  await button(page, "Try again").click();
+  await expect(page.getByRole("alert")).toHaveText(GONE);
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
 });
 
 test("a late failed read of the open page does not replace a newer one", async ({ page }) => {
@@ -897,7 +960,7 @@ test("a page deleted by a job whose reply is lost does not stay open", async ({ 
   await button(page, "Delete").click();
   await button(page, "Yes, delete").click();
   await expect(results(page)).toHaveCount(5);
-  await expect(page.locator(".viewer").getByRole("alert")).toContainText("no page with id");
+  await expect(page.locator(".viewer").getByRole("alert")).toHaveText(GONE);
   await expect(heading(page)).toHaveCount(0);
   await expect(button(page, "Re-capture")).toHaveCount(0);
 });

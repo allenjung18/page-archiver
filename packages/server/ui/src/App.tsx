@@ -43,17 +43,30 @@ function FacetOptions({ facets, value }: { facets: Facet[]; value: string }) {
 interface LoadError {
   message: string;
   retrying: boolean;
+  failures: number;
+  gone: boolean;
 }
+
+const GONE = "This page is no longer in the archive.";
 
 const retrying = (error: LoadError | null) => error && { ...error, retrying: true };
 
-function Failure({ error, onRetry }: { error: LoadError; onRetry: () => void }) {
+const failedWith =
+  (message: string, gone = false) =>
+  (last: LoadError | null): LoadError => ({ message, gone, retrying: false, failures: (last?.failures ?? 0) + 1 });
+
+function Failure({ error, what, onRetry }: { error: LoadError; what?: string; onRetry: () => void }) {
   return (
     <p className="error">
-      <span role="alert">{error.message}</span>{" "}
-      <button type="button" onClick={onRetry}>
-        {error.retrying ? "Trying again…" : "Try again"}
-      </button>
+      <span key={error.failures} role="alert">
+        {what && `${what}: `}
+        {error.message}
+      </span>{" "}
+      {!error.gone && (
+        <button type="button" onClick={onRetry}>
+          {error.retrying ? "Trying again…" : "Try again"}
+        </button>
+      )}
     </p>
   );
 }
@@ -175,8 +188,9 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: 
       })
       .catch((e: Error) => {
         if (!live) return;
-        if (e instanceof api.ApiError && e.status === 404) setData(null);
-        setFailure({ message: e.message, retrying: false });
+        const gone = e instanceof api.ApiError && e.status === 404;
+        if (gone) setData(null);
+        setFailure(failedWith(gone ? GONE : e.message, gone));
       });
     return () => {
       live = false;
@@ -358,7 +372,7 @@ export function App() {
         .catch((e: Error) => {
           if (!live) return;
           setResults((r) => (r?.query === query ? r : null));
-          setListError({ message: e.message, retrying: false });
+          setListError(failedWith(e.message));
         });
     }, query.q ? 150 : 0);
     return () => {
@@ -377,13 +391,11 @@ export function App() {
         setFacets(f);
         setFacetsError(null);
       })
-      .catch((e: Error) => live && setFacetsError({ message: e.message, retrying: false }));
+      .catch((e: Error) => live && setFacetsError(failedWith(e.message)));
     return () => {
       live = false;
     };
   }, [generation]);
-
-  const loadError = listError ?? facetsError;
 
   return (
     <div className="app">
@@ -393,7 +405,8 @@ export function App() {
           <input type="search" aria-label="Search" placeholder="Search titles and text" value={query.q} onChange={(e) => setQuery({ ...query, q: e.target.value })} />
         </form>
         <Filters query={query} facets={facets} onChange={setQuery} />
-        {loadError && <Failure error={loadError} onRetry={refresh} />}
+        {listError && <Failure what="List" error={listError} onRetry={refresh} />}
+        {facetsError && <Failure what="Filters" error={facetsError} onRetry={refresh} />}
         <p className="hint" role="status">
           {results === null ? (
             !listError && "Loading…"
