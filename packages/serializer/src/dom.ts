@@ -2,7 +2,7 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
   return Reflect.get(Object.getPrototypeOf(doc), name, doc) as Document[K];
 }
 
-export function nodeProperty<K extends "childNodes" | "nodeType" | "getAttribute" | "getRootNode" | "shadowRoot">(node: Node, name: K): Element[K] {
+export function nodeProperty<K extends "childNodes" | "nodeType" | "getAttribute" | "getRootNode" | "shadowRoot" | "ownerDocument" | "getBoundingClientRect">(node: Node, name: K): Element[K] {
   let last: object | null = null;
   let owner: object | null = null;
   for (let p = Object.getPrototypeOf(node) as object; Object.getPrototypeOf(Object.getPrototypeOf(p)); p = Object.getPrototypeOf(p) as object) {

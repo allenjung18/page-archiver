@@ -659,9 +659,15 @@ describe("a page whose element names stand in for the document's properties", ()
   });
 });
 
+const places = new WeakMap<Element, DOMRect>();
+
 function placed(id: string, at: { left: number; top: number; scrollTop?: number }): Element {
   const el = document.getElementById(id)!;
-  el.getBoundingClientRect = () => new DOMRect(at.left, at.top, 10, 10);
+  places.set(el, new DOMRect(at.left, at.top, 10, 10));
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return places.get(this) ?? new DOMRect();
+  });
+  onTestFinished(() => spy.mockRestore());
   if (at.scrollTop) Object.defineProperty(el, "scrollTop", { value: at.scrollTop });
   return el;
 }
@@ -675,6 +681,14 @@ describe("scroll position", () => {
     placed("nested", { left: 0, top: 100 });
     const near = placed("near", { left: 4, top: 110 });
     expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target: near });
+  });
+
+  it.each(["ownerDocument", "getBoundingClientRect"])("reads an element's own %s when a field has that name", (name) => {
+    document.body.innerHTML = `<div id="box"><p id="target"></p></div>`;
+    const box = placed("box", { left: 0, top: 100, scrollTop: 40 });
+    const target = placed("target", { left: 4, top: 110 });
+    for (const el of [box, target]) Object.defineProperty(el, name, { value: document.createElement("input") });
+    expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target });
   });
 
   it.each([

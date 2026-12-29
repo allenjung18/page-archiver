@@ -111,9 +111,13 @@ test("the popup saves the page as the tab had it, not as the server would fetch 
 
 test("a page whose elements are named like the properties a save reads is saved, its frames too", async () => {
   test.setTimeout(120_000);
+  const scrolled = (name: string) =>
+    `<form id="box" style="height:50px;overflow:auto"><input name="${name}"><p style="height:300px">Rows</p></form><script>document.getElementById("box").scrollTop = 40</script>`;
   const pages: Record<string, string> = {
     __pageArchiver: '<div id="__pageArchiver"></div>',
     tagName: '<form><input name="tagName"></form>',
+    ownerDocument: scrolled("ownerDocument"),
+    getBoundingClientRect: scrolled("getBoundingClientRect"),
     shadowRoot: '<fieldset name="shadowRoot" form="inner"><form id="inner"></form></fieldset>',
   };
   const origin = createHttpServer((req, res) => {

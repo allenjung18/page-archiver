@@ -114,11 +114,12 @@ const MAX_TARGET_CANDIDATES = 4000;
 
 export function planScroll(box: Element): ScrollPlan | null {
   if (box.scrollTop <= 0 && box.scrollLeft <= 0) return null;
-  const doc = box.ownerDocument;
+  const doc = nodeProperty(box, "ownerDocument");
   if (box === documentValue(doc, "documentElement") || box === documentValue(doc, "body")) return null;
   const view = documentValue(doc, "defaultView");
   const scrolls = (el: Element) => !!view && /(auto|scroll|hidden)/.test(view.getComputedStyle(el).overflow);
-  const origin = box.getBoundingClientRect();
+  const place = (el: Element) => nodeProperty(el, "getBoundingClientRect").call(el);
+  const origin = place(box);
   let best: { el: Element; dx: number; dy: number } | null = null;
   let seen = 0;
   const walk = documentValue(doc, "createTreeWalker").call(doc, box, NodeFilter.SHOW_ELEMENT, {
@@ -130,7 +131,7 @@ export function planScroll(box: Element): ScrollPlan | null {
     },
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    const r = (n as Element).getBoundingClientRect();
+    const r = place(n as Element);
     if (r.width === 0 && r.height === 0) continue;
     const dy = r.top - origin.top - box.clientTop;
     const dx = r.left - origin.left - box.clientLeft;
