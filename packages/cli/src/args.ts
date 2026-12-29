@@ -158,6 +158,11 @@ function parse<O extends Record<string, { type: "string" | "boolean"; multiple?:
   return parsed;
 }
 
+function pageId(command: "tag" | "open", id: string): string {
+  if (/[:/@]/.test(id)) throw new UsageError(`${command} takes a page id, not a URL (pa list shows the ids)\n${LIBRARY_USAGE[command]}`);
+  return id;
+}
+
 function filters(command: "list" | "search", values: { [k: string]: string | boolean | string[] | undefined }): FilterArgs {
   const out: FilterArgs = { tags: (values["tag"] as string[] | undefined) ?? [], allVersions: values["all"] === true, json: values["json"] === true };
   if (typeof values["library"] === "string") out.library = values["library"];
@@ -176,7 +181,7 @@ export function parseLibraryArgs(command: LibraryArgs["command"], argv: string[]
   switch (command) {
     case "list": {
       const { values, positionals } = parse(command, argv, { ...LIBRARY_OPTIONS, ...FILTER_OPTIONS });
-      if (positionals.length) throw new UsageError(`list takes no arguments: ${positionals.join(" ")}\n${usage}`);
+      if (positionals.length) throw new UsageError(`list takes no arguments\n${usage}`);
       return { command, ...filters(command, values) };
     }
     case "search": {
@@ -189,20 +194,20 @@ export function parseLibraryArgs(command: LibraryArgs["command"], argv: string[]
       const { values, positionals } = parse(command, argv, { ...LIBRARY_OPTIONS, remove: { type: "string", multiple: true } });
       const [id, ...add] = positionals;
       if (!id) throw new UsageError(`tag needs a page id\n${usage}`);
-      const out: TagArgs = { command, id, add, remove: values.remove ?? [] };
+      const out: TagArgs = { command, id: pageId(command, id), add, remove: values.remove ?? [] };
       if (values.library) out.library = values.library;
       return out;
     }
     case "open": {
       const { values, positionals } = parse(command, argv, { ...LIBRARY_OPTIONS, reader: { type: "boolean" }, print: { type: "boolean" } });
       if (positionals.length !== 1) throw new UsageError(`open takes exactly one page id\n${usage}`);
-      const out: OpenArgs = { command, id: positionals[0]!, reader: values.reader ?? false, print: values.print ?? false };
+      const out: OpenArgs = { command, id: pageId(command, positionals[0]!), reader: values.reader ?? false, print: values.print ?? false };
       if (values.library) out.library = values.library;
       return out;
     }
     case "reindex": {
       const { values, positionals } = parse(command, argv, { ...LIBRARY_OPTIONS });
-      if (positionals.length) throw new UsageError(`reindex takes no arguments: ${positionals.join(" ")}\n${usage}`);
+      if (positionals.length) throw new UsageError(`reindex takes no arguments\n${usage}`);
       const out: ReindexArgs = { command };
       if (values.library) out.library = values.library;
       return out;
@@ -238,7 +243,7 @@ export function parseServeArgs(argv: string[]): ServeArgs {
     throw new UsageError(`${(err as Error).message}\n${SERVE_USAGE}`);
   }
   const { values, positionals } = parsed;
-  if (positionals.length) throw new UsageError(`serve takes no arguments: ${positionals.join(" ")}\n${SERVE_USAGE}`);
+  if (positionals.length) throw new UsageError(`serve takes no arguments\n${SERVE_USAGE}`);
   const empty = (["library", "port"] as const).find((k) => values[k] === "");
   if (empty) throw new UsageError(`--${empty} needs a value, not an empty string\n${SERVE_USAGE}`);
   const out: ServeArgs = { open: !values["no-open"] };

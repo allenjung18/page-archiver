@@ -134,3 +134,25 @@ describe("the URL of save and import", () => {
     }
   });
 });
+
+describe("a URL where none belongs", () => {
+  it.each([
+    ["list", () => parseLibraryArgs("list", ["https://bob:s3cret@a.test/"]), /^list takes no arguments\n/],
+    ["list, among others", () => parseLibraryArgs("list", ["kelp", "bob:s3cret@a.test"]), /^list takes no arguments\n/],
+    ["reindex", () => parseLibraryArgs("reindex", ["https://bob:s3cret@a.test/"]), /^reindex takes no arguments\n/],
+    ["serve", () => parseServeArgs(["https://bob:s3cret@a.test/"]), /^serve takes no arguments\n/],
+    ["open", () => parseLibraryArgs("open", ["https://bob:s3cret@a.test/"]), /^open takes a page id, not a URL/],
+    ["open, with no scheme", () => parseLibraryArgs("open", ["bob:s3cret@a.test"]), /^open takes a page id, not a URL/],
+    ["tag", () => parseLibraryArgs("tag", ["https://bob:s3cret@a.test/", "kelp"]), /^tag takes a page id, not a URL/],
+  ])("is refused by %s and not repeated", (_, run, why) => {
+    let message = "";
+    try {
+      run();
+    } catch (err) {
+      expect(err).toBeInstanceOf(UsageError);
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(why);
+    expect(message).not.toContain("s3cret");
+  });
+});

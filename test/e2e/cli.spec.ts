@@ -209,6 +209,11 @@ test("exit codes: 2 for a usage error, 1 for a failure at run time, 0 for help",
   expect(existsSync(library), "a library no command was asked to make").toBe(false);
   expect((await pa(["import", fileURLToPath(new URL("../../fixtures/import/moss-garden.html", import.meta.url))])).code).toBe(0);
   expect(await pa(["tag", "zzzzzzzz"])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^pa: no page with id zzzzzzzz/) });
+  for (const [command, why] of [["list", "list takes no arguments"], ["open", "open takes a page id, not a URL"]] as const) {
+    const res = await pa([command, "https://bob:s3cret@import.example/"]);
+    expect(res).toMatchObject({ code: 2, stdout: "", stderr: expect.stringContaining(`pa: ${why}`) });
+    expect(res.stderr).not.toContain("s3cret");
+  }
   expect(await pa(["search", "nothingwillmatchthis"])).toMatchObject({ code: 1, stderr: expect.stringContaining("no matches for nothingwillmatchthis") });
   const missing = test.info().outputPath("missing.html");
   const good = test.info().outputPath("good.html");
