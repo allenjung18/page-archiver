@@ -109,6 +109,42 @@ test("the popup saves the page as the tab had it, not as the server would fetch 
   }
 });
 
+test("a page whose elements are named like the properties a save reads is saved, its frames too", async () => {
+  test.setTimeout(120_000);
+  const pages: Record<string, string> = {
+    __pageArchiver: '<div id="__pageArchiver"></div>',
+    tagName: '<form><input name="tagName"></form>',
+    shadowRoot: '<fieldset name="shadowRoot" form="inner"><form id="inner"></form></fieldset>',
+  };
+  const origin = createHttpServer((req, res) => {
+    const name = req.url!.slice(1);
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(name === "frame" ? "<!doctype html><p>Text of the frame</p>" : `<!doctype html><title>${name}</title>${pages[name] ?? ""}<iframe src="/frame"></iframe>`);
+  });
+  await new Promise<void>((resolve) => origin.listen(0, "127.0.0.1", resolve));
+  const server = await startServer({ library: test.info().outputPath("library"), port: 0 });
+  const ext = await launchWithExtension();
+  try {
+    await ext.setServer(server.url);
+    for (const name of Object.keys(pages)) {
+      const page = await ext.context.newPage();
+      const url = `http://127.0.0.1:${(origin.address() as { port: number }).port}/${name}`;
+      await page.goto(url);
+      const popup = await ext.openPopup(await ext.tabId(page));
+      await popup.locator("#save").click();
+      await expect.soft(popup.locator("#status"), name).toHaveText(/^Saved ✓/, { timeout: 20_000 });
+      const saved = server.library.list().find((p) => p.url === url);
+      expect.soft(saved && readFileSync(server.library.pathOf(saved), "utf8"), `${name}: the frame's text`).toContain("Text of the frame");
+      await popup.close();
+    }
+  } finally {
+    await ext.close();
+    await server.close();
+    origin.close();
+    origin.closeAllConnections();
+  }
+});
+
 const count = (hay: string, needle: string | RegExp) => hay.split(needle).length - 1;
 
 const CHECKS: Record<string, (html: string) => void> = {

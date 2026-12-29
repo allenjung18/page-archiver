@@ -9,6 +9,7 @@ export default defineConfig({
       "@page-archiver/core/portable": fileURLToPath(new URL("./packages/core/src/portable.ts", import.meta.url)),
       "@page-archiver/core": src("core"),
       "@page-archiver/library": src("library"),
+      "@page-archiver/serializer": src("serializer"),
     },
   },
   test: {

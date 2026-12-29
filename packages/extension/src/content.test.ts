@@ -52,7 +52,7 @@ describe("the content script", () => {
       vi.stubGlobal("PageArchiverSerializer", { snapshot: () => ({ html: "<html></html>", baseUrl: "", url: "", title: "", manifest: [], fonts: [], warnings: [] }) });
       const win = Object.assign(new EventTarget(), {
         parent: null,
-        document: { fonts: { ready: new Promise(() => undefined) } },
+        document: Object.assign(Object.create({ fonts: { ready: new Promise(() => undefined) } }), { fonts: "an image named fonts" }),
         performance: { getEntriesByType: () => [] },
       }) as unknown as Window;
       let report: Awaited<ReturnType<ReturnType<typeof createContentApi>["snapshot"]>> | undefined;

@@ -1,4 +1,4 @@
-import type { Snapshot } from "@page-archiver/serializer";
+import { documentValue, nodeProperty, type Snapshot } from "@page-archiver/serializer";
 import type { ContentApi, FrameReport, MarkedFrame } from "./protocol.ts";
 
 export const FRAME_ATTRIBUTE = "data-page-archiver-frame";
@@ -11,9 +11,10 @@ export function frameElements(root: Document | ShadowRoot): HTMLIFrameElement[] 
   const out: HTMLIFrameElement[] = [];
   const walk = (node: Document | ShadowRoot | Element) => {
     for (const el of node.querySelectorAll("*")) {
-      const tag = el.tagName.toLowerCase();
+      const tag = el.localName;
       if (tag === "iframe" || tag === "frame") out.push(el as HTMLIFrameElement);
-      if (el.shadowRoot) walk(el.shadowRoot);
+      const shadow = nodeProperty(el, "shadowRoot");
+      if (shadow) walk(shadow);
     }
   };
   walk(root);
@@ -56,7 +57,7 @@ export function createContentApi(win: Window): ContentApi {
     },
     frameId: (nonce) => received.get(nonce) ?? null,
     async snapshot(nonce): Promise<FrameReport> {
-      const fonts = win.document.fonts?.ready.then(() => true) ?? Promise.resolve(true);
+      const fonts = documentValue(win.document, "fonts")?.ready.then(() => true) ?? Promise.resolve(true);
       const ready = await Promise.race([fonts, new Promise<boolean>((r) => setTimeout(() => r(false), FONTS_CAP_MS))]);
       const snap = PageArchiverSerializer.snapshot({ liveTab: true });
       if (!ready) snap.warnings = [...(snap.warnings ?? []), `web fonts not ready after ${FONTS_CAP_MS / 1000} s; captured anyway`];
@@ -71,4 +72,4 @@ export function createContentApi(win: Window): ContentApi {
 }
 
 const g = globalThis as { __pageArchiver?: ContentApi };
-if (typeof window !== "undefined" && !g.__pageArchiver) g.__pageArchiver = createContentApi(window);
+if (typeof window !== "undefined" && !Object.hasOwn(g, "__pageArchiver")) g.__pageArchiver = createContentApi(window);
