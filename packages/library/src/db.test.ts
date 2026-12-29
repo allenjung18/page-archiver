@@ -193,6 +193,12 @@ describe("a library.db that is not ours", () => {
     expect(warn.mock.calls[0]![0]).toContain(kept[0]);
   });
 
+  it("is refused when it has the tables of our index under another application id", () => {
+    lib.db.pragma("application_id = 7");
+    lib.close();
+    expect(() => openLibrary(lib.root).close()).toThrow(/not a page-archiver index/);
+  });
+
   it("does not catch an index of ours made before it carried an application id", () => {
     lib.db.pragma("application_id = 0");
     lib.db.exec("ANALYZE");
@@ -297,7 +303,7 @@ describe("an index that cannot be used", () => {
     expect(lib.list()).toHaveLength(2);
   });
 
-  it("is still set aside after the renames were cut short, though it can be read without its journal", () => {
+  it.each(["-journal", "-wal", "-shm"])("is still set aside after the renames were cut short, though it can be read without its %s", (suffix) => {
     lib.close();
     const header = readFileSync(dbPath()).subarray(0, 100);
     breakHeader(dbPath());
@@ -305,12 +311,13 @@ describe("an index that cannot be used", () => {
     probe.renames = 1;
     expect(() => openLibrary(lib.root).close()).toThrow("stopped here");
     probe.renames = Infinity;
+    const moved = join(lib.root, setAside()[0]!);
+    renameSync(moved, moved.replace(/-journal$/, suffix));
     overwrite(dbPath(), 0, header);
     lib = openLibrary(lib.root);
     expect(lib.list()).toHaveLength(2);
     const kept = setAside().sort();
-    expect(kept).toEqual([kept[0], `${kept[0]}-journal`]);
-    expect(kept[0]).not.toMatch(/-journal$/);
+    expect(kept).toEqual([kept[0], `${kept[0]}${suffix}`]);
   });
 
   it("names the lock file when that is what cannot be used", () => {
