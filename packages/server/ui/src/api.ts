@@ -1,13 +1,8 @@
-import type { Facets, PageRecord } from "@page-archiver/library";
+import type { Facets, PageRecord, VersionRef } from "@page-archiver/library";
+import type { Hit } from "@page-archiver/server";
 
-export type { Facet, Facets, PageRecord } from "@page-archiver/library";
-
-export interface Segment {
-  text: string;
-  hit: boolean;
-}
-
-export type Hit = PageRecord & { snippet: Segment[]; score: number };
+export type { Facet, Facets, PageRecord, VersionRef } from "@page-archiver/library";
+export type { Hit } from "@page-archiver/server";
 
 export interface Query {
   q: string;
@@ -16,12 +11,6 @@ export interface Query {
   since: string;
   until: string;
   all: boolean;
-}
-
-export interface VersionRef {
-  id: string;
-  capturedAt: string;
-  version: number;
 }
 
 const token = document.querySelector<HTMLMetaElement>('meta[name="pa-token"]')?.content ?? "";
