@@ -3,6 +3,7 @@ import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml, RefusedUrlError } from "@page-archiver/core";
 import { AlreadySavedError, LibraryError, openLibrary, type Library, type LibraryErrorKind, type PageRecord } from "@page-archiver/library";
@@ -331,12 +332,14 @@ describe("an error that leaves something to do", () => {
   const CASES: Record<LibraryErrorKind, { status: number; answer: string }> = {
     "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet: run pa reindex to add it" },
     "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
-    "tags-unlisted": { status: 500, answer: "the tags are saved, but not in the list yet: run pa reindex to add them" },
+    "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMED})` },
+    "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
     "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
+    "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder to repair" },
     "delete-unreadable": { status: 409, answer: `the page was not deleted: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMED})` },
     "delete-saving": { status: 409, answer: `the page was not deleted: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMED})` },
     "delete-many": { status: 409, answer: "the page was not deleted: more than one folder holds it; move all but one out of the library, then delete the page again (the output of pa serve names the folders)" },
-    "delete-mislabelled": { status: 409, answer: "the page was not deleted: a folder left by an earlier delete holds another page; move it as the output of pa serve says, delete the page again, then run pa reindex" },
+    "delete-mislabelled": { status: 409, answer: "the page was not deleted: a folder left by an earlier delete holds a different page than its name says; move it as the output of pa serve says, delete the page again, then run pa reindex" },
     "delete-undone": { status: 500, answer: "the page was not deleted, but the delete stopped partway: run pa reindex to put the page back, then delete it again" },
     "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },
     "delete-unerased": { status: 500, answer: "the page is deleted, but some of its files are not erased: run pa reindex to erase them" },
@@ -370,6 +373,16 @@ describe("an error that leaves something to do", () => {
     expect(await res.json()).toEqual({ error: CASES["delete-unreadable"].answer });
     expect(String(printed.mock.calls[0]![0])).toContain(page.dir);
     expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("answers a tag for a page whose folder cannot be read, and prints the folder", async () => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = tides();
+    writeFileSync(lib.pathOf(page, "meta.json"), "{ not json");
+    const res = await write("POST", `/api/pages/${page.id}/tags`, { add: ["x"] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: CASES["tag-unreadable"].answer });
+    expect(inspect(printed.mock.calls[0]![0])).toContain(page.dir);
   });
 });
 

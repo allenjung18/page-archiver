@@ -42,8 +42,10 @@ export class AlreadySavedError extends Error {
 export type LibraryErrorKind =
   | "saved-unlisted"
   | "save-gone"
+  | "save-unerased"
   | "tags-unlisted"
   | "tag-refused"
+  | "tag-unreadable"
   | "delete-unreadable"
   | "delete-saving"
   | "delete-many"
@@ -299,7 +301,12 @@ function listedTwin(db: Database.Database, root: string, meta: PageMeta): string
 function heldMeta(root: string, page: { id: string; dir: string }): PageMeta {
   const advice = "pa reindex lists each page under the folder that holds it";
   if (!isCaptureDir(page.dir)) throw new LibraryError("tag-refused", `not tagged: ${page.dir} is not a page's folder in this library; ${advice}`);
-  const meta = readMeta(root, page.dir);
+  let meta: PageMeta;
+  try {
+    meta = readMeta(root, page.dir);
+  } catch (err) {
+    throw new LibraryError("tag-unreadable", (err as Error).message, { cause: new Error(`${page.dir} cannot be read`, { cause: err }) });
+  }
   if (meta.id !== page.id) throw new LibraryError("tag-refused", `not tagged: ${page.dir} holds page ${meta.id}, not ${page.id}; ${advice}`);
   return meta;
 }
@@ -642,7 +649,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       try {
         if (ours) eraseMarked(root, dir);
       } catch (left) {
-        throw new Error(`${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
+        throw new LibraryError("save-unerased", `${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
       } finally {
         eraseMark(root, mark);
       }

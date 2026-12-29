@@ -608,6 +608,13 @@ describe("tags", () => {
     expect(lib.get(page.id).tags).toEqual(["sea"]);
   });
 
+  it("refuses a page whose meta.json is gone, in the words of the reader of it", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    rmSync(lib.pathOf(page, META_FILE));
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(failure("tag-unreadable", /^no meta\.json \(an unfinished capture\)$/));
+    expect(lib.get(page.id).tags).toEqual(["sea"]);
+  });
+
   it("refuses a page the index places outside the library's own folders, and changes nothing", () => {
     const page = lib.search("zanzibarite")[0]!;
     const outside = join(tmp, "outside");

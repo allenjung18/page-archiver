@@ -303,7 +303,7 @@ describe("a save whose files cannot all be written", () => {
       },
     };
     try {
-      await expect(lib.add({ ...archive, reader: full as never })).rejects.toThrow(/^no space left on device; 2026\/05\/kelp-in-winter-\w+ still holds part of the page: EACCES/);
+      await expect(lib.add({ ...archive, reader: full as never })).rejects.toMatchObject({ kind: "save-unerased", message: expect.stringMatching(/^no space left on device; 2026\/05\/kelp-in-winter-\w+ still holds part of the page: EACCES/) });
     } finally {
       chmodSync(month, 0o700);
     }
