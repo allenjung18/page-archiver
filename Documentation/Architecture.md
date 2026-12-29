@@ -125,9 +125,10 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 `pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI,
 the server and the extension: it refuses what is not http or https, a URL with a user name or a password, and a
 page of the server it is given (`capture`, the server and the extension give one; `importHtml` and the CLI's check
-of its arguments do not). `refuseEnd` checks the page's own address for the last two: where it was
+of its arguments do not). `refuseEnd` checks the page's own address in `capture`: where it was
 when its text was read, and where it is after the extras, since a page can redirect or move
-meanwhile; both come from the browser, as the page's `location` leaves the password out. Both throw `RefusedUrlError`,
+meanwhile; `capture` reads both from the browser, as the page's `location` leaves the password out
+(the extension's second check, on the snapshot's `location`, is for the server's pages only). Both throw `RefusedUrlError`,
 whose message never holds the URL; the server answers it with 400.
 
 ## What the serializer freezes (`packages/serializer/src/`)
