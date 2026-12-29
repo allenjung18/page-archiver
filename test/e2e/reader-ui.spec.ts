@@ -794,6 +794,14 @@ for (const { what, path, text } of [
   });
 }
 
+test("a failure the server does not explain is told in plain words", async ({ page }) => {
+  const s = await start();
+  await page.route(/\/api\/pages\?/, (route) => route.abort());
+  await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 502, body: "<html>Bad gateway</html>" }));
+  await page.goto(s.url);
+  await expect(page.getByRole("alert")).toHaveText(["List: the server did not answer", "Filters: the server answered with an error (502)"]);
+});
+
 test("a late filters reply does not replace a newer one", async ({ page }) => {
   const s = await start();
   const asked: Route[] = [];
