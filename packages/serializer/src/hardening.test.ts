@@ -343,6 +343,25 @@ describe("form state", () => {
       expect(snapshot().html).not.toContain("typed-secret");
     });
 
+    it("withholds a field its label marks as secret when its own getRootNode answers with another node", () => {
+      const { field } = labelled("Password");
+      field.getRootNode = () => document.createElement("i");
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
+    const prototypes = (node: object | null): object[] => (node ? [node, ...prototypes(Object.getPrototypeOf(node) as object | null)] : []);
+    it.each(
+      prototypes(document).slice(-2).flatMap((base) =>
+        ([["childNodes", []], ["nodeType", "input"], ["getAttribute", () => null], ["getRootNode", () => null]] as const).map(
+          ([name, value]) => [name, base.constructor.name, base, value] as const,
+        ),
+      ),
+    )("withholds a field its label marks as secret when the page adds %s to %s", (name, _owner, base, value) => {
+      labelled("Password");
+      replace(base, name, value);
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
     it.each([["childNodes", []], ["nodeType", "input"]])("withholds a field when an element in its label has its own %s", (name, value) => {
       const { label } = labelled("");
       const tag = `x-${crypto.randomUUID()}`;
