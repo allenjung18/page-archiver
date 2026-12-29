@@ -25,13 +25,18 @@ describe("snapshot: images", () => {
     expect(img.getAttribute("srcset")).toBe("/small.png 1x, /big.png 2x");
   });
 
-  it("falls back to a data-src pattern when the image never got a URL", () => {
-    document.body.innerHTML = `<img data-src="/later.png" alt="b">`;
+  it.each(["data-src", "data-lazy-src", "data-original", "data-lazyload"])("falls back to %s when the image never got a URL", (name) => {
+    document.body.innerHTML = `<base href="http://site.test/news/"><img ${name}=" later.png " alt="b">`;
     setCurrentSrc(document.querySelector("img")!, "");
     const snap = snapshot();
     const out = new DOMParser().parseFromString(snap.html, "text/html").querySelector("img")!;
-    expect(out.getAttribute("src")).toMatch(/\/later\.png$/);
-    expect(new URL(out.getAttribute("src")!).pathname).toBe("/later.png");
+    expect(out.getAttribute("src")).toBe("http://site.test/news/later.png");
+    expect(snap.manifest).toEqual(["http://site.test/news/later.png"]);
+  });
+
+  it("leaves a <picture> with no <img> as it is", () => {
+    document.body.innerHTML = `<picture><source srcset="/a.webp"></picture>`;
+    expect(snapshot().html).toContain(`<picture><source srcset="/a.webp"></picture>`);
   });
 
   it("collapses <picture> to its <img>", () => {
@@ -44,17 +49,23 @@ describe("snapshot: images", () => {
     expect(doc.querySelector("p > img")?.getAttribute("src")).toBe("http://site.test/a.webp");
   });
 
-  it("lists stylesheet hrefs as absolute URLs in the manifest", () => {
-    document.head.innerHTML = `<link rel="stylesheet" href="/css/site.css">`;
+  it.each([
+    ["a stylesheet", `<link rel="stylesheet" href="a.css">`, "href", "a.css"],
+    ["an icon", `<link rel="icon" href="a.png">`, "href", "a.png"],
+    ["a poster", `<video poster="a.png"></video>`, "poster", "a.png"],
+  ])("writes the URL of %s as an absolute one and lists it in the manifest", (_what, markup, name, file) => {
+    document.body.innerHTML = markup;
+    const video = document.querySelector("video");
+    if (video) Object.defineProperty(video, "poster", { value: `http://site.test/${file}` });
     const snap = snapshot();
-    const href = new DOMParser().parseFromString(snap.html, "text/html").querySelector("link")!.getAttribute("href")!;
-    expect(new URL(href).pathname).toBe("/css/site.css");
-    expect(snap.manifest).toContain(href);
+    const out = new DOMParser().parseFromString(snap.html, "text/html").querySelector(`[${name}]`)!;
+    expect(out.getAttribute(name)).toBe(`http://site.test/${file}`);
+    expect(snap.manifest).toEqual([`http://site.test/${file}`]);
   });
 
-  it("keeps data: URLs out of the manifest", () => {
-    document.body.innerHTML = `<img src="data:image/png;base64,AAAA" alt="">`;
-    setCurrentSrc(document.querySelector("img")!, "data:image/png;base64,AAAA");
+  it.each(["data:image/png;base64,AAAA", "blob:http://site.test/1234", "about:blank"])("keeps %s out of the manifest", (url) => {
+    document.body.innerHTML = `<img src="${url}" alt="">`;
+    setCurrentSrc(document.querySelector("img")!, url);
     expect(snapshot().manifest).toEqual([]);
   });
 });
