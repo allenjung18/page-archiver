@@ -93,6 +93,16 @@ describe("form state", () => {
     expect(Array.from(out.querySelectorAll("option")).map((x) => x.hasAttribute("selected"))).toEqual([false, false, false]);
   });
 
+  it("empties the copy of the chosen option that a customizable select shows, only when the select holds a secret", () => {
+    document.body.innerHTML = ["cc-exp-year", "country"]
+      .map((ac) => `<select autocomplete="${ac}"><button><selectedcontent><b>kept-or-not</b></selectedcontent></button><option>a</option></select><input class="after">`)
+      .join("");
+    document.querySelectorAll("input").forEach((x) => ((x as unknown as HTMLInputElement).value = "typed"));
+    const out = parsed(snapshot().html);
+    expect(Array.from(out.querySelectorAll("selectedcontent")).map((x) => x.innerHTML)).toEqual(["", "<b>kept-or-not</b>"]);
+    expect(Array.from(out.querySelectorAll("input.after")).map((x) => x.getAttribute("value"))).toEqual(["typed", "typed"]);
+  });
+
   it("writes the choice of an option that has no select around it", () => {
     document.body.innerHTML = `<datalist id="otp"><option id="o" value="a"></option></datalist>`;
     (document.getElementById("o") as unknown as HTMLOptionElement).selected = true;
@@ -113,7 +123,33 @@ describe("form state", () => {
     expect(parsed(snapshot().html).querySelector("input")!.getAttribute("value")).toBe("typed");
   });
 
-  it.each(["otp", "login_otp", "loginOTP", "otpCode", "otpcode", "OTPCode", "totp", "otp[0]", "otp1", "user.otp", "step2OTP"])(
+  it.each([
+    "otp",
+    "login_otp",
+    "loginOTP",
+    "otpCode",
+    "otpcode",
+    "OTPCode",
+    "totp",
+    "hotp",
+    "otp[0]",
+    "otp1",
+    "user.otp",
+    "step2OTP",
+    "OTPInput",
+    "OTPId",
+    "userOTPValue",
+    "TOTPSecret",
+    "MFAOtp",
+    "otps",
+    "inputOTPs",
+    "passWord",
+    "userPassWord",
+    "PassWd",
+    "pWd",
+    "cvV",
+    "cVc",
+  ])(
     "never writes a field named %s",
     (name) => {
       document.body.innerHTML = `<input name="${name}">`;

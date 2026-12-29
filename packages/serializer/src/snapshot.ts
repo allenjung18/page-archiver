@@ -1,7 +1,7 @@
 import { canvasToImage, readCanvas } from "./canvas.ts";
 import { collapsePicture, freezeImage } from "./images.ts";
 import { openShadowRoot, shadowTemplate } from "./shadow.ts";
-import { freezeFormState, planScroll } from "./state.ts";
+import { freezeFormState, inSecretSelect, planScroll } from "./state.ts";
 import { adoptedStyles, sheetDisabled, styleElementText } from "./styles.ts";
 
 export interface SnapshotOptions {
@@ -115,6 +115,9 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
       case "option":
       case "details":
         freezeFormState(le, ce);
+        break;
+      case "selectedcontent":
+        if (inSecretSelect(le)) w.after.push(() => ce.replaceChildren());
         break;
     }
     const scroll = planScroll(le);

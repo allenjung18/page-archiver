@@ -109,14 +109,16 @@ What the serializer freezes from the live page, not the HTML source:
   cross-origin image cannot be read; it stays empty and is reported.
 - **State**: typed values, checked boxes, selected options, open `<details>`, and the
   scroll position of scrolled boxes, restored without script through
-  `scroll-initial-target` where the browser supports it. The value of an `<input>` or
+  `scroll-initial-target` where the browser supports it. What a person typed in an `<input>` or
   `<textarea>`, and the choice made in a `<select>`, is never written into the archive's
   HTML when the field is a password or file input, when its `autocomplete` names a
   password, a one-time code or a payment card (`cc-*`), or when its `name` or `id` contains
-  `passw`, `pwd`, `cvc` or `cvv`, or has `otp` as a word of its own. Any other field is
-  written, whatever a person typed in it: a password shown as plain text by a "show
-  password" button, or a card number, in a field with none of these hints cannot be told
-  from an ordinary one. This rule covers the HTML only: the screenshot, PDF and MHTML
+  `passw`, `pwd`, `cvc` or `cvv`, or has `otp`, `totp`, `hotp` or `otpcode` as a word of
+  its own (`login_otp`, `otpCode`, `OTPInput`; not `smsotp` or `footprint`). Any other
+  field is written, whatever a person typed in it: a password shown as plain text by a
+  "show password" button, or a card number, in a field with none of these hints cannot be
+  told from an ordinary one. The `value` a page gives a checkbox, a radio button or a
+  button is the page's own and is kept. This rule covers the HTML only: the screenshot, PDF and MHTML
   copies record the page as the browser shows or serializes it.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.

@@ -2,7 +2,8 @@ const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
 const SECRET_AUTOCOMPLETE = new Set(["current-password", "new-password", "one-time-code"]);
-const SECRET_NAME = /passw|pwd|cvc|cvv|(?:^|[^a-z])t?otp(?:code)?(?![a-z])/i;
+const SECRET_NAME = /passw|pwd|cvc|cvv/i;
+const OTP_WORD = /(?:^|[^a-z])[ht]?otp(?:code)?s?(?![a-z])/i;
 
 function holdsSecret(input: Element, type: string): boolean {
   if (SECRET_INPUT_TYPES.has(type)) return true;
@@ -12,7 +13,14 @@ function holdsSecret(input: Element, type: string): boolean {
 }
 
 function namesSecret(name: string | null): boolean {
-  return SECRET_NAME.test((name ?? "").replace(/([a-z])([A-Z])/g, "$1 $2"));
+  const raw = name ?? "";
+  if (SECRET_NAME.test(raw)) return true;
+  return OTP_WORD.test(raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])(?=[A-Z][a-z])(?![A-Z]s)/g, "$1 "));
+}
+
+export function inSecretSelect(el: Element): boolean {
+  const select = el.closest("select");
+  return select !== null && holdsSecret(select, "");
 }
 
 export function freezeFormState(live: Element, clone: Element): void {
@@ -29,11 +37,9 @@ export function freezeFormState(live: Element, clone: Element): void {
     case "textarea":
       clone.textContent = holdsSecret(live, "") ? "" : (live as HTMLTextAreaElement).value;
       break;
-    case "option": {
-      const select = live.closest("select");
-      toggle(clone, "selected", !(select && holdsSecret(select, "")) && (live as HTMLOptionElement).selected);
+    case "option":
+      toggle(clone, "selected", !inSecretSelect(live) && (live as HTMLOptionElement).selected);
       break;
-    }
     case "details":
       toggle(clone, "open", (live as HTMLDetailsElement).open);
       break;
