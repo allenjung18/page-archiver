@@ -143,6 +143,13 @@ describe("dropCssCredentials", () => {
     ["a{b:url(//b.test)}@import'//bob:s3cret@a.test/i.css'", "a{b:url(//b.test)}@import'//a.test/i.css'"],
     [`p{background:url(" //bob:s3cret@a.test/i.png")}`, `p{background:url(" //a.test/i.png")}`],
     [`p:after{content:url("//bob:s3cret@a.test/i.png")}`, `p:after{content:url("//a.test/i.png")}`],
+    [`p{content:"x";--icon:"//bob:s3cret@a.test/i.png"}`, `p{content:"x";--icon:"//a.test/i.png"}`],
+    [`p{content:x}@import "//bob:s3cret@a.test/i.css";`, `p{content:x}@import "//a.test/i.css";`],
+    ["p{b:url(  //bob:s3cret@a.test/i.png)}", "p{b:url(  //a.test/i.png)}"],
+    ["@import ' //bob:s3cret@a.test/i.css';", "@import ' //a.test/i.css';"],
+    [`/* page content: fonts */ @import "//bob:s3cret@a.test/i.css";`, `/* page content: fonts */ @import "//a.test/i.css";`],
+    [`p{--content:"//bob:s3cret@a.test/i.png"}`, `p{--content:"//a.test/i.png"}`],
+    [`.content:hover,a[href="//bob:s3cret@a.test/"]{b:c}`, `.content:hover,a[href="//a.test/"]{b:c}`],
   ])("takes them out of %j", (text, clean) => {
     expect(css(text)).toBe(clean);
   });

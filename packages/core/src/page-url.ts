@@ -15,7 +15,7 @@ const GAP = String.raw`[\t\n\r]*`;
 const LINK = new RegExp(String.raw`^([^\w\\/]*(?:${[..."http"].join(GAP)}${GAP}(?:s${GAP})?:)?[\\/\t\n\r]*)[^\\/?#]*@`, "i");
 const noScheme = (end: string) => String.raw`[\\/]{2,})[^\s\\/?#"<>${end}]{0,1024}@${HOST}`;
 const SRCSET = new RegExp(String.raw`((?:^|\s)(?:[\d.e+-]+[wxh])?,*${noScheme("")}`, "gi");
-const CSS_STRING = String.raw`(?<!\bcontent\s*:[^;{}(]{0,200})`;
+const CSS_STRING = String.raw`(?<!(?<![\w.#-])content\s*:[^;{}(*]{0,200})`;
 const CSS = [String.raw`(url\(\s*${noScheme("'()")}`, String.raw`(${CSS_STRING}"\s*${noScheme("")}`, String.raw`(${CSS_STRING}'\s*${noScheme("'")}`].map((form) => new RegExp(form, "gi"));
 const ENCODED = new RegExp(String.raw`(https?(?::|%3A)(?:/|%2F){2})(?:[^\s\\/?#"<>&%]|%(?!2F|3F|23)[0-9A-F]{2}){0,1024}(?:@|%40)${HOST}`, "gi");
 

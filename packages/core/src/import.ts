@@ -70,7 +70,7 @@ export interface ImportOptions {
   source?: string | undefined;
 }
 
-const CSS_ATTRIBUTE = /^(style|fill|stroke|filter|mask|clip-path|cursor|marker(-\w+)?)$/;
+const TEXT_ATTRIBUTE = /^(title|alt|aria-label|placeholder|value|content)$/;
 
 export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const header = readSavedHeader(html);
@@ -90,10 +90,13 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
       (value, name) => {
-        if (name === "srcdoc") return serializeDocument(cleanDocument(value));
+        if (name.endsWith("srcdoc")) {
+          const cleaned = serializeDocument(cleanDocument(value));
+          return cleaned === serializeDocument(parseDocument(value)) ? value : cleaned;
+        }
         const link = dropLinkCredentials(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
-        return CSS_ATTRIBUTE.test(name) ? dropCssCredentials(link, hosts) : link;
+        return name === "style" || (/url\(/i.test(link) && !TEXT_ATTRIBUTE.test(name)) ? dropCssCredentials(link, hosts) : link;
       },
     );
     return page;
