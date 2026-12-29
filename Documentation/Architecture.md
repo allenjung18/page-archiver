@@ -360,7 +360,7 @@ inlined or set aside with the rest of the document (`inlineAnimation`, above). `
   sha256 of the file with the hash's own value zeroed (`finalizeStamp`); `verifyStamp` checks
   it, `readStamp` reads the metas back. All three look only at the metas `<head>` begins with
   (`ownMetas`), tag by tag and no further than the hash, so a stamp quoted in a comment, an attribute or the body is never taken for the file's own.
-  A file in which another program put anything but a comment or another `<meta>` before them has no stamp.
+  A file in which another program put anything but white space, a comment, a doctype or another `<meta>` before them has no stamp.
 - Served and tested under `ARCHIVE_CSP` (`packages/core/src/archive.ts`):
   `default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src about:; form-action 'none'; base-uri 'none'; sandbox allow-scripts`.
   Anything left pointing at the network is refused by the browser and seen as a violation.
