@@ -396,15 +396,16 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`); `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
-  none holds it and some folder cannot be read, the delete is refused; if none holds it and all can
-  be read, only the rows go. In one write transaction it renames the folder to
-  `.deleting-<id>-<time>`, which the scan never reads, and drops its rows. If that fails, the folder
-  is renamed back before the lock is freed. Once it is committed, the folder is renamed to
+  none holds it and the `meta.json` of some capture folder cannot be read, or if more than one folder
+  holds it, the delete is refused; if none holds it and all can be read, only the rows go. In one
+  write transaction it renames the folder to `.deleting-<id>-<time>`, which the scan never reads,
+  and drops its rows. If that fails, the folder is renamed back, before the lock is freed unless
+  SQLite has already rolled back. Once it is committed, the folder is renamed to
   `.deleted-<id>-<time>` and erased. Only a `.deleted-*` folder is ever erased: the index can be
   rebuilt at any time, so a page missing from it proves nothing. What a killed delete left is settled
-  by the next open (unless another process is writing) or reindex: `.deleted-*` is erased,
-  `.deleting-*` is put back and indexed. One that cannot be put back is kept, and each reindex
-  reports it.
+  by the next open (unless another process is using the index) or reindex: `.deleted-*` is erased,
+  `.deleting-*` is indexed if the index has lost it and then, once that is committed, put back. One
+  that cannot be put back is kept, each reindex reports it, and deleting its page again erases it.
 
 ## The server (`packages/server/src/`)
 
