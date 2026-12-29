@@ -142,8 +142,12 @@ describe("a URL where none belongs", () => {
     ["reindex", () => parseLibraryArgs("reindex", ["https://bob:s3cret@a.test/"]), /^reindex takes no arguments\n/],
     ["serve", () => parseServeArgs(["https://bob:s3cret@a.test/"]), /^serve takes no arguments\n/],
     ["open", () => parseLibraryArgs("open", ["https://bob:s3cret@a.test/"]), /^open takes a page id, not a URL/],
-    ["open, with no scheme", () => parseLibraryArgs("open", ["bob:s3cret@a.test"]), /^open takes a page id, not a URL/],
+    ["open, with a path", () => parseLibraryArgs("open", ["a.test/k?token=s3cret"]), /^open takes a page id, not a URL/],
+    ["open, with a user name", () => parseLibraryArgs("open", ["s3cret@a.test"]), /^open takes a page id, not a URL/],
+    ["open, with a port", () => parseLibraryArgs("open", ["s3cret.test:80"]), /^open takes a page id, not a URL/],
     ["tag", () => parseLibraryArgs("tag", ["https://bob:s3cret@a.test/", "kelp"]), /^tag takes a page id, not a URL/],
+    ["list --limit", () => parseLibraryArgs("list", ["--limit", "https://bob:s3cret@a.test/"]), /^--limit takes a whole number above 0\n/],
+    ["serve --port", () => parseServeArgs(["--port", "https://bob:s3cret@a.test/"]), /^--port takes a port number/],
   ])("is refused by %s and not repeated", (_, run, why) => {
     let message = "";
     try {

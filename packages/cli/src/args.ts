@@ -170,7 +170,7 @@ function filters(command: "list" | "search", values: { [k: string]: string | boo
   if (typeof values["since"] === "string") out.since = values["since"];
   if (typeof values["until"] === "string") out.until = values["until"];
   if (typeof values["limit"] === "string") {
-    if (!/^[1-9]\d*$/.test(values["limit"])) throw new UsageError(`--limit takes a whole number above 0: ${values["limit"]}\n${LIBRARY_USAGE[command]}`);
+    if (!/^[1-9]\d*$/.test(values["limit"])) throw new UsageError(`--limit takes a whole number above 0\n${LIBRARY_USAGE[command]}`);
     out.limit = Number(values["limit"]);
   }
   return out;
@@ -249,7 +249,7 @@ export function parseServeArgs(argv: string[]): ServeArgs {
   const out: ServeArgs = { open: !values["no-open"] };
   if (values.library) out.library = values.library;
   if (values.port !== undefined) {
-    if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new UsageError(`--port takes a port number (0 for any free one): ${values.port}\n${SERVE_USAGE}`);
+    if (!/^\d{1,5}$/.test(values.port) || Number(values.port) > 65535) throw new UsageError(`--port takes a port number (0 for any free one)\n${SERVE_USAGE}`);
     out.port = Number(values.port);
   }
   return out;
