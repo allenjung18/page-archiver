@@ -124,7 +124,7 @@ it("every save and re-capture that outlasts the wait is counted, and one that en
 
 it("a listed save whose client has not read the answer when the wait ends is not counted", async () => {
   await start(50);
-  warnings = ["slow ".repeat(1_000_000)];
+  warnings = ["slow ".repeat(2_000_000)];
   const sending = request(`${server.url}api/save`, { method: "POST", headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" } });
   const answered = new Promise<IncomingMessage>((resolve) => sending.on("response", resolve));
   sending.end(JSON.stringify({ url: PAGE }));
@@ -136,7 +136,7 @@ it("a listed save whose client has not read the answer when the wait ends is not
   res.resume();
   expect(await broken).toBeInstanceOf(Error);
   expect(lib.list()).toHaveLength(1);
-});
+}, 20_000);
 
 it("a slow client gets the whole answer to a save that was running", async () => {
   await start();
