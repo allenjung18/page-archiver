@@ -30,8 +30,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const res = await fetch(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).catch(() => {
     throw new Error("the server did not answer");
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new ApiError(data.error ?? `the server answered with an error (${res.status})`, res.status);
+  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok) throw new ApiError(data?.error ?? `the server answered with an error (${res.status})`, res.status);
+  if (data === null) throw new Error("the server's answer could not be read");
   return data;
 }
 

@@ -767,8 +767,11 @@ test("the list's error and the filters' error are shown and cleared apart", asyn
   await page.route(facets, fail("no filters today"));
   await button(page, "Try again").click();
   await expect(alerts).toHaveText(["List: disk is full", "Filters: no filters today"]);
-  await page.route(list, (route) => route.continue());
+  const lateList = await hold(page, list);
+  await alerts.last().evaluate((e) => e.setAttribute("data-heard", ""));
   await button(page, "Try again").last().click();
+  await expect(alerts.last(), "the filters have failed again").not.toHaveAttribute("data-heard");
+  await lateList.release();
   await expect(results(page)).toHaveCount(6);
   await expect(alerts).toHaveText(["Filters: no filters today"]);
 });
@@ -794,12 +797,36 @@ for (const { what, path, text } of [
   });
 }
 
+test("typing while the list keeps failing leaves its alert alone", async ({ page }) => {
+  const s = await start();
+  let asked = 0;
+  await page.route(/\/api\/(pages|search)\?/, (route) => {
+    asked++;
+    return route.fulfill({ status: 500, json: { error: "database is locked" } });
+  });
+  await page.goto(s.url);
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText("List: database is locked");
+  await alert.evaluate((e) => e.setAttribute("data-heard", ""));
+  for (const typed of ["b", "br"]) {
+    const before = asked;
+    await page.getByRole("searchbox").fill(typed);
+    await expect.poll(() => asked).toBe(before + 1);
+    await expect(button(page, "Try again")).toBeVisible();
+  }
+  await expect(alert).toHaveAttribute("data-heard");
+});
+
 test("a failure the server does not explain is told in plain words", async ({ page }) => {
   const s = await start();
   await page.route(/\/api\/pages\?/, (route) => route.abort());
   await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 502, body: "<html>Bad gateway</html>" }));
   await page.goto(s.url);
   await expect(page.getByRole("alert")).toHaveText(["List: the server did not answer", "Filters: the server answered with an error (502)"]);
+  await page.route(/\/api\/pages\?/, (route) => route.fulfill({ status: 200, body: "[{" }));
+  await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 200, json: null }));
+  await button(page, "Try again").first().click();
+  await expect(page.getByRole("alert")).toHaveText(["List: the server's answer could not be read", "Filters: the server's answer could not be read"]);
 });
 
 test("a late filters reply does not replace a newer one", async ({ page }) => {
@@ -936,6 +963,25 @@ test("a page the archive no longer has says so and cannot be tried again", async
   await button(page, "Try again").click();
   await expect(page.getByRole("alert")).toHaveText(GONE);
   await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  await expect(page.locator(".viewer .error"), "the focus of the button that went is on the message").toBeFocused();
+
+  await page.unroute(path);
+  await row(page, SOURDOUGH).click();
+  await expect(heading(page), "a page that is back opens from its row").toHaveText(SOURDOUGH);
+});
+
+test("opening a page deleted elsewhere takes it off the list and leaves the focus alone", async ({ page, request }) => {
+  const s = await start();
+  await openApp(page, s);
+  await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  expect((await request.delete(`${s.url}api/pages/${p.id}`, { headers: { Authorization: `Bearer ${s.token}` } })).ok()).toBe(true);
+  await page.getByRole("searchbox").focus();
+  await row(page, SOURDOUGH).evaluate((e: HTMLElement) => e.click());
+  await expect(page.getByRole("alert")).toHaveText(GONE);
+  await expect(results(page)).toHaveCount(5);
+  await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags"]);
+  await expect(page.getByRole("searchbox")).toBeFocused();
 });
 
 test("a late failed read of the open page does not replace a newer one", async ({ page }) => {

@@ -43,22 +43,23 @@ function FacetOptions({ facets, value }: { facets: Facet[]; value: string }) {
 interface LoadError {
   message: string;
   retrying: boolean;
-  failures: number;
-  gone: boolean;
+  attempt: number;
+  gone?: boolean;
+  takesFocus?: boolean;
 }
 
 const GONE = "This page is no longer in the archive.";
 
 const retrying = (error: LoadError | null) => error && { ...error, retrying: true };
 
-const failedWith =
-  (message: string, gone = false) =>
-  (last: LoadError | null): LoadError => ({ message, gone, retrying: false, failures: (last?.failures ?? 0) + 1 });
-
 function Failure({ error, what, onRetry }: { error: LoadError; what?: string; onRetry: () => void }) {
+  const box = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error.takesFocus) box.current?.focus();
+  }, [error.takesFocus]);
   return (
-    <p className="error">
-      <span key={error.failures} role="alert">
+    <p className="error" ref={box} tabIndex={-1}>
+      <span key={error.attempt} role="alert">
         {what && `${what}: `}
         {error.message}
       </span>{" "}
@@ -165,10 +166,11 @@ interface ViewerProps {
   onView: (view: View) => void;
   onOpen: (id: string, key: string) => void;
   onRetry: () => void;
+  onGone: () => void;
   onJob: (page: PageRecord, label: string, job: Job) => void;
 }
 
-function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: ViewerProps) {
+function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onGone, onJob }: ViewerProps) {
   const [data, setData] = useState<{ page: PageRecord; versions: VersionRef[] } | null>(null);
   const [failure, setFailure] = useState<LoadError | null>(null);
   const [confirming, setConfirming] = useState<boolean | null>(null);
@@ -189,13 +191,16 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: 
       .catch((e: Error) => {
         if (!live) return;
         const gone = e instanceof api.ApiError && e.status === 404;
-        if (gone) setData(null);
-        setFailure(failedWith(gone ? GONE : e.message, gone));
+        const takesFocus = gone && !!document.activeElement?.closest(".viewer");
+        setFailure({ message: gone ? GONE : e.message, retrying: false, attempt: generation, gone, takesFocus });
+        if (!gone) return;
+        setData(null);
+        onGone();
       });
     return () => {
       live = false;
     };
-  }, [id, generation, onView]);
+  }, [id, generation, onView, onGone]);
 
   const failed = failure && <Failure error={failure} onRetry={onRetry} />;
   if (!data) return <section className="viewer empty">{failed || "Loading…"}</section>;
@@ -324,6 +329,7 @@ export function App() {
   const [listError, setListError] = useState<LoadError | null>(null);
   const [facetsError, setFacetsError] = useState<LoadError | null>(null);
   const [generation, setGeneration] = useState(0);
+  const [pagesGone, setPagesGone] = useState(0);
 
   const main = useRef<HTMLElement>(null);
   const noticeBox = useRef<HTMLDivElement>(null);
@@ -333,8 +339,10 @@ export function App() {
   }, [notices]);
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
+  const pageGone = useCallback(() => setPagesGone((n) => n + 1), []);
 
   const open = (id: string, key: string) => {
+    if (id === selected) refresh();
     setSelected(id);
     setNotices((n) => ({ [key]: n[key] }));
     main.current?.scrollIntoView();
@@ -372,14 +380,14 @@ export function App() {
         .catch((e: Error) => {
           if (!live) return;
           setResults((r) => (r?.query === query ? r : null));
-          setListError(failedWith(e.message));
+          setListError({ message: e.message, retrying: false, attempt: generation });
         });
     }, query.q ? 150 : 0);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [query, generation]);
+  }, [query, generation, pagesGone]);
 
   useEffect(() => {
     let live = true;
@@ -391,11 +399,11 @@ export function App() {
         setFacets(f);
         setFacetsError(null);
       })
-      .catch((e: Error) => live && setFacetsError(failedWith(e.message)));
+      .catch((e: Error) => live && setFacetsError({ message: e.message, retrying: false, attempt: generation }));
     return () => {
       live = false;
     };
-  }, [generation]);
+  }, [generation, pagesGone]);
 
   return (
     <div className="app">
@@ -443,7 +451,7 @@ export function App() {
           )}
         </div>
         {selected ? (
-          <Viewer key={selected} id={selected} generation={generation} view={view} jobs={jobs} onView={setView} onOpen={open} onRetry={refresh} onJob={(page, label, job) => void runJob(page, label, job)} />
+          <Viewer key={selected} id={selected} generation={generation} view={view} jobs={jobs} onView={setView} onOpen={open} onRetry={refresh} onGone={pageGone} onJob={(page, label, job) => void runJob(page, label, job)} />
         ) : (
           <section className="viewer empty">Choose a page to read it.</section>
         )}
