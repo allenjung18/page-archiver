@@ -154,7 +154,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
       recorder,
       resourceCap: opts.resourceCap ?? DEFAULT_RESOURCE_CAP,
       totalCap: opts.totalCap ?? DEFAULT_TOTAL_CAP,
-      fallback: (u) => fetchForPage(page.context().request, u, { pageUrl: snap.url || parsed.href, server: opts.server }),
+      fallback: (u) => fetchForPage(page.context().request, u, { pageUrl: tree.url, server: opts.server }),
     });
 
     const assembled = await assemble({ tree, sourceUrl: parsed.href, capturedAt, captureId: id, resolver, fetched: (u) => recorder.has(u), requested: (u) => recorder.saw(u), warnings });

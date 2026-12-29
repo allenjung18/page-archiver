@@ -73,8 +73,10 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    a miss (or an unusable recording that can be fetched again) is fetched through
    `page.context().request` with the page's cookies (`fetchForPage`, the `fallback` in
    `capture`). That fetch runs from Node, outside the browser's private-network checks, so every
-   hop is checked first by `refusal` (`hosts.ts`, the same rules as the extension's, below): a
-   loopback, private-network, link-local or unspecified host other than the page's own, and the
+   hop is checked first by `refusal` (`hosts.ts`, the same rules as the extension's, below). The
+   page's own host is the one in the browser's address for the top frame (`FrameCapture.url`),
+   never the snapshot's `url`, which the page's scripts can change. A loopback,
+   private-network, link-local or unspecified host other than the page's own, and the
    library server (`CaptureOptions.server`: the server passes its own address, `pa save` the
    default one, `DEFAULT_PORT`, so a server on another port is refused only as any loopback
    host other than the page's own is) by any loopback name, are refused, before the fetch and at each redirect, which is

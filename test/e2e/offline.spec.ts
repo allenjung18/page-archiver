@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { expect, test, type Browser, type Route } from "@playwright/test";
@@ -385,6 +387,65 @@ for (const [fixture, spec] of Object.entries(FIXTURES)) {
     expect(diff.ratio, diff.detail).toBeLessThanOrEqual(spec.maxDiff ?? MAX_DIFF);
   });
 }
+
+test("the browser, not the page, says which host a page's resources are checked against", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const secretSvg = '<svg xmlns="http://www.w3.org/2000/svg"><title>fake-token-4711</title></svg>';
+  const pages = new Map<string, string>();
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    const page = pages.get(req.url!);
+    if (page === undefined) asked.push(`http://${req.headers.host}${req.url}`);
+    res.writeHead(200, { "content-type": page === undefined ? "image/svg+xml" : "text/html; charset=utf-8" });
+    res.end(page ?? secretSvg);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const own = `http://127.0.0.1:${port}`;
+  const other = `http://localhost:${port}`;
+  const site = "http://public.test";
+  const routed = {
+    newContext: async (options: Parameters<Browser["newContext"]>[0]) => {
+      const context = await browser.newContext(options);
+      await context.route(`${site}/**`, (route) => route.fulfill({ contentType: "text/html", body: pages.get(new URL(route.request().url()).pathname) ?? "" }));
+      return context;
+    },
+  } as unknown as Browser;
+  const hidden = (host: string) => (n: number) => `<img loading="lazy" style="display:none" src="${host}/secret-${n}.svg" alt="">`;
+  const lying = (url: string) => (n: number) => `<script>
+    const keys = Object.keys;
+    Object.keys = (o) => {
+      if (o && "baseUrl" in o && "html" in o) o.url = ${JSON.stringify(url)};
+      return keys(o);
+    };</script>${hidden(other)(n)}`;
+  const mine = hidden(own);
+  const cases: Array<[what: string, origin: string, body: (n: number) => string, fetched: boolean, frame?: (n: number) => string]> = [
+    ["an honest page", own, hidden(other), false],
+    ["a page that names the other host as its own", own, lying(`${other}/`), false],
+    ["a page that gives no address", own, lying("no address"), false],
+    ["a public page", site, lying(`${other}/`), false],
+    ["a frame of the page's host", own, (n) => `<iframe src="${own}/frame-${n}"></iframe>`, false, lying(`${other}/`)],
+    ["a frame of the other host", own, (n) => `<iframe src="${other}/frame-${n}"></iframe>`, false, lying(`${other}/`)],
+    ["a page's own image", own, mine, true],
+    ["a page's own image after pushState", own, (n) => `${mine(n)}<script>history.pushState(null, "", "/moved?a=1#b")</script>`, true],
+    ["a page's own image in a srcdoc frame", own, (n) => `<iframe srcdoc='${mine(n)}'></iframe>`, true],
+    ["a page's own image in an about:blank frame", own, (n) => `<iframe id="blank"></iframe><script>blank.contentDocument.body.innerHTML = '${mine(n)}'</script>`, true],
+  ];
+  const save = async ([what, origin, body, fetched, frame]: (typeof cases)[number], n: number) => {
+    pages.set(`/page-${n}`, `<!doctype html><title>A page</title><p>Text</p>${body(n)}`);
+    if (frame) pages.set(`/frame-${n}`, `<!doctype html>${frame(n)}`);
+    const archive = await capture(`${origin}/page-${n}`, { browser: routed });
+    const refused = archive.warnings.filter((w) => w === `${other}/secret-${n}.svg: fetch failed (refused: a loopback address other than the page's own host); set aside`).length;
+    const got = { asked: asked.filter((a) => a.endsWith(`/secret-${n}.svg`)), refused, kept: archive.html.includes(Buffer.from(secretSvg).toString("base64")) };
+    expect.soft(got, what).toEqual(fetched ? { asked: [`${own}/secret-${n}.svg`], refused: 0, kept: true } : { asked: [], refused: 1, kept: false });
+  };
+  try {
+    await Promise.all(cases.map(save));
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
 
 interface Box {
   x: number;
