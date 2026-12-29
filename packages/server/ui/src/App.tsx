@@ -314,7 +314,9 @@ export function App() {
   const main = useRef<HTMLElement>(null);
   const noticeBox = useRef<HTMLDivElement>(null);
 
-  useEffect(() => noticeBox.current?.scrollTo(0, 0), [notices]);
+  useEffect(() => {
+    noticeBox.current?.scrollTo(0, 0);
+  }, [notices]);
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
 

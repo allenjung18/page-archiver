@@ -580,6 +580,13 @@ test("the count, an empty result and a running job are written into regions that
 
 test("a page opened in a narrow window is scrolled into view", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 500 });
+  await page.addInitScript(() => {
+    const scrollTo = Element.prototype.scrollTo as (...args: unknown[]) => void;
+    Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) {
+      scrollTo.apply(this, args);
+      return Promise.resolve() as unknown as undefined;
+    };
+  });
   const s = await start();
   await openApp(page, s);
   const captureOf = (title: string) => hold(page, new RegExp(`${s.pages.find((x) => x.title === title)!.id}/recapture$`));
@@ -609,6 +616,10 @@ test("a page opened in a narrow window is scrolled into view", async ({ page }) 
   expect(await notices.evaluate((el) => ((el.scrollTop = 80), el.scrollTop)), "a long notice can be scrolled").toBe(80);
   await other.release((route) => route.fulfill({ status: 500, json: { error: "disk full" } }));
   await expect(page.getByText(`${NIGHT_TRAIN}: disk full`), "a new error is seen however far the notices are scrolled").toBeInViewport();
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.getByText(`${NIGHT_TRAIN}: disk full`), "a notice stays in view in a wide, short window").toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 700, height: 500 });
   await open(page, MOSS);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(heading(page)).toBeInViewport();

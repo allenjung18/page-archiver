@@ -124,6 +124,9 @@ input[type="search"] {
 }
 
 .notices {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   max-height: 30vh;
   overflow-y: auto;
   flex: none;
@@ -339,7 +342,6 @@ iframe {
   .notices {
     position: fixed;
     inset: auto 0 0;
-    z-index: 1;
   }
 
   .notices:not(:empty) {
