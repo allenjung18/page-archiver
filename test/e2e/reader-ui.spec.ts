@@ -602,6 +602,8 @@ test("a page opened in a narrow window is scrolled into view", async ({ page }) 
   await page.evaluate(() => window.scrollTo(0, 0));
   await captures.release((route) => route.fulfill({ status: 500, json: { error: "the site hung up\n".repeat(60) } }));
   await expect(page.getByRole("alert"), "a notice is seen from the page list").toBeInViewport();
+  await open(page, SOURDOUGH);
+  expect(Math.round((await page.getByRole("main").boundingBox())!.y), "a page opened again under its notice starts at the top of the window").toBe(0);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(page.getByRole("alert"), "a notice is seen from the end of the page").toBeInViewport();
   const notices = page.locator(".notices");
@@ -623,6 +625,22 @@ test("a page opened in a narrow window is scrolled into view", async ({ page }) 
   await open(page, MOSS);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(heading(page)).toBeInViewport();
+});
+
+test("a control that takes focus is not behind the notice in a wide, short window", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await openApp(page, await start());
+  const captures = await hold(page, /\/recapture$/);
+  await open(page, SOURDOUGH);
+  await button(page, "Re-capture").click();
+  await captures.release((route) => route.fulfill({ status: 500, json: { error: "the site hung up\n".repeat(60) } }));
+  await expect(page.getByRole("alert")).toBeVisible();
+  const control = button(page, "Reader");
+  const clear = () => control.evaluate((el) => el.getBoundingClientRect().top >= document.querySelector(".notices")!.getBoundingClientRect().bottom);
+  await control.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 20));
+  expect(await clear(), "the page can be scrolled until the notice covers the control").toBe(false);
+  await control.focus();
+  await expect.poll(clear, "the control in use is not behind the notice").toBe(true);
 });
 
 test("a long title with no spaces stays inside the window", async ({ page }) => {

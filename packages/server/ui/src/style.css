@@ -133,6 +133,10 @@ input[type="search"] {
   background: var(--panel);
 }
 
+html:has(.notices > .error) {
+  scroll-padding-top: 30vh;
+}
+
 .notices > .error,
 .viewer > .error {
   margin: 0;
@@ -349,7 +353,7 @@ iframe {
   }
 
   html:has(.notices > .error) {
-    scroll-padding-bottom: 30vh;
+    scroll-padding: 0 0 30vh;
   }
 
   .app:has(.notices > .error) {
