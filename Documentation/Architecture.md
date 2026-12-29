@@ -444,7 +444,7 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   `findPage` takes an id or a unique prefix. `listFacets` counts under a site what its filter
   lists, so a page with a name counts under its host too when the host is listed.
 - **Versions** (`versions.ts`): captures of one URL (`urlKey`: the fragment ignored) are its
-  versions, numbered from the captures' URLs and times every time they are read
+  versions, numbered from the captures' URLs and times, and by id within one millisecond, every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Errors with a next step** (`LibraryError`, `library.ts`): a save, tag change or delete that
   stopped halfway, or that the library refuses over the state of a folder, mostly throws one with a
@@ -470,9 +470,10 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
-  error says so if that fails. The same transaction names the version captured before the new one in its `versionOf`, and gives it the tags of the version before it as it is
+  error says so if that fails. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
   then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read or names another page, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
   later, by settling its `.saving-` file, goes the same way, with what the `.json` file holds: tags changed since on the version before it, or on the page itself, are kept as they were changed. It takes the tags of the version just before it, or of the one it began from if that is dated later; only while its process still runs does it take those of the latest one, as that process would (`fromLatest`).
+  When the one it began from was captured in the same millisecond, it takes that one's tags, whichever of the two is numbered first.
   `carryOver` writes the outcome back to the `.json` file (`lost`: the tags taken off the page), so it can run again if the transaction fails. The page keeps the tags and `versionOf` its `meta.json` holds when there is no such file, when it cannot be read, and when the version it began from has a folder but is not in the index, as after a reindex that could not read it. A settled save that turns out to be a copy of a listed page gives that page the tags of its own, in a transaction before the one that drops its folder, so a failed commit loses none of them. `tag`
   refuses a page whose folder is not one of the library's or whose `meta.json` names another page, and changes nothing (`heldMeta`); otherwise it
   reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction, so two processes tagging one page

@@ -353,9 +353,10 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const began = db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from) as Omit<VersionRef, "version"> | undefined;
   if (from && !began && folderEnding(root, from)) return;
   const meta = readMeta(root, dir);
-  const prev = began?.capturedAt === meta.capturedAt ? began : previousVersion(db, meta.url, meta.capturedAt, meta.id, saver === "here" ? "~" : meta.id);
+  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, meta.id);
+  const near = began?.capturedAt === meta.capturedAt ? began : saver === "here" ? previousVersion(db, meta.url, meta.capturedAt, meta.id) : prev;
   const latest = fromLatest && saver !== "gone" ? previousVersion(db, meta.url, LATEST, meta.id) : null;
-  const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : prev);
+  const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
   const now = source ? tagsNow(db, root, source.id) : [];
   const { own, lost } = changesSince(meta, carried);
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));

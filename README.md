@@ -202,8 +202,8 @@ index, delete it as well. `library.db.lock` is a small file that holds no data; 
 commands from doing that rename at once.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
-one URL (its fragment ignored) are numbered 1, 2, … in capture order, and each new capture's
-`meta.json` names the one before it in `versionOf`. `list` and `search` show each page's
+one URL (its fragment ignored) are numbered 1, 2, … in capture order (by id when two were captured
+in the same millisecond), and each new capture's `meta.json` names the one before it in `versionOf`. `list` and `search` show each page's
 newest version; `--all` shows every version.
 
 ```

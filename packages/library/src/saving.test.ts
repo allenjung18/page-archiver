@@ -110,7 +110,7 @@ describe("a save cut off before the page was listed", () => {
   it("is the version before the next capture of its URL", async () => {
     await saveCutOffBeforeTheIndex();
     lib.close();
-    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page("Captured again."), { url, versionOf: opts?.versionOf }) });
+    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page("Captured again.").replace("2026-05-01", "2026-06-01"), { url, versionOf: opts?.versionOf }) });
     unlist(lib.list()[0]!);
     const { archive, page: next } = await lib.save(URL_);
     expect(next.versions).toBe(2);
@@ -481,16 +481,21 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(lib.get(second.id)).toMatchObject({ tags: ["sea", "a", "b"], versionOf: first.id });
   });
 
-  it.each([
+  describe.each([
     ["a capture", (saver: Library) => saver.save(URL_, { tags: ["new"] })],
     ["an import", (saver: Library) => saver.importHtml(dated("2026-05-01", "Kelp, later."), { tags: ["new"] })],
-  ])("is a version of the one it began from when that one was captured in the same millisecond: %s", async (_, save) => {
-    lib.remove(v1.id);
-    const last = await lib.add(importHtml(page(), { id: "zzzzzzzzzzzz", tags: ["sea"] }));
-    const v2 = await cutOff(save, "2026-05-01");
-    lib.tag(last.id, ["added"], ["sea"]);
-    reopen();
-    expect(lib.get(v2.id)).toMatchObject({ versionOf: last.id, tags: ["added", "new"] });
+  ])("%s", (_, save) => {
+    it.each([
+      ["000000000000", { version: 2, versionOf: "000000000000" }],
+      ["zzzzzzzzzzzz", { version: 1, versionOf: null }],
+    ])("has the tags of the one it began from, captured in the same millisecond, and its place by id: %s", async (id, place) => {
+      lib.remove(v1.id);
+      const began = await lib.add(importHtml(page(), { id, tags: ["sea"] }));
+      const v2 = await cutOff(save, "2026-05-01");
+      lib.tag(began.id, ["added"], ["sea"]);
+      reopen();
+      expect(lib.get(v2.id)).toMatchObject({ ...place, tags: ["added", "new"] });
+    });
   });
 
   it.each(settles.slice(1))("keeps the tags and the version it began with when the one before it cannot be read: %s", async (_, settle) => {
@@ -1004,17 +1009,22 @@ describe("the same page imported twice at once", () => {
     expect(archive.meta).toEqual(JSON.parse(readFileSync(join(root, saved.dir, META_FILE), "utf8")));
   });
 
-  it("is a version of one saved during the capture and captured in the same millisecond", async () => {
+  it.each([
+    ["000000000000", { version: 2, versionOf: "000000000000" }],
+    ["zzzzzzzzzzzz", { version: 1, versionOf: null }],
+  ])("takes its place by id beside one saved during the capture and captured in the same millisecond: %s", async (id, place) => {
     lib.close();
     lib = openLibrary(root, {
       capture: async (url, opts) => {
         const other = openLibrary(root);
-        await other.add(importHtml(page(), { id: "zzzzzzzzzzzz" }));
+        await other.add(importHtml(page(), { id, tags: ["sea"] }));
         other.close();
         return importHtml(page("Kelp, later."), { url, tags: opts?.tags });
       },
     });
-    expect((await lib.save(URL_)).page.versionOf).toBe("zzzzzzzzzzzz");
+    const { page: saved, archive } = await lib.save(URL_);
+    expect(saved).toMatchObject({ ...place, tags: ["sea"] });
+    expect(archive.meta.versionOf ?? null).toBe(place.versionOf);
   });
 
   it.each([

@@ -904,7 +904,7 @@ describe("an index replaced under an open library", () => {
   const url = "https://x.example/gorsemoth";
   const lateHtml = page("Late", "gorsemoth", "2026-03-01T00:00:00Z");
   const again = (versionOf?: string) =>
-    importHtml(lateHtml.replace("Late", "Later"), { url, savedAt: new Date("2026-04-01T00:00:00Z"), ...(versionOf ? { versionOf } : {}) });
+    importHtml(lateHtml.replace("Late", "Later").replace("2026-03", "2026-04"), { url, ...(versionOf ? { versionOf } : {}) });
   let lateId: string;
   let replace: () => void;
 

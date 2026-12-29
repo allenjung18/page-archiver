@@ -249,12 +249,14 @@ describe("versions", () => {
     expect(lib.list({ tags: ["kelp"] }).map((p) => p.id)).toEqual([v2.id]);
   });
 
-  it("a second, different save of a URL with the same saved time is still a version of the first", async () => {
-    const first = lib.search("zanzibarite")[0]!;
+  it.each([
+    ["after", "000000000000", { version: 2, versionOf: "000000000000" }],
+    ["before", "zzzzzzzzzzzz", { version: 1, versionOf: null }],
+  ])("a second, different save of a URL with the same saved time takes its place by id, %s the first, and its tags", async (_, id, place) => {
+    lib.remove(lib.search("zanzibarite")[0]!.id);
+    const first = await lib.add(importHtml(save(ARTICLES[1]!), { id, tags: ["sea"] }));
     const twin = await lib.importFile(file("twin.html", save({ ...ARTICLES[1]!, body: "A different body about the zanzibarite shelf." })));
-    expect(twin.capturedAt).toBe(first.capturedAt);
-    expect(twin.versionOf).toBe(first.id);
-    expect(twin.versions).toBe(2);
+    expect(twin).toMatchObject({ ...place, versions: 2, capturedAt: first.capturedAt, tags: ["sea"] });
   });
 
   it("an older save of a URL slots in before the newer one", async () => {
