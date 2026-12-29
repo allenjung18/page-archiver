@@ -3,6 +3,7 @@ import type { Archive } from "./capture.ts";
 import { documentLang } from "./capture.ts";
 import { allElements, parseDocument, rewriteText, serializeDocument, textOf } from "./dom.ts";
 import { extractReader, renderReader } from "./extras/reader.ts";
+import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/html.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeDocument } from "./sanitize.ts";
@@ -70,7 +71,9 @@ export interface ImportOptions {
   source?: string | undefined;
 }
 
-const TEXT_ATTRIBUTE = /^(title|alt|aria-label|placeholder|value|content)$/;
+const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
+const CSS_VALUE = /(url|image-set)\(/i;
+const NOT_CSS = /^(title|alt|label|summary|placeholder|value|content|href|aria-.*)$/;
 
 export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const header = readSavedHeader(html);
@@ -90,13 +93,10 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
       (value, name) => {
-        if (name.endsWith("srcdoc")) {
-          const cleaned = serializeDocument(cleanDocument(value));
-          return cleaned === serializeDocument(parseDocument(value)) ? value : cleaned;
-        }
+        if (FRAME_ATTRIBUTES.includes(name)) return serializeDocument(cleanDocument(value));
         const link = dropLinkCredentials(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
-        return name === "style" || (/url\(/i.test(link) && !TEXT_ATTRIBUTE.test(name)) ? dropCssCredentials(link, hosts) : link;
+        return name === "style" || (CSS_VALUE.test(link) && !NOT_CSS.test(name)) ? dropCssCredentials(link, hosts) : link;
       },
     );
     return page;

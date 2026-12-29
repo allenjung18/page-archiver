@@ -117,21 +117,33 @@ describe("importHtml", () => {
     expect(importHtml(html("", "//bob:s3cret@b.test"), { url: "https://a.test/k" }).html.match(/s3cret/g)).toHaveLength(21);
   });
 
-  it.each(["style", "fill", "marker-end", "to", "data-bg"])("takes the password out of CSS in %s", (name) => {
-    const html = (url: string) => `<!doctype html><title>T</title><p ${name}="b:url(${url}/1.png)">x</p>`;
+  it.each([
+    ["style", (url: string) => `b:url(${url}/1.png)`],
+    ["fill", (url: string) => `URL(${url}/1.svg#g)`],
+    ["cursor", (url: string) => `image-set('${url}/1.png' 1x)`],
+    ["to", (url: string) => `url(${url}/1.svg#g)`],
+    ["data-bg", (url: string) => `url(${url}/1.png)`],
+    ["data-value", (url: string) => `url(${url}/1.png)`],
+    ["data-srcdoc", (url: string) => `${url}/1`],
+  ])("takes the password out of %s", (name, value) => {
+    const html = (url: string) => `<!doctype html><title>T</title><p ${name}="${value(url)}">x</p>`;
     const { html: clean, capturedAt } = importHtml(html("//bob:s3cret@a.test"), { url: "https://a.test/k" });
     expect(clean).toBe(importHtml(html("//a.test"), { url: "https://a.test/k", savedAt: capturedAt }).html);
   });
 
-  it.each(["title", "alt", "aria-label", "placeholder", "value", "content"])("leaves the text of %s alone", (name) => {
+  it.each(["title", "alt", "label", "summary", "placeholder", "value", "content", "aria-label", "href"])("leaves CSS written in %s alone", (name) => {
     const text = `<p ${name}="b:url(//bob@a.test/1.png)">x</p>`;
     expect(importHtml(`<!doctype html><title>T</title>${text}`, { url: "https://a.test/k" }).html).toContain(text);
   });
 
-  it("keeps the blank lines at the top of a frame's own text", () => {
-    const text = "<pre>\n\n\nkept</pre>";
-    const own = importHtml(`<!doctype html><title>T</title><iframe srcdoc="${text}"></iframe>`, { url: "https://a.test/k" });
-    expect(own.html).toContain("<pre>\n\nkept</pre>");
+  it("leaves a quoted address in an attribute without CSS alone", () => {
+    const text = `<p data-note="Write '//bob@a.test'">x</p>`;
+    expect(importHtml(`<!doctype html><title>T</title>${text}`, { url: "https://a.test/k" }).html).toContain(text);
+  });
+
+  it.each(["srcdoc", "data-page-archiver-unfetched-srcdoc"])("keeps no password that only the source of a frame's %s shows", (name) => {
+    const { html } = importHtml(`<!doctype html><title>T</title><iframe ${name}="<p id=x id='//bob:s3cret@a.test/1'>x</p>"></iframe>`, { url: "https://a.test/k" });
+    expect(html).not.toContain("s3cret");
   });
 
   it("takes the URL given when the one in the file cannot be read", () => {
