@@ -265,7 +265,8 @@ async function replaceCapture(dir: string, archive: Archive, earlier: string[]):
     for (const name of earlier) await move(join(dir, name), join(old, name));
     for (const [, file] of written.filter(([kind]) => kind !== "meta")) await move(file, join(dir, basename(file)));
     await move(join(work, META_FILE), files.meta);
-    for (const left of [work, `${files.meta}.tmp`]) await rm(left, { recursive: true, force: true }).catch(() => undefined);
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    await rm(`${files.meta}.tmp`, { force: true }).catch(() => undefined);
     return files;
   } catch (err) {
     try {

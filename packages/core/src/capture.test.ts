@@ -256,6 +256,13 @@ describe("writeCapture", () => {
         expect(readdirSync(dir).sort()).toEqual(["archive.html", "meta.json", "notes.txt"]);
       }));
 
+    it("leaves a folder alone that has the name of an unfinished meta file", () =>
+      earlier(async (dir) => {
+        mkdirSync(join(dir, "meta.json.tmp"));
+        await writeCapture(dir, page("Urchin"));
+        expect(contents(dir)).toMatchObject({ "meta.json.tmp": "a folder" });
+      }));
+
     it("puts it back whichever move fails, and shows a meta.json only beside its own files", () =>
       earlier(async (dir, before) => {
         const rename = vi.mocked(promises.rename);
