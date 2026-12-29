@@ -330,16 +330,22 @@ describe("save", () => {
           lib.tag(archive.meta.id, ["kept"], ["new", "sea"]);
         },
       });
-    });
+    }, [" new "]);
     expect(page.tags).toEqual(["kept"]);
     expect(metaOf(page).tags).toEqual(["kept"]);
   });
 
-  it("takes the tags of the latest version, though that one is dated after the capture", async () => {
+  it("takes the tags of the latest version, though that one is dated after the capture, and stays a version of the one before it", async () => {
+    const first = lib.list().find((p) => p.url === BELLS.url)!;
     await lib.importFile(file("later.html", save({ ...BELLS, body: "The bell, later.", savedAt: "2099-01-01T00:00:00Z" })), { tags: ["keepme"] });
     const { v1, page } = await recapture(() => {});
     expect(v1.capturedAt).toBe("2099-01-01T00:00:00.000Z");
-    expect(page).toMatchObject({ versionOf: v1.id, tags: ["sea", "keepme", "new"] });
+    expect(page).toMatchObject({ version: 2, versionOf: first.id, tags: ["sea", "keepme", "new"] });
+  });
+
+  it("gives an older copy that is imported none of the tags of the newer version", async () => {
+    const old = await lib.importFile(file("old.html", save({ ...BELLS, body: "The bell, before.", savedAt: "2020-01-01T00:00:00Z" })), { tags: ["old"] });
+    expect(old).toMatchObject({ version: 1, versionOf: null, tags: ["old"] });
   });
 
   it("adds only the tags given with it to a page that is saved already", async () => {

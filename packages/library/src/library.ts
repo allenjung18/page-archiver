@@ -225,8 +225,9 @@ function tagsNow(db: Database.Database, root: string, id: string): readonly stri
 }
 
 function carryOver(db: Database.Database, root: string, dir: string, meta: PageMeta, { had, own, at }: Carried): void {
-  const prev = previousVersion(db, meta.url, at ?? meta.capturedAt, meta.id);
-  const now = prev ? tagsNow(db, root, prev.id) : [];
+  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id);
+  const from = at ? previousVersion(db, meta.url, at, meta.id) : prev;
+  const now = from ? tagsNow(db, root, from.id) : [];
   const mine = readMeta(root, dir).tags;
   const since = mine.filter((t) => !had.includes(t));
   const lost = normalizeTags([...had, ...own]).filter((t) => !mine.includes(t));
