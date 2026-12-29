@@ -483,6 +483,24 @@ describe("remove", () => {
       },
     ],
     [
+      "its meta.json cannot be read and a copy stands in another folder",
+      (own: string) => {
+        const renamed = join(lib.root, "2026/05/renamed");
+        renameSync(own, renamed);
+        lib.reindex();
+        cpSync(renamed, join(lib.root, "2026/05/copy"), { recursive: true });
+        writeFileSync(join(renamed, META_FILE), "{ not json");
+      },
+    ],
+    [
+      "a folder named after it cannot be read and a copy stands in another folder",
+      (own: string, id: string) => {
+        cpSync(own, join(lib.root, "2026/05/copy"), { recursive: true });
+        renameSync(own, join(lib.root, `2026/05/renamed-${id}`));
+        writeFileSync(join(lib.root, `2026/05/renamed-${id}`, META_FILE), "{ not json");
+      },
+    ],
+    [
       "two other folders hold its id",
       (own: string) => {
         cpSync(own, join(lib.root, "2026/05/copy"), { recursive: true });
@@ -556,6 +574,37 @@ describe("remove", () => {
     expect(back).toEqual([true]);
   });
 
+  it("puts the files back when the database has already rolled the delete back", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const exec = lib.db.exec.bind(lib.db);
+    lib.db.exec = (sql) => {
+      if (sql !== "COMMIT") return exec(sql);
+      exec("ROLLBACK");
+      throw new Error("disk full");
+    };
+    expect(() => lib.remove(page.id)).toThrow(/^disk full$/);
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+    expect(lib.get(page.id).id).toBe(page.id);
+  });
+
+  it("says why when the folder cannot be marked deleted, and the next open brings the page back", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const exec = lib.db.exec.bind(lib.db);
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT") chmodSync(lib.root, 0o555);
+      return lib.db;
+    };
+    try {
+      expect(() => lib.remove(page.id)).toThrow(/EACCES/);
+    } finally {
+      chmodSync(lib.root, 0o755);
+    }
+    reopen();
+    expect(lib.get(page.id).dir).toBe(page.dir);
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
   it("names both faults and the folder when the files cannot be put back", () => {
     const page = lib.search("zanzibarite")[0]!;
     const exec = lib.db.exec.bind(lib.db);
@@ -579,7 +628,7 @@ describe("remove", () => {
     const month = join(lib.root, "2026/05");
     chmodSync(month, mode);
     try {
-      expect(() => lib.remove(page.id)).toThrow(/EACCES/);
+      expect(() => lib.remove(page.id)).toThrow(/^EACCES(?!.*still in)/);
     } finally {
       chmodSync(month, 0o755);
     }
