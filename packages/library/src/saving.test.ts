@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml, META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { removeIndexed } from "./db.ts";
@@ -26,6 +26,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   lib.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -39,6 +40,13 @@ const mark = (saved: { id: string; dir: string }, pid = DEAD) => writeFileSync(j
 const unlist = (saved: PageRecord, pid = DEAD) => {
   removeIndexed(lib.db, saved.id);
   mark(saved, pid);
+};
+const atNextPidCheck = (use: () => void) => {
+  const kill = process.kill.bind(process);
+  vi.spyOn(process, "kill").mockImplementationOnce((pid, signal) => {
+    use();
+    return kill(pid, signal);
+  });
 };
 const twinOf = (saved: PageRecord): PageRecord => {
   const id = "0twin0twin00";
@@ -110,6 +118,58 @@ describe("a save cut off before the page was listed", () => {
     expect(hidden()).toEqual([]);
   });
 
+  it("is listed once by a reindex when the index had lost the older copy, and is counted once", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const twin = twinOf(saved);
+    removeIndexed(lib.db, saved.id);
+    mark(twin);
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+    expect(lib.list({ allVersions: true }).map((p) => p.id)).toEqual([saved.id]);
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+  });
+
+  it("is listed once when a reader kept the second copy from being dropped", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const twin = twinOf(saved);
+    lib.reindex();
+    mark(twin);
+    const reader = new Database(join(root, DB_FILE));
+    const rows = reader.prepare("SELECT id FROM pages").iterate();
+    rows.next();
+    reopen();
+    rows.return!();
+    reader.close();
+    reopen();
+    expect(lib.list({ allVersions: true }).map((p) => p.id)).toEqual([saved.id]);
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+    expect(hidden()).toEqual([]);
+  });
+
+  it.each([
+    ["its folder has lost its meta.json", (saved: PageRecord) => rmSync(join(root, saved.dir, META_FILE)), (saved: PageRecord) => saved.dir],
+    ["the mark names another folder, which is gone", () => {}, (saved: PageRecord) => `2026/04/kelp-${saved.id}`],
+  ])("stays listed when %s", async (_, damage, dir) => {
+    const { page: saved } = await lib.importHtml(page());
+    damage(saved);
+    mark({ id: saved.id, dir: dir(saved) });
+    reopen();
+    expect(lib.list().map((p) => p.id)).toEqual([saved.id]);
+  });
+
+  it("is still settled when the dropped copy cannot be erased", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const twin = twinOf(saved);
+    const locked = join(root, twin.dir, "locked");
+    mkdirSync(locked);
+    writeFileSync(join(locked, "file"), "");
+    chmodSync(locked, 0o500);
+    mark(twin);
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+    const [left] = hidden();
+    expect(left).toMatch(/^\.deleted-0twin0twin00-/);
+    chmodSync(join(root, left!, "locked"), 0o700);
+  });
+
   it("is listed once when the index is built again from both folders", async () => {
     const { page: saved } = await lib.importHtml(page());
     mark(twinOf(saved));
@@ -148,6 +208,23 @@ describe("a save cut off while its files were being written", () => {
     expect(hidden()).toEqual([]);
     await lib.importHtml(page());
     expect(lib.list({ allVersions: true })).toHaveLength(1);
+  });
+
+  it("is listed when its writer finishes the files and dies while they are looked at", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    unlist(saved);
+    const meta = join(root, saved.dir, META_FILE);
+    renameSync(meta, `${meta}.later`);
+    atNextPidCheck(() => renameSync(`${meta}.later`, meta));
+    reopen();
+    expect(lib.list().map((p) => p.id)).toEqual([saved.id]);
+  });
+
+  it("is not reported by a reindex when its writer clears the mark meanwhile", () => {
+    mark(unfinished);
+    atNextPidCheck(() => rmSync(join(root, `.saving-${unfinished.id}-${DEAD}`)));
+    writeFileSync(join(root, unfinished.dir, META_FILE), '{"id": "0ha');
+    expect(lib.reindex().skipped.map((s) => s.dir)).toEqual([unfinished.dir]);
   });
 
   it.each([
@@ -209,6 +286,17 @@ describe("a killed save and a delete", () => {
   });
 });
 
+describe("a killed delete and a new import", () => {
+  it("refuses the page the delete had not removed, in a library that was open all along", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    removeIndexed(lib.db, saved.id);
+    renameSync(join(root, saved.dir), join(root, `.deleting-${saved.id}-${DEAD}`));
+    await expect(lib.importHtml(page())).rejects.toThrow(`already in the library as ${saved.id}`);
+    reopen();
+    expect(lib.list({ allVersions: true }).map((p) => p.id)).toEqual([saved.id]);
+  });
+});
+
 describe("the same page imported twice at once", () => {
   it("is stored once, and the other import is refused with the listed page's id", async () => {
     const results = await Promise.allSettled([lib.importHtml(page()), lib.importHtml(page())]);
@@ -240,6 +328,38 @@ describe("the same page imported twice at once", () => {
     });
     await expect(lib.add(second)).rejects.toThrow(`already in the library as ${saved.id}`);
     expect(listCaptureFolders(root)).toEqual([saved.dir]);
+  });
+
+  const whenLookingForACopy = (use: () => void) => {
+    const prepare = lib.db.prepare.bind(lib.db);
+    vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
+      if (sql.includes("id <> ?")) use();
+      return prepare(sql) as never;
+    });
+  };
+
+  it("lists the tags the page has by then", async () => {
+    whenLookingForACopy(() => {
+      const meta = join(root, listCaptureFolders(root)[0]!, META_FILE);
+      writeFileSync(meta, JSON.stringify({ ...(JSON.parse(readFileSync(meta, "utf8")) as object), tags: ["sea"] }));
+    });
+    expect((await lib.importHtml(page())).page.tags).toEqual(["sea"]);
+  });
+
+  it("keeps other processes from writing between the look for a listed copy and the listing", async () => {
+    const other = new Database(join(root, DB_FILE), { timeout: 0 });
+    const tried: string[] = [];
+    whenLookingForACopy(() => {
+      try {
+        other.exec("BEGIN IMMEDIATE; ROLLBACK");
+        tried.push("written");
+      } catch (err) {
+        tried.push((err as { code: string }).code);
+      }
+    });
+    await lib.importHtml(page());
+    other.close();
+    expect(tried).toEqual(["SQLITE_BUSY"]);
   });
 
   it("leaves no mark when the files cannot be written", async () => {

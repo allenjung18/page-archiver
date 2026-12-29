@@ -202,10 +202,11 @@ function listedTwin(db: Database.Database, root: string, meta: PageMeta): string
 
 function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta): string | null {
   const dropped = `.deleted-${meta.id}-${Date.now()}`;
+  const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
   const list = db.transaction(() => {
     const twin = listedTwin(db, root, meta);
     if (!twin) {
-      indexEntry(db, readCaptureFolder(root, dir));
+      indexEntry(db, entry ? { ...entry, meta: readMeta(root, dir) } : readCaptureFolder(root, dir));
       return null;
     }
     removeIndexed(db, meta.id);
@@ -221,13 +222,23 @@ function listSaved(db: Database.Database, root: string, dir: string, meta: PageM
   return twin;
 }
 
+function unlistMissing(db: Database.Database, root: string, dir: string, id: string): boolean {
+  const unlist = db.transaction(() => {
+    if (listedDir(db, id) !== dir || existsSync(join(root, dir))) return false;
+    removeIndexed(db, id);
+    return true;
+  });
+  return unlist.immediate();
+}
+
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
   const dir = readFileSync(join(root, name), "utf8");
+  const running = isRunning(pid);
   if (isCaptureDir(dir) && existsSync(join(root, dir, META_FILE))) {
     const meta = readMeta(root, dir);
     if (meta.id !== id) throw new Error(`${dir} holds page ${meta.id}`);
     listSaved(db, root, dir, meta);
-  } else if (isRunning(pid)) return;
+  } else if (!unlistMissing(db, root, dir, id) && running) return;
   eraseMarked(root, name);
 }
 
@@ -239,6 +250,7 @@ function settleSaves(db: Database.Database, root: string): Skipped[] {
       settleSave(db, root, name, id, Number(pid));
       return [];
     } catch (err) {
+      if (!existsSync(join(root, name))) return [];
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
   });
@@ -246,11 +258,11 @@ function settleSaves(db: Database.Database, root: string): Skipped[] {
 
 const settleAll = (db: Database.Database, root: string): Skipped[] => [...settleDeletes(db, root), ...settleSaves(db, root)];
 
-function settleUnlessBusy(db: Database.Database, root: string, settle: typeof settleAll = settleAll): void {
+function settleUnlessBusy(db: Database.Database, root: string): void {
   const timeout = db.pragma("busy_timeout", { simple: true }) as number;
   db.pragma("busy_timeout = 0");
   try {
-    settle(db, root);
+    settleAll(db, root);
   } catch {
     return;
   } finally {
@@ -343,7 +355,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       }
       return use(db);
     });
-  const settlePending = () => run((db) => settleUnlessBusy(db, root, settleSaves));
+  const settlePending = () => run((db) => settleUnlessBusy(db, root));
   const find = (idOrPrefix: string) => run((db) => findPage(db, idOrPrefix));
 
   async function add(archive: Archive): Promise<PageRecord> {
@@ -421,9 +433,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     pathOf: (page, file = ARCHIVE_FILE) => join(root, page.dir, file),
     reindex: () =>
       run((db) => {
-        const unsettled = settleAll(db, root);
-        const report = rebuildIndex(db, root);
-        return { ...report, skipped: [...unsettled, ...report.skipped] };
+        const deletes = settleDeletes(db, root);
+        const { skipped } = rebuildIndex(db, root);
+        const saves = settleSaves(db, root);
+        const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
+        return { indexed, skipped: [...deletes, ...saves, ...skipped] };
       }),
     close: () => index.close(),
   };
