@@ -251,8 +251,9 @@ describe("form state", () => {
       <label>Colour <select><option>PIN</option></select><input id="e"></label>
       <label>Notes <textarea>ask for the password</textarea><button>Reset passcode</button><input id="f"></label>
       <span id="tint">Tint <select><option>PIN</option></select></span><input id="g" aria-labelledby="tint">
-      <label>Theme <style>.pin { color: red }</style><script type="text/plain">passcode</script><input id="h"></label>`;
-    const ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      <label>Theme <style>.pin { color: red }</style><script type="text/plain">passcode</script><input id="h"></label>
+      <span id="">Password</span><input id="i" aria-labelledby=" tint ">`;
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
     for (const id of ids) (document.getElementById(id) as unknown as HTMLInputElement).value = `typed-${id}`;
     const out = parsed(snapshot().html);
     expect(ids.map((id) => out.getElementById(id)!.getAttribute("value"))).toEqual(ids.map((id) => `typed-${id}`));
@@ -275,6 +276,46 @@ describe("form state", () => {
     shadow.innerHTML = `<span id="a">Password</span><input aria-labelledby="a">`;
     (shadow.querySelector("input") as unknown as HTMLInputElement).value = "typed-secret";
     expect(snapshot().html).not.toContain("typed-secret");
+  });
+
+  describe.each(["the page", "a shadow tree"])("on a page that replaces how elements of %s are looked up", (where) => {
+    const labelled = () => {
+      document.body.innerHTML = `<div id="host"></div>`;
+      const host = document.getElementById("host")!;
+      const root = where === "the page" ? document : host.attachShadow({ mode: "open" });
+      const label = document.createElement("span");
+      label.id = "a";
+      label.textContent = "Password";
+      const field = document.createElement("input");
+      field.setAttribute("aria-labelledby", "a");
+      (field as unknown as HTMLInputElement).value = "typed-secret";
+      (root === document ? host : root).append(label, field);
+      const first = Object.getPrototypeOf(root) as object;
+      let last = first;
+      for (let p: object | null = first; p; p = Object.getPrototypeOf(p) as object | null) if (Object.hasOwn(p, "getElementById")) last = p;
+      return { first, last };
+    };
+    const replace = (on: object, name: string) => {
+      const was = Object.getOwnPropertyDescriptor(on, name);
+      Object.defineProperty(on, name, { value: () => null, configurable: true, writable: true });
+      onTestFinished(() => void (was ? Object.defineProperty(on, name, was) : Reflect.deleteProperty(on, name)));
+    };
+
+    it.each([
+      ["getElementById in front of the browser's", { first: ["getElementById"], last: [] }],
+      ["the browser's getElementById", { first: [], last: ["getElementById"] }],
+      ["the browser's getElementById, and querySelector in front of the browser's", { first: ["querySelector"], last: ["getElementById"] }],
+      ["the browser's querySelector, and getElementById in front of the browser's", { first: ["getElementById"], last: ["querySelector"] }],
+    ])("withholds and masks a field labelled by aria-labelledby: %s", (_what, names) => {
+      const { first, last } = labelled();
+      expect(first).not.toBe(last);
+      for (const name of names.first) replace(first, name);
+      for (const name of names.last) replace(last, name);
+      expect(snapshot().html).not.toContain("typed-secret");
+      const mask = hideSecretFields();
+      mask.show();
+      expect(mask.count).toBe(1);
+    });
   });
 
   it("captures a page with an input or a textarea that is not an HTML one", () => {

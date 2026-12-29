@@ -1,4 +1,4 @@
-import { documentValue } from "./dom.ts";
+import { documentValue, lastMethod } from "./dom.ts";
 const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
@@ -26,9 +26,11 @@ function labelTexts(field: Element): (string | null)[] {
   const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
   for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
   const root = field.getRootNode() as Document | ShadowRoot;
-  const byId = (Object.getPrototypeOf(root) as Document | ShadowRoot).getElementById;
-  const named = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id ? byId.call(root, id) : null));
-  texts.push(named.map((el) => (el ? textOutsideFields(el) : "")).join(" "));
+  const ids = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
+  const byId = lastMethod(root, "getElementById");
+  const bySelector = lastMethod(root, "querySelector");
+  const finders = [(id: string) => byId.call(root, id), (id: string) => bySelector.call(root, `[id="${id.replace(/["\\]/g, "\\$&")}"]`)];
+  for (const find of finders) texts.push(ids.map(find).map((el) => (el ? textOutsideFields(el) : "")).join(" "));
   return texts;
 }
 

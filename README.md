@@ -121,7 +121,9 @@ What the serializer freezes from the live page, not the HTML source:
   as a word of its own (`userPin`, `cc-number`, `login_otp`, `OTPInput`; not `spin`,
   `shipping` or `footprint`); `otp` also counts right after `sms`, `mfa`, `email` or `login`
   and right before `code` or `sms` (`smsotp`, `MFAOTP`, `loginOTPSMSCode`; not `otpemail`). The
-  elements `aria-labelledby` names are read together, in the order it names them. Whatever the field is called, a typed
+  elements `aria-labelledby` names are read together, in the order it names them. A page
+  whose script replaces both of the browser's own ways to look up an element, `getElementById` and
+  `querySelector`, can hide such a label. Whatever the field is called, a typed
   value that is a card number is not written: 13 to 19 digits, spaces and dashes aside,
   that pass the Luhn check. Any other field is written, whatever a person typed in it: a
   password shown as plain text by a "show password" button in a field with none of these
