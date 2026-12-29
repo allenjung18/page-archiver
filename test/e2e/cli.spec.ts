@@ -358,10 +358,10 @@ test("pa import refuses a file saved from a URL with a password, and a URL in pl
   };
   const bad = file("signed-in.html", "https://bob:s3cret@import.example/a");
   const good = file("good.html", "https://import.example/b");
-  const res = await pa(["import", "https://bob:s3cret@import.example/", "ftp://bob:s3cret@import.example/", bad, good]);
+  const res = await pa(["import", "https://bob:s3cret@import.example/", "ftp://bob:s3cret@import.example/", " https:bob:s3cret@import.example/", bad, good]);
   expect(res.code).toBe(1);
   expect(res.stdout).toMatch(/^imported \S*good\.html as .*\n$/);
-  expect(res.stderr).toContain("pa: import takes saved files, not URLs");
+  expect(res.stderr).toContain("pa: import takes the path of a saved file, not a URL");
   expect(res.stderr).toContain(`pa: ${bad}: the file was saved from a URL with a user name or a password`);
   expect(res.stderr).not.toContain("s3cret");
   expect((await pa(["import", bad, "--url", "https://import.example/a"])).code).toBe(0);

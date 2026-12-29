@@ -91,12 +91,15 @@ describe("importHtml", () => {
 
   it("takes the password out of the page's own links, however the file writes them, and leaves the rest alone", () => {
     const html = (url: string) =>
-      `<!doctype html><html><!--\n Page saved with SingleFile\n url: ${url}\n--><head><title>T</title><style>p{background:url(https://bob:s3cret@a.test/i.png)}</style></head><body><!-- https://bob:s3cret@a.test/c --><a href="https://bob:s&#51;cr&#101;t@a.test/n">n</a><template><a href="//bob:s3cret@a.test/t">t</a></template><p>Write to bob@a.test or //bob@b.test</p></body></html>`;
-    expect(importHtml(html("https://old.test/k"), { url: "https://a.test/k" }).html).not.toContain("s3cret");
-    for (const [from, given] of [["https://a.test/k", undefined], ["https://bob:s3cret@a.test/k", "https://b.example/k"], ["https:bob@a.test/", "https://a.test/k"], ["https://bob:s3cret@a.test:99999/", "https://a.test/k"]] as const) {
+      `<!doctype html><html><!--\n Page saved with SingleFile\n url: ${url}\n--><head><title>T</title><style>p{background:url(https://bob:s3cret@a.test/i.png)}</style></head><body><!-- https://bob:s3cret@a.test/c --><a href="https://bob:s&#51;cr&#101;t@a.test/n">n</a><template><a href="//bob:s3cret@a.test/t">t</a></template><p>Write to bob@a.test or ssh://git@a.test</p></body></html>`;
+    const moved = importHtml(html("https://old.test/k"), { url: "https://a.test/k" }).html;
+    expect(moved).not.toContain("s3cret");
+    expect(moved).toContain("url: https://old.test/k\n");
+    for (const [from, given] of [["https://a.test/k", undefined], ["https://bob:s3cret@a.test/k", "https://b.example/k"], ["https:bob@a.test/", "https://a.test/k"], ['https://bob:s3cret"q@a.test/k', "https://a.test/k"], ["https://bob:s3cret@a.test:99999/", "https://a.test/k"]] as const) {
       const a = importHtml(html(from), { url: given });
       expect(JSON.stringify(a), from).not.toContain("s3cret");
-      expect(a.html).toContain('<a href="https://a.test/n">n</a><template><a href="//a.test/t">t</a></template><p>Write to bob@a.test or //bob@b.test</p>');
+      expect(a.html).toContain('<a href="https://a.test/n">n</a><template><a href="//a.test/t">t</a></template><p>Write to bob@a.test or ssh://git@a.test</p>');
+      expect(a.html, from).toContain(`url: ${given && from.includes("@") ? given : from}\n`);
     }
   });
 

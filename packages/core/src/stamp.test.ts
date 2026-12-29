@@ -28,6 +28,10 @@ describe("serializeDocument", () => {
 });
 
 describe("stamp", () => {
+  it("keeps no password of the page's canonical link", () => {
+    expect(readStamp(stamped(`<link rel="canonical" href="https://bob:s3cret@www.a.test/k">`).html)["canonical-url"]).toBe("https://www.a.test/k");
+  });
+
   it("writes the summarized warnings as JSON, read back by readStamp, covered by the hash", () => {
     const doc = parseDocument(`<!doctype html><title>t</title>`);
     const warnings = [`2 resources could not be loaded, set aside`, `canvas "c" & co`];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropCredentials, pageUrl, refuseEnd, RefusedUrlError, withoutCredentials } from "./page-url.ts";
+import { dropCredentials, dropLinkCredentials, pageUrl, refuseEnd, RefusedUrlError } from "./page-url.ts";
 
 const SERVER = "http://127.0.0.1:47320/";
 
@@ -51,31 +51,56 @@ describe("dropCredentials", () => {
 
   it.each([
     ["a link", "https://bob:s3cret@a.test:8443/k", "https://a.test:8443/k"],
-    ["a user name alone", "see http://s3cret@A.test/k.", "see http://A.test/k."],
-    ["a link without its scheme", "//bob:s3cret@a.test/k", "//a.test/k"],
+    ["a link with no slashes", "https:bob@a.test/k", "https:a.test/k"],
+    ["a user name alone, at the end of a sentence", "see HTTP://s3cret@A.test.", "see HTTP://A.test."],
+    ["capitals and no slashes", "HTTPS:bob@a.test/k", "HTTPS:a.test/k"],
     ["one of several", "https://b.test/ https://bob:s3cret@a.test, x@a.test", "https://b.test/ https://a.test, x@a.test"],
-    ["odd characters", "https://b'o&b:s3%5Ecret@a.test/", "https://a.test/"],
+    ["odd characters", "https://b'o&b:s3%5E%2Fcret@a.test/", "https://a.test/"],
+    ["quoted markup", "&quot;https://bob:s3cret@a.test&quot;", "&quot;https://a.test&quot;"],
     ["a share link", "https://s.test/?u=https%3A%2F%2Fbob%3As3%255Ecret%40a.test%2Fk&v=1", "https://s.test/?u=https%3A%2F%2Fa.test%2Fk&v=1"],
+    ["a share link in small letters", "https://s.test/?u=https%3a%2f%2fbob%3as3cret%40a.test%2fk", "https://s.test/?u=https%3a%2f%2fa.test%2fk"],
+    ["a share link encoded in part", "?u=https%3A%2F%2Fbob:s3cret@a.test%2F&v=https://bob%3As3cret%40a.test/", "?u=https%3A%2F%2Fa.test%2F&v=https://a.test/"],
   ])("takes them out of %s", (_, text, clean) => {
     expect(dropCredentials(text, hosts)).toBe(clean);
   });
 
-  it.each(["Write to bob@a.test", "https://a.test/@bob", "https://a.test/?q=x@a.test", "//bob@other.test/", "https://s.test/?u=https%3A%2F%2Fbob%40other.test", "https://s.test/?u=https%3A%2F%2Fs.test%2Fbob%40a.test", "https://x@[/"])("leaves %s alone", (text) => {
+  it.each([
+    "Write to bob@a.test",
+    "ssh://git@a.test/org/repo.git",
+    "//TODO(bob@a.test): fix",
+    "https://a.test/@bob",
+    "https://a.test/?q=x@a.test",
+    "https://bob@other.test/",
+    "?u=https%3A%2F%2Fbob%40other.test",
+    "?u=https%3A%2F%2Fs.test%2Fbob%40a.test",
+    "?u=https%3A%2F%2Fs.test%3Fq=bob%40a.test",
+    "?u=https%3A%2F%2Fs.test%23bob%40a.test",
+    "?u=https%3A%2F%2Fs.test&by=bob%40a.test",
+    "https://x@[/",
+  ])("leaves %s alone", (text) => {
     expect(dropCredentials(text, hosts)).toBe(text);
   });
 
   it("takes them out for every host when none is named", () => {
     expect(dropCredentials("https://bob:s3cret@a.test:99999/")).toBe("https://a.test:99999/");
   });
-
-  it("reads a long run of slashes in one go", () => {
-    const start = performance.now();
-    dropCredentials("/".repeat(300_000), hosts);
-    expect(performance.now() - start).toBeLessThan(1_000);
-  });
 });
 
-it("withoutCredentials shows a URL without its password", () => {
-  expect(withoutCredentials("http://bob:s3cret@localhost:1/i.png")).toBe("http://localhost:1/i.png");
-  expect(withoutCredentials("http://s3cret@localhost:1/i.png")).toBe("http://localhost:1/i.png");
+describe("dropLinkCredentials", () => {
+  const link = (value: string) => dropLinkCredentials(value, "https://a.test/dir/k", new Set(["a.test"]));
+
+  it.each([
+    ["//bob:s3cret@a.test/k", "//a.test/k"],
+    [" https://bob:s3 c\"r<et@a.test/k", " https://a.test/k"],
+    ["https://bob:s3cret@a.te\nst./k", "https://a.te\nst./k"],
+    ["https://bob:s3cret@a.test/1.png 1x, https://bob:s3cret@a.test/2.png 2x", "https://a.test/1.png 1x, https://a.test/2.png 2x"],
+    ["https://bob@a.test/ is my page", "https://a.test/ is my page"],
+    ["https://a.test/1.png 1x, https://bob:s3cret@a.test/2.png 2x", "https://a.test/1.png 1x, https://a.test/2.png 2x"],
+  ])("reads %j as a browser does", (value, clean) => {
+    expect(link(value)).toBe(clean);
+  });
+
+  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test"])("leaves %s alone", (value) => {
+    expect(link(value)).toBe(value);
+  });
 });

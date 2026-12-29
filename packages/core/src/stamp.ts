@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { allElements, createElement, detach, getAttr, tokens, type Document, type Element } from "./dom.ts";
+import { dropCredentials } from "./page-url.ts";
 
 export const STAMP_PREFIX = "page-archiver:";
 const ZERO_HASH = "0".repeat(64);
@@ -16,7 +17,7 @@ export interface StampInfo {
 
 export function canonicalUrl(doc: Document): string | null {
   const link = allElements(doc).find((e) => e.tagName === "link" && tokens(e, "rel").includes("canonical"));
-  return (link && getAttr(link, "href")) || null;
+  return dropCredentials((link && getAttr(link, "href")) || "") || null;
 }
 
 function head(doc: Document): Element {

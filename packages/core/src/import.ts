@@ -4,7 +4,7 @@ import { documentLang } from "./capture.ts";
 import { allElements, parseDocument, rewriteText, serializeDocument, textOf } from "./dom.ts";
 import { extractReader, renderReader } from "./extras/reader.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
-import { dropCredentials, hasCredentials, pageUrl, RefusedUrlError } from "./page-url.ts";
+import { dropCredentials, dropLinkCredentials, hasCredentials, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeDocument } from "./sanitize.ts";
 import { canonicalUrl, finalizeStamp, readStamp, stamp, verifyStamp } from "./stamp.ts";
 
@@ -78,11 +78,12 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   if (savedFrom && hasCredentials(savedFrom) && !opts.url) throw new RefusedUrlError("the file was saved from a URL with a user name or a password, which the archive would keep; pass the URL without them");
   const parsed = pageUrl(url);
   const hosts = new Set([parsed.hostname, savedFrom?.hostname ?? parsed.hostname]);
-  const clean = (text: string) => dropCredentials(text, hosts);
+  const unsafe = header?.url && (!savedFrom || hasCredentials(savedFrom)) ? header.url : null;
+  const clean = (text: string) => dropCredentials(unsafe ? text.replaceAll(unsafe, () => parsed.href) : text, hosts);
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
   const doc = parseDocument(html);
-  rewriteText(doc, clean, (text) => (HEADER_MARK.test(text) ? dropCredentials(text) : clean(text)));
+  rewriteText(doc, clean, (value) => dropLinkCredentials(value, parsed.href, hosts));
   const removed = sanitizeDocument(doc);
   const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
   let stamped: string[];

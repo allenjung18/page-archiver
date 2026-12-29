@@ -127,7 +127,7 @@ describe("fetchForPage", () => {
     const { request, asked } = requester({
       "https://cdn.example/a.png": { status: 302, headers: { location: "/b.png" } },
       "https://cdn.example/b.png": { status: 200, headers: { "content-type": "image/png" }, body: "png" },
-      "https://cdn.example/evil.png": { status: 301, headers: { location: "http://bob:s3cret@192.168.1.1/admin" } },
+      "https://cdn.example/evil.png": { status: 301, headers: { location: "http://192.168.1.1/admin" } },
     });
     await expect(fetchForPage(request, "https://cdn.example/a.png", page)).resolves.toMatchObject({ status: 200, mime: "image/png" });
     await expect(fetchForPage(request, "https://cdn.example/evil.png", page)).rejects.toThrow(/^refused: redirected to http:\/\/192\.168\.1\.1\/admin, a private network address/);

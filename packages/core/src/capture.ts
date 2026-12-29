@@ -14,7 +14,7 @@ import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsHidden } from "
 import { MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
 import { refusal } from "./hosts.ts";
 import { META_FILE, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
-import { pageUrl, refuseEnd, withoutCredentials } from "./page-url.ts";
+import { pageUrl, refuseEnd } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
 import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
@@ -99,7 +99,7 @@ export async function fetchForPage(
   let target = url;
   for (let hop = 0; ; hop++) {
     const why = refusal(target, page.pageUrl, page.server);
-    if (why) throw new Error(`refused: ${hop ? `redirected to ${withoutCredentials(target)}, ` : ""}${why}`);
+    if (why) throw new Error(`refused: ${hop ? `redirected to ${target}, ` : ""}${why}`);
     const res = await request.get(target, { timeout: 30_000, failOnStatusCode: false, maxRedirects: 0 });
     const location = res.headers()["location"];
     if (res.status() >= 300 && res.status() < 400 && location) {

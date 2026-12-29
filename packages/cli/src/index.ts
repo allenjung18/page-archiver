@@ -161,7 +161,7 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
         for (const file of args.files) {
           if (looksLikeUrl(file)) {
             failed++;
-            console.error("pa: import takes saved files, not URLs: pa save <url> captures a page");
+            console.error("pa: import takes the path of a saved file, not a URL: pa save <url> captures a page");
             continue;
           }
           try {
