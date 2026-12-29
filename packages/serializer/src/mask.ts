@@ -21,7 +21,7 @@ function secretFields(root: Document | ShadowRoot, found: Element[] = []): Eleme
 export function hideSecretFields(doc: Document = document): SecretMask {
   const view = doc.defaultView ?? window;
   const sheet = new view.CSSStyleSheet();
-  sheet.replaceSync(`[${MASK_ATTRIBUTE}]{-webkit-text-security:disc!important}`);
+  sheet.replaceSync(`[${MASK_ATTRIBUTE}],[${MASK_ATTRIBUTE}] *{-webkit-text-security:disc!important}`);
   const fields: Element[] = [];
   const roots: (Document | ShadowRoot)[] = [];
   const show = () => {
@@ -42,10 +42,10 @@ export function hideSecretFields(doc: Document = document): SecretMask {
     show();
     throw err;
   }
-  const drawn = (field: Element) => view.getComputedStyle(field).getPropertyValue("-webkit-text-security");
+  const dots = (el: Element) => view.getComputedStyle(el).getPropertyValue("-webkit-text-security") !== "none";
   return {
     count: fields.length,
-    hidden: () => secretFields(doc).every((field) => field.hasAttribute(MASK_ATTRIBUTE) && drawn(field) !== "none"),
+    hidden: () => secretFields(doc).every((field) => field.hasAttribute(MASK_ATTRIBUTE) && [field, ...Array.from(field.querySelectorAll("*"))].every(dots)),
     show,
   };
 }

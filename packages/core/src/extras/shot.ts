@@ -19,13 +19,15 @@ interface SecretMask {
 
 export const UNHIDDEN = "a secret field could not be hidden";
 
-export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>): Promise<T> {
+export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print"): Promise<T> {
   const script = `(() => { ${bundle}\n; return PageArchiverSerializer.hideSecretFields(); })()`;
   const masks = new Map<Frame, JSHandle<SecretMask>>();
+  const made: JSHandle<SecretMask>[] = [];
   const hide = async (frame: Frame) => {
     try {
       const mask = (await frame.evaluateHandle(script)) as JSHandle<SecretMask>;
       masks.set(frame, mask);
+      made.push(mask);
       return await mask.evaluate((m) => m.count);
     } catch (err) {
       if (!frame.isDetached()) throw err;
@@ -33,12 +35,14 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
     }
   };
   const check = async () => {
-    for (const [frame, mask] of masks) {
+    for (const [frame, mask] of Array.from(masks)) {
       if (frame.isDetached()) continue;
-      if (!(await mask.evaluate((m) => m.hidden()))) throw new Error(UNHIDDEN);
+      const hidden = await mask.evaluate((m) => m.hidden()).catch(() => undefined);
+      if (hidden === false || (hidden === undefined && (await hide(frame)) > 0)) throw new Error(UNHIDDEN);
     }
   };
   try {
+    if (media) await page.emulateMedia({ media });
     for (const frame of page.frames()) await hide(frame);
     const shot = await shoot();
     for (const frame of page.frames()) {
@@ -47,6 +51,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
     await check();
     return shot;
   } finally {
-    await Promise.all(Array.from(masks.values(), (mask) => mask.evaluate((m) => m.show()).catch(() => undefined)));
+    await Promise.all(made.map((mask) => mask.evaluate((m) => m.show()).catch(() => undefined)));
+    if (media) await page.emulateMedia({ media: null });
   }
 }

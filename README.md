@@ -129,10 +129,13 @@ What the serializer freezes from the live page, not the HTML source:
   dots, the way a password field looks: they are restyled while each picture is made and
   never emptied, so the page keeps what was typed. A file input is left as it is, so the
   name of a chosen file shows, and a field inside a closed shadow tree is not reached.
-  After each picture the fields are checked again: when one could not be restyled, when
-  the page's own style draws it as text all the same, or when the page drew a secret
-  field anew or loaded one in a new frame while the picture was made, that picture is not
-  kept and the capture says so. None of this covers text the page itself copies out of a
+  After each picture the fields are checked again, for the PDF with the page's print
+  styles: when one could not be restyled, when the page's own style draws it or one of
+  its options as text all the same, or when the page drew a secret field anew or loaded
+  one in a frame while the picture was made, that picture is not kept and the capture
+  says so. The check sees the page as it is after the picture: a field or a style that
+  is there only while the picture is made, such as one a print handler adds and takes
+  away again, is not caught. None of this covers text the page itself copies out of a
   field into the page. The MHTML copy is the browser's own serialization and is not
   filtered: it keeps whatever a field's `value` attribute holds, which is the page's own
   markup and, on a page whose script copies typed text into that attribute, what was

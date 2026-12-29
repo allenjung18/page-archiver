@@ -278,9 +278,9 @@ describe("form state", () => {
 
   it("captures a page with an input or a textarea that is not an HTML one", () => {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    for (const name of ["input", "textarea"]) svg.append(document.createElementNS("http://www.w3.org/2000/svg", name));
+    for (const name of ["input", "textarea"]) svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", name)).textContent = "kept";
     document.body.append(svg);
-    expect(parsed(snapshot().html).querySelectorAll("svg > *")).toHaveLength(2);
+    expect(snapshot().html).toContain("<svg><input><textarea>kept</textarea></svg>");
   });
 
   it.each([

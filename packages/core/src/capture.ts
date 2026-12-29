@@ -164,9 +164,8 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
     const warnExtra = (m: string) => extraWarnings.push(m);
     const mhtml = extras.mhtml ? await attempt("MHTML copy", warnExtra, () => captureMhtml(page)) : undefined;
     const printable = extras.pdf && !opts.headed;
-    const hidden = <T>(what: string, shoot: () => Promise<T>) => attempt(what, warnExtra, () => withSecretsHidden(page, bundle, shoot));
-    const png = extras.png ? await hidden("screenshot", () => screenshotPng(page)) : undefined;
-    const pdf = printable ? await hidden("PDF", () => printPdf(page)) : undefined;
+    const png = extras.png ? await attempt("screenshot", warnExtra, () => withSecretsHidden(page, bundle, () => screenshotPng(page))) : undefined;
+    const pdf = printable ? await attempt("PDF", warnExtra, () => withSecretsHidden(page, bundle, () => printPdf(page), "print")) : undefined;
     if (extras.pdf && opts.headed) warnExtra("no PDF: Chromium prints PDFs only when headless");
     let reader: Archive["reader"];
     if (extras.reader) {

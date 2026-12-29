@@ -468,7 +468,8 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
   try {
     const page = await context.newPage();
-    await page.setContent(`<style>#top { -webkit-text-security: none }</style><input id="top" autocomplete="cc-number" value="typed"><input id="city" value="typed">
+    await page.setContent(`<style>#top, option { -webkit-text-security: none }</style><input id="top" autocomplete="cc-number" value="typed"><input id="city" value="typed">
+      <img name="host" alt=""><span id="code">Security code</span><input id="named" aria-labelledby="code" value="typed">
       <input id="empty" name="password" placeholder="Password"><input id="box" type="checkbox" name="pin" checked>
       <input id="send" type="submit" name="pin" value="Send"><input id="file" type="file">
       <textarea id="area" name="passcode">typed</textarea><select id="pick" name="pin"><option>1234</option></select>
@@ -481,16 +482,17 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
         const frame = document.querySelector("iframe")!.contentDocument!;
         const shadow = document.getElementById("host")!.shadowRoot!;
         return {
-          fields: ["top", "city", "empty", "box", "send", "file", "area", "pick"].map((id) => `${id}: ${of(document.getElementById(id)!)}`),
+          fields: ["top", "city", "empty", "box", "send", "file", "area", "pick", "named"].map((id) => `${id}: ${of(document.getElementById(id)!)}`),
+          option: of(document.querySelector("#pick option")!),
           frame: of(frame.querySelector("input")!),
           shadow: of(shadow.querySelector("input")!),
           sheets: [document, frame, shadow].map((root) => root.adoptedStyleSheets.length),
         };
       });
-    const shown = { fields: ["top: none", "city: none", "empty: none", "box: none", "send: none", "file: none", "area: none", "pick: none"], frame: "none", shadow: "none", sheets: [0, 0, 0] };
+    const shown = { fields: ["top: none", "city: none", "empty: none", "box: none", "send: none", "file: none", "area: none", "pick: none", "named: none"], option: "none", frame: "none", shadow: "none", sheets: [0, 0, 0] };
     expect(await security()).toEqual(shown);
     const during = await withSecretsHidden(page, serializerBundle(), security);
-    expect(during).toEqual({ fields: ["top: disc", "city: none", "empty: disc", "box: none", "send: none", "file: none", "area: disc", "pick: disc"], frame: "disc", shadow: "disc", sheets: [1, 1, 1] });
+    expect(during).toEqual({ fields: ["top: disc", "city: none", "empty: disc", "box: none", "send: none", "file: none", "area: disc", "pick: disc", "named: disc"], option: "disc", frame: "disc", shadow: "disc", sheets: [1, 1, 1] });
     expect(await security()).toEqual(shown);
 
     let shot = false;
@@ -516,6 +518,24 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
       return "shot";
     });
     expect(await gone, "nor is a frame that went away during the shot").toBe("shot");
+    const redrawn = withSecretsHidden(page, serializerBundle(), () => page.frameLocator("iframe").locator("input").evaluate((el) => void (el.outerHTML = "<input name=pin>")));
+    await expect(redrawn, "a secret field a frame drew anew during the shot").rejects.toThrow(UNHIDDEN);
+    const reload = (html: string) => async () => {
+      await page.evaluate((to) => (document.querySelector("iframe")!.srcdoc = to), html);
+      await page.frameLocator("iframe").locator("[name=fresh]").waitFor();
+      return "shot";
+    };
+    expect(await withSecretsHidden(page, serializerBundle(), reload("<input name=fresh>")), "nor is a frame that loaded a page with no secret field").toBe("shot");
+    await expect(withSecretsHidden(page, serializerBundle(), reload("<input name=pin><i name=fresh>x</i>")), "a frame that loaded a secret field during the shot").rejects.toThrow(UNHIDDEN);
+    expect(await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count()).toBe(0);
+    const unasked = "var PageArchiverSerializer = { hideSecretFields: () => (document.title += '+', { count: 0, hidden: () => { throw new Error('no answer'); }, show: () => (document.title += '-') }) };";
+    await page.evaluate(() => (document.title = ""));
+    expect(await withSecretsHidden(page, unasked, async () => "shot"), "a mask that cannot answer is made again").toBe("shot");
+    expect(await page.title(), "and both are undone").toBe("++--");
+    await page.emulateMedia({ media: "screen" });
+    const media = () => page.evaluate(() => matchMedia("print").matches);
+    expect(await withSecretsHidden(page, serializerBundle(), media, "print"), "the fields are checked as the PDF draws them").toBe(true);
+    expect(await media()).toBe(false);
   } finally {
     await context.close();
   }
@@ -531,6 +551,8 @@ test("a picture in which a secret field could show is not made, and the capture 
   expect(await of("plain")).toEqual({ png: true, pdf: true, warnings: [] });
   expect(await of("forced")).toEqual({ png: false, pdf: false, warnings: [`no screenshot: ${UNHIDDEN}`, `no PDF: ${UNHIDDEN}`] });
   expect(await of("frozen")).toEqual({ png: false, pdf: false, warnings: ["no screenshot: frame.evaluateHandle: Error: style sheets are frozen", "no PDF: frame.evaluateHandle: Error: style sheets are frozen"] });
+  expect(await of("printed")).toEqual({ png: true, pdf: false, warnings: [`no PDF: ${UNHIDDEN}`] });
+  expect(await of("listed")).toEqual({ png: false, pdf: false, warnings: [`no screenshot: ${UNHIDDEN}`, `no PDF: ${UNHIDDEN}`] });
   expect(await of("print")).toEqual({ png: true, pdf: false, warnings: [`no PDF: ${UNHIDDEN}`] });
 });
 
