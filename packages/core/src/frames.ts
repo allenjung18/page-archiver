@@ -59,6 +59,6 @@ export async function snapshotFrames<F extends FrameLike>(
   return capture;
 }
 
-function firstLine(err: unknown): string {
+export function firstLine(err: unknown): string {
   return ((err as Error)?.message ?? String(err)).split("\n")[0]!;
 }

@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import * as promises from "node:fs/promises";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +10,11 @@ import { serializeDocument } from "./dom.ts";
 import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
 import { importHtml } from "./import.ts";
 import type { Resolver } from "./resources.ts";
+
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof promises>();
+  return { ...real, rename: vi.fn(real.rename) };
+});
 
 function node(html: string, url: string, depth: number, children: Array<[string, FrameCapture | null]> = []): FrameCapture {
   const snap: Snapshot = { html, baseUrl: url, url, title: "", manifest: [], fonts: [], warnings: [] };
@@ -209,5 +215,88 @@ describe("writeCapture", () => {
       spy.mockRestore();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("over an earlier capture", () => {
+    const page = (word: string) => importHtml(`<!doctype html><title>${word}</title><p>${word}.</p>`, { url: "https://blog.example/kelp", reader: false });
+    const contents = (dir: string) => Object.fromEntries(readdirSync(dir).map((name) => [name, statSync(join(dir, name)).isDirectory() ? "a folder" : readFileSync(join(dir, name), "utf8")]));
+
+    async function earlier(run: (dir: string, before: Record<string, string>) => Promise<void>): Promise<void> {
+      const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
+      try {
+        await writeCapture(dir, { ...page("Kelp"), mhtml: "old mhtml", pdf: Buffer.from("old pdf") });
+        writeFileSync(join(dir, "notes.txt"), "mine");
+        await run(dir, contents(dir));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("replaces all of it, and nothing else in the folder", () =>
+      earlier(async (dir) => {
+        const next = page("Urchin");
+        const files = await writeCapture(dir, { ...next, png: Buffer.from("new png"), pdf: Buffer.from("new pdf") });
+        expect(contents(dir)).toEqual({ "archive.html": next.html, "shot.png": "new png", "shot.pdf": "new pdf", "meta.json": expect.stringContaining(next.meta.id), "notes.txt": "mine" });
+        expect(files).toEqual({ archive: join(dir, "archive.html"), png: join(dir, "shot.png"), pdf: join(dir, "shot.pdf"), meta: join(dir, "meta.json") });
+      }));
+
+    it("keeps it when a new file cannot be written", () =>
+      earlier(async (dir, before) => {
+        await expect(writeCapture(dir, { ...page("Urchin"), pdf: 1 as never })).rejects.toThrow();
+        expect(contents(dir)).toEqual(before);
+      }));
+
+    it("puts it back whichever move fails, and shows a meta.json only beside its own files", () =>
+      earlier(async (dir, before) => {
+        const rename = vi.mocked(promises.rename);
+        const real = rename.getMockImplementation()!;
+        const next = { ...page("Urchin"), png: Buffer.from("new png") };
+        const seen = () => {
+          if (existsSync(join(dir, "meta.json"))) expect(contents(dir)).toMatchObject(before);
+        };
+        try {
+          for (let fails = 2; fails <= 8; fails++) {
+            let n = 0;
+            rename.mockImplementation(async (from, to) => {
+              if (++n === fails) throw new Error("no such luck");
+              await real(from, to);
+              if (n > 1) seen();
+            });
+            await expect(writeCapture(dir, next), `move ${fails}`).rejects.toThrow("no such luck");
+            expect(contents(dir), `move ${fails}`).toEqual(before);
+          }
+        } finally {
+          rename.mockImplementation(real);
+        }
+        await writeCapture(dir, next);
+        expect(readFileSync(join(dir, "archive.html"), "utf8")).toBe(next.html);
+      }));
+
+    it("says where its files are when they cannot be put back", () =>
+      earlier(async (dir, before) => {
+        const rename = vi.mocked(promises.rename);
+        const real = rename.getMockImplementation()!;
+        let n = 0;
+        rename.mockImplementation(async (from, to) => {
+          if (++n > 3) throw new Error("no such luck");
+          await real(from, to);
+        });
+        try {
+          const message = await writeCapture(dir, page("Urchin")).then(() => "", (err: Error) => err.message);
+          const kept = /its files are in (.+)$/.exec(message)?.[1];
+          expect(readFileSync(join(kept!, "meta.json"), "utf8")).toBe(before["meta.json"]);
+          expect(readFileSync(join(kept!, "archive.html"), "utf8")).toBe(before["archive.html"]);
+        } finally {
+          rename.mockImplementation(real);
+        }
+      }));
+
+    it("stops before it touches anything when a folder has the name of a file", () =>
+      earlier(async (dir) => {
+        mkdirSync(join(dir, "shot.png"));
+        const before = contents(dir);
+        await expect(writeCapture(dir, page("Urchin"))).rejects.toThrow(/shot\.png is a folder/);
+        expect(contents(dir)).toEqual(before);
+      }));
   });
 });

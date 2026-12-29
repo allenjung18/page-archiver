@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
 import type { APIRequestContext, Frame } from "playwright";
@@ -11,7 +11,7 @@ import { getAttr, isElement, type Document } from "./dom.ts";
 import { captureMhtml, MHTML_FILE } from "./extras/mhtml.ts";
 import { extractReader, READER_FILE, renderReader, type ReaderView } from "./extras/reader.ts";
 import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsHidden } from "./extras/shot.ts";
-import { MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
+import { firstLine, MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
 import { refusal } from "./hosts.ts";
 import { META_FILE, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
 import { pageUrl, refuseEnd } from "./page-url.ts";
@@ -238,10 +238,50 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
 
 export const CAPTURE_FILES = [ARCHIVE_FILE, READER_FILE, MHTML_FILE, PNG_FILE, PDF_FILE, META_FILE] as const;
 
-export async function writeCapture(dir: string, archive: Archive): Promise<NonNullable<Archive["files"]>> {
+const META_FIRST = [META_FILE, ...CAPTURE_FILES.filter((f) => f !== META_FILE)];
+
+type CaptureFiles = NonNullable<Archive["files"]>;
+
+export async function writeCapture(dir: string, archive: Archive): Promise<CaptureFiles> {
   await mkdir(dir, { recursive: true });
-  for (const name of [META_FILE, ...CAPTURE_FILES.filter((f) => f !== META_FILE)]) await rm(join(dir, name), { force: true });
-  const files: NonNullable<Archive["files"]> = { archive: join(dir, ARCHIVE_FILE), meta: join(dir, META_FILE) };
+  const earlier = META_FIRST.filter((name) => lstatSync(join(dir, name), { throwIfNoEntry: false }));
+  if (earlier.includes(META_FILE)) return replaceCapture(dir, archive, earlier);
+  for (const name of META_FIRST) await rm(join(dir, name), { force: true });
+  return writeFiles(dir, archive);
+}
+
+async function replaceCapture(dir: string, archive: Archive, earlier: string[]): Promise<CaptureFiles> {
+  const folder = earlier.find((name) => lstatSync(join(dir, name)).isDirectory());
+  if (folder) throw new Error(`${join(dir, folder)} is a folder, not a file of a capture`);
+  const work = await mkdtemp(join(dir, ".page-archiver-"));
+  const old = join(work, "earlier");
+  const moved: Array<[from: string, to: string]> = [];
+  const move = async (from: string, to: string) => {
+    await rename(from, to);
+    moved.push([from, to]);
+  };
+  try {
+    const written = Object.entries(await writeFiles(work, archive));
+    const files = Object.fromEntries(written.map(([kind, file]) => [kind, join(dir, basename(file))])) as unknown as CaptureFiles;
+    await mkdir(old);
+    for (const name of earlier) await move(join(dir, name), join(old, name));
+    for (const [, file] of written.filter(([kind]) => kind !== "meta")) await move(file, join(dir, basename(file)));
+    await move(join(work, META_FILE), files.meta);
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    return files;
+  } catch (err) {
+    try {
+      for (const [from, to] of moved.reverse()) await rename(to, from);
+    } catch (left) {
+      throw new Error(`${firstLine(err)}; the earlier capture could not be put back (${firstLine(left)}): its files are in ${old}`, { cause: err });
+    }
+    await rm(work, { recursive: true, force: true }).catch(() => undefined);
+    throw err;
+  }
+}
+
+async function writeFiles(dir: string, archive: Archive): Promise<CaptureFiles> {
+  const files: CaptureFiles = { archive: join(dir, ARCHIVE_FILE), meta: join(dir, META_FILE) };
   const put = (file: string, data: string | Buffer) => writeFile(file, data, { encoding: "utf8", flush: true });
   await put(files.archive, archive.html);
   if (archive.reader) await put((files.reader = join(dir, READER_FILE)), archive.reader.html);
