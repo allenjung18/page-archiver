@@ -126,6 +126,15 @@ describe("search", () => {
     expect(lib.list({ limit: 1 })).toHaveLength(1);
     expect(() => lib.list({ since: "May 2026" })).toThrow(QueryError);
   });
+
+  it("filters from and up to an instant, both ends included", () => {
+    const titles = (f: { since?: string; until?: string }) => lib.list(f).map((p) => p.title);
+    expect(titles({ since: "2026-05-01T08:30:00.000Z" })).toEqual(["The Fog Bell", "Kelp in Winter"]);
+    expect(titles({ since: "2026-05-01T08:30:00.001Z" })).toEqual(["The Fog Bell"]);
+    expect(titles({ until: "2026-05-01T08:30:00.000Z" })).toEqual(["Kelp in Winter", "Tides of the Inner Basin"]);
+    expect(titles({ until: "2026-05-01T08:29:59.999Z" })).toEqual(["Tides of the Inner Basin"]);
+    for (const bad of ["2026-05", "2026-05-01T08:30:00Z", "2026-05-01T08:30:00.000", "2026-05-01T99:30:00.000Z"]) expect(() => lib.list({ since: bad }), bad).toThrow(QueryError);
+  });
 });
 
 describe("reindex", () => {
@@ -1240,5 +1249,19 @@ describe("facets", () => {
       { name: "news", count: 1 },
     ]);
     for (const s of lib.facets().sites) expect(lib.list({ site: s.name })).toHaveLength(s.count);
+  });
+
+  it("counts under a site what choosing it lists: names in any case, and every page on a host", async () => {
+    for (const [i, site] of ["GitHub", "Github", undefined].entries()) {
+      await lib.importFile(file(`code${i}.html`, save({ url: `https://code.example/${i}`, title: `Code ${i}`, body: "Merge it.", savedAt: `2026-08-0${i + 1}T00:00:00Z`, ...(site ? { site } : {}) })));
+    }
+    expect(lib.facets().sites).toEqual([
+      { name: "code.example", count: 3 },
+      { name: "GitHub", count: 2 },
+      { name: "blog.example", count: 1 },
+      { name: "notes.example", count: 1 },
+      { name: "The Harbour Gazette", count: 1 },
+    ]);
+    for (const s of lib.facets().sites) expect(lib.list({ site: s.name }), s.name).toHaveLength(s.count);
   });
 });

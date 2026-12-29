@@ -42,6 +42,7 @@ export interface SearchHit extends PageRecord {
 export class QueryError extends Error {}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export function toFtsQuery(query: string): string {
   const parts: string[] = [];
@@ -83,11 +84,12 @@ function where(filters: Filters, alias: string): { sql: string[]; params: unknow
     params.push(tag);
   }
   for (const [key, op] of [["since", ">="], ["until", "<="]] as const) {
-    const day = filters[key];
-    if (day === undefined) continue;
-    if (!DAY.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) throw new QueryError(`--${key} takes a day as YYYY-MM-DD: ${day}`);
-    sql.push(`substr(${alias}.captured_at, 1, 10) ${op} ?`);
-    params.push(day);
+    const at = filters[key];
+    if (at === undefined) continue;
+    const instant = INSTANT.test(at);
+    if (!(instant || DAY.test(at)) || Number.isNaN(Date.parse(instant ? at : `${at}T00:00:00Z`))) throw new QueryError(`--${key} takes a day as YYYY-MM-DD: ${at}`);
+    sql.push(`${instant ? `${alias}.captured_at` : `substr(${alias}.captured_at, 1, 10)`} ${op} ?`);
+    params.push(at);
   }
   return { sql, params };
 }
@@ -162,9 +164,11 @@ export interface Facets {
 export function listFacets(db: Database.Database): Facets {
   const sites = db
     .prepare(
-      `SELECT coalesce(nullif(v.site, ''), v.host) AS name, COUNT(*) AS count FROM page_versions v
-       WHERE v.version = v.versions AND coalesce(nullif(v.site, ''), v.host) IS NOT NULL
-       GROUP BY name ORDER BY count DESC, lower(name), name`,
+      `WITH newest AS MATERIALIZED (SELECT v.id, nullif(v.site, '') AS site, v.host FROM page_versions v WHERE v.version = v.versions),
+            names AS (SELECT min(coalesce(site, host)) AS name FROM newest WHERE coalesce(site, host) IS NOT NULL GROUP BY lower(coalesce(site, host))),
+            matches AS (SELECT id, lower(site) AS key FROM newest UNION SELECT id, host FROM newest),
+            counts AS (SELECT key, COUNT(*) AS count FROM matches GROUP BY key)
+       SELECT name, count FROM names JOIN counts ON key = lower(name) ORDER BY count DESC, lower(name), name`,
     )
     .all() as Facet[];
   const tags = db
