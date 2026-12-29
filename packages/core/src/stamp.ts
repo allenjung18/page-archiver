@@ -5,6 +5,8 @@ import { dropCredentials } from "./page-url.ts";
 export const STAMP_PREFIX = "page-archiver:";
 const ZERO_HASH = "0".repeat(64);
 const HASH_META = /<meta name="page-archiver:sha256" content="([0-9a-f]{64})">/;
+const BETWEEN_TAGS = /\s+|<!--[\s\S]*?-->|<!doctype[^>]*>/iy;
+const IN_TAG = /[\s/]+|[^\s/>][^\s/>=]*(?:\s*=\s*(?:"[^"]*"|'[^']*'))?/y;
 
 export interface StampInfo {
   sourceUrl: string;
@@ -52,23 +54,56 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+function skip(html: string, from: number, token: RegExp): number {
+  token.lastIndex = from;
+  let at = from;
+  while (token.test(html)) at = token.lastIndex;
+  return at;
+}
+
+function afterTag(html: string, from: number, name: string): number | null {
+  const at = skip(html, from, BETWEEN_TAGS);
+  const inside = at + name.length + 1;
+  if (html.slice(at, inside).toLowerCase() !== `<${name}` || !/[\s/>]/.test(html.charAt(inside))) return null;
+  return skip(html, inside, IN_TAG) + 1;
+}
+
+function firstMetas(html: string): { start: number; end: number } | null {
+  const root = afterTag(html, 0, "html");
+  const start = root === null ? null : afterTag(html, root, "head");
+  if (start === null) return null;
+  let end = start;
+  for (let next: number | null = start; next !== null; next = afterTag(html, end, "meta")) end = next;
+  return { start, end };
+}
+
+function findHash(html: string): { hash: string; at: number; end: number } | null {
+  const metas = firstMetas(html);
+  const m = metas && HASH_META.exec(html.slice(metas.start, metas.end));
+  if (!m) return null;
+  const at = metas.start + m.index;
+  return { hash: m[1]!, at, end: at + m[0].length };
+}
+
+const withHash = (html: string, { at, end }: { at: number; end: number }, hash: string): string =>
+  `${html.slice(0, at)}<meta name="page-archiver:sha256" content="${hash}">${html.slice(end)}`;
+
 export function finalizeStamp(html: string): { html: string; sha256: string } {
-  const m = HASH_META.exec(html);
-  if (!m || m[1] !== ZERO_HASH) throw new Error("archive has no unfilled page-archiver:sha256 meta");
+  const found = findHash(html);
+  if (found?.hash !== ZERO_HASH) throw new Error("archive has no unfilled page-archiver:sha256 meta");
   const hash = sha256(html);
-  return { html: html.replace(HASH_META, `<meta name="page-archiver:sha256" content="${hash}">`), sha256: hash };
+  return { html: withHash(html, found, hash), sha256: hash };
 }
 
 export function verifyStamp(html: string): boolean {
-  const m = HASH_META.exec(html);
-  if (!m) return false;
-  return sha256(html.replace(HASH_META, `<meta name="page-archiver:sha256" content="${ZERO_HASH}">`)) === m[1];
+  const found = findHash(html);
+  return found !== null && sha256(withHash(html, found, ZERO_HASH)) === found.hash;
 }
 
 export function readStamp(html: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const last = HASH_META.exec(html);
-  const own = last ? html.slice(0, last.index + last[0].length) : html;
-  for (const m of own.matchAll(/<meta name="page-archiver:([a-z0-9-]+)" content="([^"]*)">/g)) out[m[1]!] = m[2]!.replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
+  const metas = firstMetas(html);
+  if (!metas) return out;
+  for (const m of html.slice(metas.start, metas.end).matchAll(/<meta name="page-archiver:([a-z0-9-]+)" content="([^"]*)">/g)) out[m[1]!] = m[2]!.replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
   return out;
 }

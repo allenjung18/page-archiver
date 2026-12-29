@@ -75,6 +75,53 @@ describe("stamp", () => {
     expect(verifyStamp("<p>no stamp</p>")).toBe(false);
   });
 
+  describe("a page that quotes another archive's stamp", () => {
+    const quoted = stamped(`<title>other</title>`, "http://other.test/").html;
+    const own = "http://own.test/";
+
+    it.each([
+      ["in a comment before the doctype", `<!--${quoted}--><!doctype html><title>t</title>`],
+      ["in a comment before <html>", `<!doctype html><!--${quoted}--><html lang="en"><title>t</title>`],
+      ["in a comment before <head>", `<!doctype html><html lang="en"><!--${quoted}--><head><title>t</title>`],
+      ["in an attribute of <html>", `<!doctype html><html data-a='${quoted}'><head><title>t</title>`],
+      ["in an attribute of <head>", `<!doctype html><html><head data-a='${quoted}'><title>t</title>`],
+    ])("is stamped, read and checked by its own: %s", (_, page) => {
+      const { html, sha256 } = stamped(page, own);
+      expect(html).toContain("http://other.test/");
+      expect(readStamp(html)).toMatchObject({ "source-url": own, sha256 });
+      expect(verifyStamp(html)).toBe(true);
+    });
+
+    it.each([
+      ["in a comment before <head>", `<!doctype html><!--${quoted}--><html><head><title>t</title></head><body>b</body></html>`],
+      ["in the body", `<!doctype html><html><head><title>t</title></head><body>${quoted}</body></html>`],
+      ["in the body, without a </head>", `<!doctype html><html><head><title>t</title><body>${quoted}</body></html>`],
+      ["in the text of a page without a <head>", `<p>${quoted}</p>`],
+    ])("has no stamp when it was not archived: %s", (_, page) => {
+      expect(readStamp(page)).toEqual({});
+      expect(verifyStamp(page)).toBe(false);
+    });
+  });
+
+  it.each([`<html lang="en"'>`, `<html a"b='x>y'>`, `<html =">`, `<html a = b/><head c='">'>`])("stamps a page whose tags are written oddly: %s", (tag) => {
+    const { html } = stamped(`<!doctype html>${tag}<title>t</title>`);
+    expect(readStamp(html)["source-url"]).toBe("http://site.test/a?x=1&y=2");
+    expect(verifyStamp(html)).toBe(true);
+  });
+
+  it("reads the stamp of an archive whose tags another program wrote again", () => {
+    const html = stamped(`<!doctype html><title>t</title>`).html.replace("<html><head>", "<HTML lang='a>b' dir=ltr><HEAD>");
+    expect(readStamp(html)["source-url"]).toBe("http://site.test/a?x=1&y=2");
+  });
+
+  it("takes a <header> for no <head>", () => {
+    expect(readStamp(stamped(`<title>t</title>`).html.replace("<head>", "<header>"))).toEqual({});
+  });
+
+  it("gives up at once on a tag that never ends", () => {
+    expect(readStamp(`<html ${"a".repeat(100_000)}`)).toEqual({});
+  });
+
   it("refuses to finalize twice", () => {
     const { html } = stamped(`<p>x</p>`);
     expect(() => finalizeStamp(html)).toThrow(/unfilled/);

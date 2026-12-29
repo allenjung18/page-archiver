@@ -352,7 +352,8 @@ inlined or set aside with the rest of the document (`inlineAnimation`, above). `
   import, so two captures in the same millisecond differ in `sha256`; the extension writes none),
   tool version (`TOOL_VERSION`), the summarized warnings, and a
   sha256 of the file with the hash's own value zeroed (`finalizeStamp`); `verifyStamp` checks
-  it, `readStamp` reads the metas back.
+  it, `readStamp` reads the metas back. All three look only at the metas `<head>` begins with
+  (`firstMetas`), so a stamp quoted in a comment, an attribute or the body is never taken for the file's own.
 - Served and tested under `ARCHIVE_CSP` (`packages/core/src/archive.ts`):
   `default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src about:; form-action 'none'; base-uri 'none'; sandbox allow-scripts`.
   Anything left pointing at the network is refused by the browser and seen as a violation.
