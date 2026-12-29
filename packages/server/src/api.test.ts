@@ -106,6 +106,9 @@ describe("reading the library", () => {
     expect(hits[0]!.snippet.map((s) => s.text).join("")).toContain("the zanzibarite shelf");
     expect((await (await get("/api/search?q=zanzibarite&tag=news")).json()) as Hit[]).toEqual([]);
     expect((await get("/api/search?q=")).status).toBe(400);
+    const nul = await get("/api/search?q=kelp%00bed");
+    expect(nul.status).toBe(400);
+    expect(await nul.json()).toEqual({ error: "a search cannot contain a NUL character" });
   });
 
   it("marks the match, not the words around it, in a page whose text holds an icon font's glyph", async () => {

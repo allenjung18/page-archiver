@@ -437,7 +437,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   `"phrases"`, `OR`, `NOT` between two words); a stray `OR` or `AND` is dropped, but a `NOT` with
   no word on each side is a `QueryError` (dropped, it would search for what it was meant to
   exclude), and words mode has no `-word` exclusion. With `raw`, any `SQLITE_ERROR` the `MATCH`
-  raises is a `QueryError` (the query is its only user input). `searchPages` and `listPages` take
+  raises is a `QueryError` (the query is its only user input). A NUL character in either is a
+  `QueryError`: SQLite would cut the query there. `searchPages` and `listPages` take
   `Filters` (site, tag, since, until, all, limit; since and until are a UTC day or an instant);
   `findPage` takes an id or a unique prefix. `listFacets` counts under a site what its filter
   lists, so a page with a name counts under its host too when the host is listed.

@@ -118,6 +118,7 @@ export function listPages(db: Database.Database, filters: Filters = {}): PageRec
 }
 
 export function searchPages(db: Database.Database, query: string, opts: SearchOptions = {}): SearchHit[] {
+  if (query.includes("\0")) throw new QueryError("a search cannot contain a NUL character");
   const match = opts.raw ? query : toFtsQuery(query);
   const mark = opts.mark ?? { open: "[", close: "]" };
   const words = Math.min(64, Math.max(1, opts.snippetWords ?? 16));

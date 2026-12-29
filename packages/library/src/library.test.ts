@@ -140,6 +140,16 @@ describe("search", () => {
     }
   });
 
+  it("refuses a search with a NUL character, which SQLite would cut the query at", () => {
+    for (const q of ["kelp\0", "\0kelp", "kelp \0 zanzibarite", '"rang the\0 bell"']) {
+      for (const raw of [false, true]) {
+        const run = () => lib.search(q, { raw });
+        expect(run, `${JSON.stringify(q)}, raw ${raw}`).toThrow(QueryError);
+        expect(run, `${JSON.stringify(q)}, raw ${raw}`).toThrow("a search cannot contain a NUL character");
+      }
+    }
+  });
+
   it("filters by site, tag and date", () => {
     expect(lib.search("the", { site: "the harbour gazette" }).map((h) => h.title)).toEqual(["Tides of the Inner Basin"]);
     expect(lib.search("the", { site: "BLOG.example" }).map((h) => h.title)).toEqual(["Kelp in Winter"]);
