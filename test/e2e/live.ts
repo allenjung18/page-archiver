@@ -17,7 +17,7 @@ export async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
   await page.evaluate(async () => {
     window.scrollTo(0, 0);
-    await (Reflect.get(Document.prototype, "fonts", document) as FontFaceSet).ready;
+    await (Reflect.get(Object.getPrototypeOf(document), "fonts", document) as FontFaceSet).ready;
     const decodes = [...document.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined));
     await Promise.race([Promise.all(decodes), new Promise((r) => setTimeout(r, 5_000))]);
   });

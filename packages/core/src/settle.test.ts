@@ -94,15 +94,9 @@ describe("settle", () => {
   const network: NetworkTracker = { inflight: () => 0, waitForIdle: async () => true, dispose: () => undefined };
 
   const decode = vi.fn(async () => undefined);
-  class FakeImage {
-    decode = decode;
-  }
-
   function stubDocument(own: object): void {
-    vi.stubGlobal("Document", { prototype: Object.assign(Object.create(null), { querySelectorAll: () => [{}, new FakeImage()] }) });
-    Object.defineProperties(Document.prototype, Object.getOwnPropertyDescriptors(own));
-    vi.stubGlobal("document", {});
-    vi.stubGlobal("HTMLImageElement", FakeImage);
+    const proto = Object.defineProperties({ images: [{ decode }] }, Object.getOwnPropertyDescriptors(own));
+    vi.stubGlobal("document", Object.create(proto));
     vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 16));
   }
 

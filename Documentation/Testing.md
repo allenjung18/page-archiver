@@ -46,7 +46,7 @@ attribution request (`attribution-src`), canvas, a cookie wall, CSS-in-JS, style
 (`data-sheets`), form state, a secret field the page's own style or script tries to show in
 the screenshot or the PDF (`secret-field`), nested same- and cross-origin iframes, `srcdoc` frames nested past
 the depth cap (`deep-frames`), an `@import` chain, an `@import` written with CSS escapes
-(`escaped-import`), elements named like the document's own properties (`named-elements`), `url()` and `image-set()` names written with CSS escapes (`escaped-url`), `url()`s
+(`escaped-import`), elements named like the document's own properties on a page with its own `Document` (`named-elements`), `url()` and `image-set()` names written with CSS escapes (`escaped-url`), `url()`s
 and `image-set()` strings in the shapes only the CSS tokenizer reads (left open at the end of a
 `<style>` or a `style` attribute, a backslash-newline in a string, a comment before the `)`, a
 no-break or ideographic space in an unquoted one; `css-tokenizer-edges`), a custom property's

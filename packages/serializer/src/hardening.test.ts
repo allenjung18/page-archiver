@@ -445,7 +445,7 @@ describe("a page whose element names stand in for the document's properties", ()
     const scrolled = name === "body" ? document.body : document.documentElement;
     onTestFinished(() => {
       delete (document as unknown as Record<string, unknown>)[name];
-      delete (Document.prototype as { fonts?: unknown }).fonts;
+      delete Object.getPrototypeOf(document).fonts;
       delete (scrolled as { scrollTop?: number }).scrollTop;
       if (type.parentNode) document.removeChild(type);
     });
@@ -460,7 +460,7 @@ describe("a page whose element names stand in for the document's properties", ()
     placed("inner", { left: 0, top: 9 });
     placed("target", { left: 0, top: 5 });
     Object.defineProperty(scrolled, "scrollTop", { value: 40, configurable: true });
-    Object.defineProperty(Document.prototype, "fonts", { value: [{ family: "Tide Serif" }], configurable: true });
+    Object.defineProperty(Object.getPrototypeOf(document), "fonts", { value: [{ family: "Tide Serif" }], configurable: true });
     const plain = snapshot();
     expect(plain.title).toBe("Tide Tables");
     expect(plain.fonts).toMatchObject([{ family: "Tide Serif" }]);

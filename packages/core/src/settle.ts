@@ -107,7 +107,7 @@ export async function settle(page: Page, network: NetworkTracker, opts: SettleOp
   const steps = await page.evaluate(
     async ({ maxSteps }) => {
       const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-      const root = () => Reflect.get(Document.prototype, "documentElement", document) as Element;
+      const root = () => Reflect.get(Object.getPrototypeOf(document), "documentElement", document) as Element;
       const height = async () => {
         for (let i = 0; i < 60 && !root(); i++) await frame();
         return root().scrollHeight;
@@ -130,9 +130,10 @@ export async function settle(page: Page, network: NetworkTracker, opts: SettleOp
 
   const fontsReady = await page.evaluate(async (fontsCapMs) => {
     window.scrollTo(0, 0);
-    const fonts = Reflect.get(Document.prototype, "fonts", document) as FontFaceSet;
+    const fonts = Reflect.get(Object.getPrototypeOf(document), "fonts", document) as FontFaceSet;
     const ready = await Promise.race([fonts.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), fontsCapMs))]);
-    const decodes = [...Document.prototype.querySelectorAll.call(document, "img")].filter((img) => img instanceof HTMLImageElement).map((img) => img.decode().catch(() => undefined));
+    const images = Reflect.get(Object.getPrototypeOf(document), "images", document) as HTMLCollectionOf<HTMLImageElement>;
+    const decodes = [...images].map((img) => img.decode().catch(() => undefined));
     await Promise.race([Promise.all(decodes), new Promise((r) => setTimeout(r, 5_000))]);
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     return ready;
