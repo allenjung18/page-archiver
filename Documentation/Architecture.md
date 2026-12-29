@@ -440,7 +440,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   versions, numbered from the captures' URLs and times every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Errors with a next step** (`LibraryError`, `library.ts`): a save, tag change or delete that
-  stopped halfway, or that a folder on the disk stands in the way of, throws one with a `kind`. Its
+  stopped halfway, or that the library refuses over the state of a folder, mostly throws one with a
+  `kind`; any other error, such as a busy index or a folder it may not write in, gets the fixed 500. Its
   message is what the command line prints. The server prints the error, folder included, and answers
   with a status and a fixed text for the `kind` (`TO_DO`, `api.ts`): 409 when the library refused and
   changed nothing, 500 when something was left half done. A page saved already stays a 409, with the

@@ -33,7 +33,7 @@ const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string }> = {
   "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMES_FOLDER})` },
   "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
   "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
-  "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder to repair" },
+  "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder it cannot read, for you to repair, and drops the page from the list if its folder is gone" },
   "delete-unreadable": { status: 409, answer: `${NOT_DELETED}: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMES_FOLDER})` },
   "delete-saving": { status: 409, answer: `${NOT_DELETED}: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMES_FOLDER})` },
   "delete-many": { status: 409, answer: `${NOT_DELETED}: more than one folder holds it; move all but one out of the library, then delete the page again (${NAMES_FOLDER}s)` },

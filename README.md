@@ -293,10 +293,11 @@ and answers 409 when those bytes are in the library already, its tags added to t
 re-capture is refused with 400 for a URL with a user name or password in it, and for a page of
 this server, also when the page asked for ends on one of the two.
 An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
-`ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. A
-save, tag change or delete that stopped halfway (500), or that a folder in the library stands in
-the way of (409), answers with what happened and what to do next, usually `pa reindex`; an answer
-names no folder, the output of `pa serve` does when there is one to repair or move. Requests
+`ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most
+saves, tag changes and deletes that the library refuses with nothing changed (409), or that leave
+something half done (500), answer with what happened and what to do next instead, usually
+`pa reindex`; an answer names no folder, the output of `pa serve` does when there is one to
+repair or move. Requests
 that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open
 the reader at `http://127.0.0.1:<port>/`.
 
