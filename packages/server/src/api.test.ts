@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml } from "@page-archiver/core";
-import { openLibrary, type Library, type PageRecord } from "@page-archiver/library";
+import { AlreadySavedError, openLibrary, type Library, type PageRecord } from "@page-archiver/library";
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
 import { startServer, type RunningServer } from "./index.ts";
 
@@ -275,6 +275,35 @@ describe("writes", () => {
     expect((await write("POST", `/api/pages/${kelp.id}/recapture`)).status).toBe(201);
     expect(refusedServers, "the capture's server option, for each capture").toEqual([`${ORIGIN}/`, `${ORIGIN}/`]);
     expect(keptOnSignal, "a stop signal leaves the browser to the server, for each capture").toEqual([true, true]);
+  });
+});
+
+describe("an error the server did not expect", () => {
+  const SECRET_PATH = "/home/someone/archive/index.db";
+  const FIXED = "something went wrong in the server: the error is in the output of pa serve";
+  const CASES = [
+    { name: "a file error", message: `EACCES: permission denied, open '${SECRET_PATH}'`, answer: FIXED },
+    { name: "a page that cannot be reached", message: `page.goto: net::ERR_CONNECTION_REFUSED at https://new.example/\n  - log in ${SECRET_PATH}`, answer: "the page could not be loaded: ERR_CONNECTION_REFUSED" },
+  ];
+
+  it.each(CASES)("answers 500 with a fixed message and prints the real one: $name", async ({ message, answer }) => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new Error(message);
+    vi.spyOn(lib, "save").mockRejectedValue(err);
+    const res = await write("POST", "/api/save", { url: "https://new.example/" });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: answer });
+    expect(printed.mock.calls).toEqual([[err]]);
+  });
+
+  it("answers 409 without the reason a tag could not be added, and prints it", async () => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new AlreadySavedError("abc123def456", new Error(`EACCES: permission denied, open '${SECRET_PATH}'`));
+    vi.spyOn(lib, "save").mockRejectedValue(err);
+    const res = await write("POST", "/api/save", { url: "https://new.example/", tags: ["x"] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "already in the library as abc123def456; tagging it failed: the error is in the output of pa serve" });
+    expect(printed.mock.calls).toEqual([[err]]);
   });
 });
 

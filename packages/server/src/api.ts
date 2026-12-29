@@ -23,6 +23,7 @@ export const UI_CSP = [
 
 const OPEN = "";
 const CLOSE = "";
+const SEE_OUTPUT = "the error is in the output of pa serve";
 
 export interface Segment {
   text: string;
@@ -130,9 +131,11 @@ export function createApp(opts: AppOptions): Hono {
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
     if (err instanceof QueryError) return c.json({ error: err.message }, 400);
-    if (err instanceof AlreadySavedError) return c.json({ error: err.message }, 409);
+    if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
     console.error(err);
-    return c.json({ error: (err as Error).message }, 500);
+    if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; tagging it failed: ${SEE_OUTPUT}` }, 409);
+    const unreachable = /\bnet::(ERR_[A-Z0-9_]+)/.exec(err.message)?.[1];
+    return c.json({ error: unreachable ? `the page could not be loaded: ${unreachable}` : `something went wrong in the server: ${SEE_OUTPUT}` }, 500);
   });
 
   app.use("*", async (c, next) => {
