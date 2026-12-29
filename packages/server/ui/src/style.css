@@ -124,9 +124,6 @@ input[type="search"] {
 }
 
 .notices {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   max-height: 30vh;
   overflow-y: auto;
   flex: none;
@@ -337,6 +334,24 @@ iframe {
 
   main {
     min-height: 100vh;
+  }
+
+  .notices {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 1;
+  }
+
+  .notices:not(:empty) {
+    border-top: 1px solid var(--line);
+  }
+
+  html:has(.notices > .error) {
+    scroll-padding-bottom: 30vh;
+  }
+
+  .app:has(.notices > .error) {
+    padding-bottom: 30vh;
   }
 
   iframe {

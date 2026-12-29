@@ -463,9 +463,9 @@ test("a re-capture locks every version of the page, and its notice stays while t
   await button(page, "v2 (2026-04-01)").click();
   await expect(heading(page)).toHaveText("Ferry Times, Revised");
   await expect(page.getByRole("alert"), "the notice stays while the page's versions are looked at").toContainText("hung up");
-  await page.setViewportSize({ width: 700, height: 500 });
+  await page.setViewportSize({ width: 700, height: 300 });
   const covered = await page.locator(".viewer button:disabled").first().evaluate((el) => {
-    window.scrollBy(0, el.getBoundingClientRect().top - 4);
+    window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight + 20);
     const { left, top } = el.getBoundingClientRect();
     return document.elementFromPoint(left + 4, top + 4)?.closest(".notices") !== null;
   });
@@ -582,16 +582,34 @@ test("a page opened in a narrow window is scrolled into view", async ({ page }) 
   await page.setViewportSize({ width: 700, height: 500 });
   const s = await start();
   await openApp(page, s);
-  await results(page).first().click();
+  const captureOf = (title: string) => hold(page, new RegExp(`${s.pages.find((x) => x.title === title)!.id}/recapture$`));
+  const other = await captureOf(NIGHT_TRAIN);
+  const captures = await captureOf(SOURDOUGH);
+  await open(page, NIGHT_TRAIN);
+  await button(page, "Re-capture").click();
+  await open(page, SOURDOUGH);
   await expect(heading(page)).toBeInViewport();
   await expect(viewer(page)).toBeInViewport();
-  const captures = await hold(page, /\/recapture$/);
+  expect(Math.round((await page.getByRole("main").boundingBox())!.y), "the page starts at the top of the window").toBe(0);
   await button(page, "Re-capture").click();
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => window.scrollTo(0, 0));
   await captures.release((route) => route.fulfill({ status: 500, json: { error: "the site hung up\n".repeat(60) } }));
-  await expect(page.getByRole("alert"), "a notice is seen from further down the page too").toBeInViewport();
-  expect((await page.locator(".notices").boundingBox())!.height, "a long notice leaves room for the page").toBeLessThan(250);
-  await results(page).nth(1).click();
+  await expect(page.getByRole("alert"), "a notice is seen from the page list").toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.getByRole("alert"), "a notice is seen from the end of the page").toBeInViewport();
+  const notices = page.locator(".notices");
+  const top = async () => (await notices.boundingBox())!.y;
+  const bottom = (el: Element) => Math.floor(el.getBoundingClientRect().bottom);
+  expect(await page.locator("iframe").evaluate(bottom), "the end of the copy can be scrolled clear of the notice").toBeLessThanOrEqual(await top());
+  const tag = page.getByLabel("New tag");
+  await tag.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight + 10));
+  await tag.focus();
+  await expect.poll(async () => (await tag.evaluate(bottom)) <= (await top()), "the field in use is not behind the notice").toBe(true);
+  expect((await notices.boundingBox())!.height, "a long notice leaves room for the page").toBeLessThan(250);
+  expect(await notices.evaluate((el) => ((el.scrollTop = 80), el.scrollTop)), "a long notice can be scrolled").toBe(80);
+  await other.release((route) => route.fulfill({ status: 500, json: { error: "disk full" } }));
+  await expect(page.getByText(`${NIGHT_TRAIN}: disk full`), "a new error is seen however far the notices are scrolled").toBeInViewport();
+  await open(page, MOSS);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(heading(page)).toBeInViewport();
 });
@@ -623,7 +641,7 @@ test("a late search reply does not replace a newer one", async ({ page }) => {
   await expect(row(page, SOURDOUGH)).toBeVisible();
 });
 
-test("a re-capture that came with warnings lists them one to a line until another page is opened", async ({ page }) => {
+test("a re-capture that came with warnings lists them one to a line until a complete one", async ({ page }) => {
   const s = await start();
   const p = s.pages.find((x) => x.title === SOURDOUGH)!;
   await openApp(page, s);
@@ -646,8 +664,10 @@ test("a re-capture that came with warnings lists them one to a line until anothe
   await expect(notice, "opening the page it names, or tagging it, keeps the list").toHaveText(lines, { useInnerText: true });
   await failing.release((route) => route.fulfill({ status: 500, json: { error: "disk full" } }));
   await expect(notice, "an error is not left under a list of warnings").toHaveText([`${NIGHT_TRAIN}: disk full`, lines], { useInnerText: true });
-  await open(page, NIGHT_TRAIN);
-  await expect(notice).toHaveText([`${NIGHT_TRAIN}: disk full`]);
+  const complete = await hold(page, new RegExp(`${p.id}/recapture$`));
+  await button(page, "Re-capture").click();
+  await complete.release((route) => route.fulfill({ status: 201, json: { page: p, warnings: [] } }));
+  await expect(notice, "a complete re-capture takes the list away").toHaveText([`${NIGHT_TRAIN}: disk full`]);
 });
 
 test("a list that cannot be loaded says so and can be tried again, and a failed refresh keeps the list", async ({ page }) => {

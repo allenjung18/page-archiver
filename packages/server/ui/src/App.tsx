@@ -312,6 +312,9 @@ export function App() {
   const [generation, setGeneration] = useState(0);
 
   const main = useRef<HTMLElement>(null);
+  const noticeBox = useRef<HTMLDivElement>(null);
+
+  useEffect(() => noticeBox.current?.scrollTo(0, 0), [notices]);
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
 
@@ -324,7 +327,7 @@ export function App() {
   const runJob = async (page: PageRecord, label: string, job: Job) => {
     const key = jobKey(page);
     const name = page.title || page.url;
-    const notify = (notice: Notice) => setNotices((n) => ({ ...n, [key]: { ...n[key], ...notice } }));
+    const notify = (notice: Notice) => setNotices(({ [key]: old, ...others }) => ({ [key]: { ...old, ...notice }, ...others }));
     notify({ error: undefined });
     setJobs((j) => ({ ...j, [key]: label }));
     try {
@@ -412,7 +415,7 @@ export function App() {
         )}
       </aside>
       <main ref={main}>
-        <div className="notices">
+        <div className="notices" ref={noticeBox}>
           {(["error", "warnings"] as const).flatMap((kind) =>
             Object.entries(notices).map(
               ([key, notice]) =>
