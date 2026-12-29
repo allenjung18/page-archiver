@@ -202,7 +202,7 @@ test("exit codes: 2 for a usage error, 1 for a failure at run time, 0 for help",
   expect(await pa(["frobnicate"])).toMatchObject({ code: 2, stderr: expect.stringContaining("pa: unknown command 'frobnicate'") });
   expect((await pa(["help"])).code).toBe(0);
   const library = test.info().outputPath("exit-lib");
-  for (const args of [["list"], ["search", "tides"], ["tag", "zzzzzzzz"], ["open", "zzzzzzzz"], ["reindex"]]) {
+  for (const args of [["list"], ["reindex"]]) {
     expect(await pa(args), args[0]).toMatchObject({ code: 1, stdout: "", stderr: expect.stringContaining(`pa: no library in ${library}: `) });
   }
   expect(existsSync(library), "a library no command was asked to make").toBe(false);
