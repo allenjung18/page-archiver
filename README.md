@@ -231,7 +231,9 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   `.page-archiver-…` folder there; when no `meta.json` is left beside that folder, the earlier
   capture's files are in its `earlier` folder, apart from any that had not been moved yet.
 - A save or import that is killed is settled by the next command: if all its files were written the
-  page is listed, once; if not, the page is not listed, and saving it again works as usual.
+  page is listed, once, with the tags given with it and those the version before it has by then (a
+  copy of a page already there only adds its tags to that page); if not, the page is not listed, and
+  saving it again works as usual.
 
 Exit status, for every command: 0 when it did what was asked, 1 when it failed at run time
 (a page that could not be loaded, an `import` where any file failed, a `search` with no hit),

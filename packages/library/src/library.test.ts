@@ -362,6 +362,21 @@ describe("save", () => {
     expect(metaOf(page).tags).toEqual(["kept"]);
   });
 
+  it("leaves off a tag taken from it before the save lists it, though the version before it has that tag", async () => {
+    const { v1, page } = await recapture((v1, archive) => {
+      lib.tag(v1.id, ["gained"]);
+      Object.defineProperty(archive, "files", {
+        get: () => ({ archive: "" }),
+        set: () => {
+          lib.reindex();
+          lib.tag(archive.meta.id, [], ["gained"]);
+        },
+      });
+    });
+    expect(lib.get(v1.id).tags).toEqual(["sea", "gained"]);
+    expect(page.tags).toEqual(["sea", "new"]);
+  });
+
   it("takes the indexed tags of a page whose folder holds another page", async () => {
     const { page } = await recapture((v1) => {
       const other = lib.search("zanzibarite")[0]!;

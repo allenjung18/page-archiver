@@ -42,8 +42,12 @@ export class AlreadySavedError extends Error {
 interface Carried {
   had: readonly string[];
   own: readonly string[];
-  at?: string;
+  lost: readonly string[];
+  from: string | null;
+  fromLatest: boolean;
 }
+
+type Saver = "here" | "running" | "gone";
 
 export interface LibraryOptions {
   capture?: typeof capture | undefined;
@@ -240,34 +244,90 @@ function tagsNow(db: Database.Database, root: string, id: string): readonly stri
   }
 }
 
-function carryOver(db: Database.Database, root: string, dir: string, meta: PageMeta, { had, own, at }: Carried): void {
-  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id);
-  const from = at ? previousVersion(db, meta.url, at, meta.id) : prev;
-  const now = from ? tagsNow(db, root, from.id) : [];
-  const mine = readMeta(root, dir).tags;
-  const since = mine.filter((t) => !had.includes(t));
-  const lost = normalizeTags([...had, ...own]).filter((t) => !mine.includes(t));
-  meta.tags = normalizeTags([...now, ...since, ...own]).filter((t) => !lost.includes(t));
-  if (prev) meta.versionOf = prev.id;
-  else delete meta.versionOf;
-  writeAtomic(join(root, dir, META_FILE), serializeMeta(meta));
+const isTagList = (value: unknown): value is string[] => Array.isArray(value) && value.every((t) => typeof t === "string");
+
+const writeCarried = (root: string, mark: string, carried: Carried): void => writeAtomic(join(root, `${mark}.json`), JSON.stringify(carried));
+
+function readCarried(root: string, mark: string): Carried | null {
+  try {
+    const { had, own, lost, from, fromLatest } = JSON.parse(readFileSync(join(root, `${mark}.json`), "utf8")) as Record<string, unknown>;
+    return isTagList(had) && isTagList(own) && isTagList(lost) ? { had, own, lost, from: typeof from === "string" ? from : null, fromLatest: fromLatest === true } : null;
+  } catch {
+    return null;
+  }
 }
 
-function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, carried?: Carried): string | null {
+function eraseMark(root: string, mark: string): void {
+  eraseMarked(root, `${mark}.json`);
+  eraseMarked(root, mark);
+}
+
+const folderEnding = (root: string, id: string): string | null => listCaptureFolders(root).find((found) => found.endsWith(`-${id}`)) ?? null;
+
+function changesSince(meta: PageMeta, { had, own, lost }: Carried): { own: string[]; lost: string[] } {
+  const gone = [...had, ...own, ...lost].filter((t) => !meta.tags.includes(t));
+  const since = meta.tags.filter((t) => !had.includes(t));
+  return { own: [...since, ...own].filter((t) => !gone.includes(t)), lost: gone };
+}
+
+function carryOver(db: Database.Database, root: string, dir: string, mark: string, saver: Saver): void {
+  const carried = readCarried(root, mark);
+  if (!carried) return;
+  const { from, fromLatest } = carried;
+  const began = db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from) as Omit<VersionRef, "version"> | undefined;
+  if (from && !began && folderEnding(root, from)) return;
+  const meta = readMeta(root, dir);
+  const prev = began?.capturedAt === meta.capturedAt ? began : previousVersion(db, meta.url, meta.capturedAt, meta.id, saver === "here" ? "~" : meta.id);
+  const latest = fromLatest && saver !== "gone" ? previousVersion(db, meta.url, LATEST, meta.id) : null;
+  const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : prev);
+  const now = source ? tagsNow(db, root, source.id) : [];
+  const { own, lost } = changesSince(meta, carried);
+  const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
+  if (prev) meta.versionOf = prev.id;
+  else delete meta.versionOf;
+  writeAtomic(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }));
+  writeCarried(root, mark, { had: tags, own, lost, from, fromLatest });
+}
+
+function writeTags(root: string, page: { id: string; dir: string }, add: readonly string[], drop: readonly string[] = []): string[] {
+  const meta = heldMeta(root, page);
+  const tags = normalizeTags([...meta.tags, ...add]).filter((t) => !drop.includes(t));
+  writeAtomic(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
+  return tags;
+}
+
+function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): string | null {
   const dropped = `.deleted-${meta.id}-${Date.now()}`;
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
+  let passedOn = false;
   const list = db.transaction(() => {
+    passedOn = false;
     const twin = listedTwin(db, root, meta);
     if (!twin) {
-      if (carried) carryOver(db, root, dir, meta, carried);
-      indexEntry(db, entry ? { ...entry, meta: readMeta(root, dir) } : readCaptureFolder(root, dir));
+      carryOver(db, root, dir, mark, saver);
+      const listed = entry ? { ...entry, meta: readMeta(root, dir) } : readCaptureFolder(root, dir);
+      indexEntry(db, listed);
+      meta.tags = listed.meta.tags;
+      if (listed.meta.versionOf) meta.versionOf = listed.meta.versionOf;
+      else delete meta.versionOf;
       return null;
+    }
+    const carried = saver !== "here" && existsSync(join(root, dir, META_FILE)) ? readCarried(root, mark) : null;
+    if (carried) {
+      const own = normalizeTags(changesSince(readMeta(root, dir), carried).own);
+      const page = findPage(db, twin);
+      if (own.some((t) => !page.tags.includes(t))) {
+        setIndexedTags(db, twin, writeTags(root, page, own));
+        passedOn = true;
+        return null;
+      }
     }
     removeIndexed(db, meta.id);
     if (existsSync(join(root, dir))) renameSync(join(root, dir), join(root, dropped));
     return twin;
   });
-  const twin = list.immediate();
+  let twin = list.immediate();
+  while (passedOn) twin = list.immediate();
   try {
     eraseMarked(root, dropped);
   } catch {
@@ -276,30 +336,44 @@ function listSaved(db: Database.Database, root: string, dir: string, meta: PageM
   return twin;
 }
 
-function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
+function markedFolder(root: string, name: string, id: string): string | null {
   const dir = readFileSync(join(root, name), "utf8");
-  const running = isRunning(pid);
-  if (isCaptureDir(dir) && existsSync(join(root, dir, META_FILE))) {
-    const meta = readMeta(root, dir);
-    if (meta.id !== id) throw new Error(`${dir} holds page ${meta.id}`);
-    listSaved(db, root, dir, meta);
-  } else if (running) return;
-  eraseMarked(root, name);
+  const named = isCaptureDir(dir) ? dir : null;
+  if (named && existsSync(join(root, named))) return named;
+  return folderEnding(root, id) ?? named;
 }
 
-function listSaving(root: string): Array<{ name: string; id: string; pid: number }> {
-  return readdirSync(root).flatMap((name) => {
-    const [, id, pid] = /^\.saving-([0-9a-z]{12})-(\d+)$/.exec(name) ?? [];
-    return id ? [{ name, id, pid: Number(pid) }] : [];
+function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
+  const dir = markedFolder(root, name, id);
+  const running = isRunning(pid);
+  if (dir && existsSync(join(root, dir, META_FILE))) {
+    const meta = readMeta(root, dir);
+    if (meta.id !== id) throw new Error(`${dir} holds page ${meta.id}`);
+    listSaved(db, root, dir, meta, name, running ? "running" : "gone");
+  } else if (running) return;
+  eraseMark(root, name);
+}
+
+interface Mark {
+  file: string;
+  name: string;
+  id: string;
+  pid: number;
+}
+
+function listSaving(root: string, form = /^(\.saving-([0-9a-z]{12})-(\d+))$/): Mark[] {
+  return readdirSync(root).flatMap((file) => {
+    const [, name, id, pid] = form.exec(file) ?? [];
+    return name && id ? [{ file, name, id, pid: Number(pid) }] : [];
   });
 }
 
-function beingWritten(root: string): Set<string> {
+function beingWritten(root: string): Set<string | null> {
   const running = listSaving(root).filter(({ pid }) => isRunning(pid));
   return new Set(
-    running.flatMap(({ name }) => {
+    running.flatMap(({ name, id }) => {
       try {
-        return [readFileSync(join(root, name), "utf8")];
+        return [markedFolder(root, name, id)];
       } catch {
         return [];
       }
@@ -307,12 +381,35 @@ function beingWritten(root: string): Set<string> {
   );
 }
 
-function settleSaves(db: Database.Database, root: string): Skipped[] {
-  return listSaving(root).flatMap(({ name, id, pid }) => {
+function oldestFirst(root: string, marks: Mark[]): Mark[] {
+  const capturedAt = ({ name, id }: Mark): string => {
     try {
+      return readMeta(root, markedFolder(root, name, id)!).capturedAt;
+    } catch {
+      return "";
+    }
+  };
+  const keyed = marks.map((mark) => ({ mark, key: `${capturedAt(mark)} ${mark.id}` }));
+  return keyed.sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ mark }) => mark);
+}
+
+function eraseOrphans(root: string): void {
+  for (const { file, name, pid } of listSaving(root, /^(\.saving-([0-9a-z]{12})-(\d+))\.json(?:\.tmp-\d+)?$/)) {
+    const writer = Number(file.split(".tmp-")[1] ?? pid);
+    if (!existsSync(join(root, name)) && !isRunning(pid) && !isRunning(writer)) eraseMarked(root, file);
+  }
+}
+
+function settleSaves(db: Database.Database, root: string): Skipped[] {
+  let busy: unknown = null;
+  eraseOrphans(root);
+  return oldestFirst(root, listSaving(root)).flatMap(({ name, id, pid }) => {
+    try {
+      if (busy) throw busy;
       settleSave(db, root, name, id, pid);
       return [];
     } catch (err) {
+      if ((err as { code?: string }).code?.startsWith("SQLITE_BUSY")) busy = err;
       if (!existsSync(join(root, name)) || isRunning(pid)) return [];
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
@@ -423,13 +520,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
   const find = (idOrPrefix: string) => run((db) => findPage(db, idOrPrefix));
 
   function tag(idOrPrefix: string, addTags: readonly string[], remove: readonly string[] = []): PageRecord {
-    const drop = new Set(normalizeTags(remove));
+    const drop = normalizeTags(remove);
     let saved = false;
     const change = (db: Database.Database): string => {
       const page = findPage(db, idOrPrefix);
-      const meta = heldMeta(root, page);
-      const tags = normalizeTags([...meta.tags, ...addTags]).filter((t) => !drop.has(t));
-      writeAtomic(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
+      const tags = writeTags(root, page, addTags, drop);
       saved = true;
       setIndexedTags(db, page.id, tags);
       return page.id;
@@ -455,12 +550,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     throw new AlreadySavedError(twin);
   }
 
-  async function store(archive: Archive, carried?: Carried): Promise<PageRecord> {
+  async function store(archive: Archive, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
     const abs = join(root, dir);
     if (existsSync(abs)) throw new Error(`${dir} already exists in the library`);
     const mark = `.saving-${archive.meta.id}-${process.pid}`;
-    writeFileSync(join(root, mark), dir, "utf8");
+    if (carried) writeCarried(root, mark, { ...carried, lost: [] });
+    writeFlushed(join(root, mark), dir);
     let ours = false;
     try {
       mkdirSync(dirname(abs), { recursive: true });
@@ -473,22 +569,22 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       } catch (left) {
         throw new Error(`${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
       } finally {
-        eraseMarked(root, mark);
+        eraseMark(root, mark);
       }
       throw err;
     }
     archive.file = archive.files.archive;
     let twin: string | null;
     try {
-      twin = run((db) => listSaved(db, root, dir, archive.meta, carried));
+      twin = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
     } catch (err) {
       if (!existsSync(abs)) {
-        eraseMarked(root, mark);
+        eraseMark(root, mark);
         throw new Error(`not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
       }
       throw new Error(`saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
-    eraseMarked(root, mark);
+    eraseMark(root, mark);
     if (twin) refuseSaved(twin, carried ? carried.own : archive.meta.tags);
     return find(archive.meta.id);
   }
@@ -502,11 +598,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
     const prev = url ? run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
     const had = prev ? find(prev.id).tags : [];
-    const own = opts.tags ?? [];
+    const own = normalizeTags(opts.tags ?? []);
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
     const twin = run((db) => listedTwin(db, root, archive.meta));
     if (twin) refuseSaved(twin, own);
-    return { archive, page: await store(archive, { had, own }) };
+    return { archive, page: await store(archive, { had, own, from: prev?.id ?? null, fromLatest: false }) };
   }
 
   return {
@@ -520,9 +616,9 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       const prev = run((db) => previousVersion(db, url, LATEST));
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
       const had = prev ? find(prev.id).tags : [];
-      const own = opts.tags ?? [];
+      const own = normalizeTags(opts.tags ?? []);
       const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(prev ? { versionOf: prev.id } : {}) });
-      return { archive, page: await store(archive, { had, own, at: LATEST }) };
+      return { archive, page: await store(archive, { had, own, from: prev?.id ?? null, fromLatest: true }) };
     },
     async importFile(file, opts = {}) {
       const html = readFileSync(file, "utf8");

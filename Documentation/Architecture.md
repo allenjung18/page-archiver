@@ -440,12 +440,15 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (a folder it cannot finish is erased again; an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
-  first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
-  removed once the page is listed. One that is left means a killed or failed save, and is settled
-  where a killed delete is, after it, and both also before each save or import (`settleAll`); a reindex
+  first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder, and for a save or an import
+  `.saving-<id>-<pid>.json` beside it holds the tags it began with (`had`: those of the version before it, `own`: those given with it, `from`: that version's id); both are
+  flushed to the disk before the folder is made, and
+  removed once the page is listed. The tags have a file of their own because an older release of page-archiver reads the first file as a folder's name and
+  nothing else: it lists the page with the tags in its `meta.json` and leaves the `.json` file, which the next settle erases once its process is gone (`eraseOrphans`). One that is left means a killed or failed save, and is settled when a killed delete
+  is, after it: on open and before each save or import (`settleAll`), the oldest capture first and none after one that found the index locked; a reindex
   settles saves once the index is rebuilt, so that it knows every older copy (`settleSaves`): a folder with a
   `meta.json`, which is written last, is indexed; without one there is nothing to list, and the file
-  is removed unless its process still runs. One whose `meta.json` cannot be read or names another
+  is removed unless its process still runs. When the file does not name a folder that is there, as when it was only half written, the folder is looked up by the id at the end of its name (`markedFolder`). A `.saving-` file whose folder's `meta.json` cannot be read or names another
   page is kept, and each reindex reports it, and its folder, unless its process still runs. `pa reindex` opens the library with
   `settleOnOpen: false`, so that no save is settled before the rebuild. A save is indexed in one write transaction that first looks for
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
@@ -453,7 +456,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
   error says so if that fails. The same transaction names the version captured before the new one in its `versionOf`, and gives it the tags of the version before it as it is
   then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read or names another page, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
-  later, by settling its `.saving-` file or by a reindex, keeps what its `meta.json` holds: the tags and `versionOf` it began with, unless the save stopped after that file was written again. `tag`
+  later, by settling its `.saving-` file, goes the same way, with what the `.json` file holds: tags changed since on the version before it, or on the page itself, are kept as they were changed. It takes the tags of the version just before it, or of the one it began from if that is dated later; only while its process still runs does it take those of the latest one, as that process would (`fromLatest`).
+  `carryOver` writes the outcome back to the `.json` file (`lost`: the tags taken off the page), so it can run again if the transaction fails. The page keeps the tags and `versionOf` its `meta.json` holds when there is no such file, when it cannot be read, and when the version it began from has a folder but is not in the index, as after a reindex that could not read it. A settled save that turns out to be a copy of a listed page gives that page the tags of its own, in a transaction before the one that drops its folder, so a failed commit loses none of them. `tag`
   refuses a page whose folder is not one of the library's or whose `meta.json` names another page, and changes nothing (`heldMeta`); otherwise it
   reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction, so two processes tagging one page
   both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex lists them`. `remove` checks
