@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { canvasToImage, CANVAS_ATTRIBUTE, readCanvas } from "./canvas.ts";
 import { openShadowRoot } from "./shadow.ts";
 import { snapshot } from "./snapshot.ts";
@@ -442,6 +442,13 @@ describe("canvas", () => {
 describe("a page whose element names stand in for the document's properties", () => {
   it.each(["documentElement", "implementation", "createTreeWalker", "adoptedStyleSheets", "doctype", "baseURI", "title", "fonts", "body", "defaultView", "createElement"] as const)("reads the document's own %s", (name) => {
     const type = document.implementation.createDocumentType("html", "", "");
+    const scrolled = name === "body" ? document.body : document.documentElement;
+    onTestFinished(() => {
+      delete (document as unknown as Record<string, unknown>)[name];
+      delete (Document.prototype as { fonts?: unknown }).fonts;
+      delete (scrolled as { scrollTop?: number }).scrollTop;
+      if (type.parentNode) document.removeChild(type);
+    });
     document.insertBefore(type, document.documentElement);
     document.head.innerHTML = "<title>Tide Tables</title>";
     document.body.innerHTML = `<div id="box"><div id="inner" style="overflow: auto"><p id="nested"></p></div><p id="target">kept</p></div><canvas width="2" height="2"></canvas>`;
@@ -452,7 +459,6 @@ describe("a page whose element names stand in for the document's properties", ()
     placed("box", { left: 0, top: 0, scrollTop: 40 });
     placed("inner", { left: 0, top: 9 });
     placed("target", { left: 0, top: 5 });
-    const scrolled = name === "body" ? document.body : document.documentElement;
     Object.defineProperty(scrolled, "scrollTop", { value: 40, configurable: true });
     Object.defineProperty(Document.prototype, "fonts", { value: [{ family: "Tide Serif" }], configurable: true });
     const plain = snapshot();
@@ -460,14 +466,7 @@ describe("a page whose element names stand in for the document's properties", ()
     expect(plain.fonts).toMatchObject([{ family: "Tide Serif" }]);
     expect(plain.html).toMatch(/^<!DOCTYPE html>[^]*scroll-padding-top:5px[^]*scroll-initial-target[^]*color: red/);
     Object.defineProperty(document, name, { value: document.createElement("img"), configurable: true });
-    try {
-      expect(snapshot()).toEqual(plain);
-    } finally {
-      delete (document as unknown as Record<string, unknown>)[name];
-      delete (Document.prototype as { fonts?: unknown }).fonts;
-      delete (scrolled as { scrollTop?: number }).scrollTop;
-      document.removeChild(type);
-    }
+    expect(snapshot()).toEqual(plain);
   });
 });
 

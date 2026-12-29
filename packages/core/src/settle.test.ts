@@ -90,21 +90,45 @@ describe("trackNetwork", () => {
 });
 
 describe("settle", () => {
+  const page = { evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => Promise.resolve(fn(arg)) } as unknown as Page;
+  const network: NetworkTracker = { inflight: () => 0, waitForIdle: async () => true, dispose: () => undefined };
+
+  function stubDocument(own: object): void {
+    vi.stubGlobal("Document", { prototype: Object.assign(Object.create(null), { querySelectorAll: () => [{}] }) });
+    Object.defineProperties(Document.prototype, Object.getOwnPropertyDescriptors(own));
+    vi.stubGlobal("document", {});
+    vi.stubGlobal("HTMLImageElement", class {});
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 16));
+  }
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it("goes ahead with a warning when a web font starts loading and never answers", async () => {
     vi.stubGlobal("window", { innerHeight: 800, scrollTo: () => undefined });
-    vi.stubGlobal("document", { documentElement: { scrollHeight: 800 }, fonts: { ready: new Promise(() => undefined) }, images: [] });
-    vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 16));
-    const page = { evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => Promise.resolve(fn(arg)) } as unknown as Page;
-    const network: NetworkTracker = { inflight: () => 0, waitForIdle: async () => true, dispose: () => undefined };
+    stubDocument({ documentElement: { scrollHeight: 800 }, fonts: { ready: new Promise(() => undefined) } });
     let warnings: string[] | undefined;
     void settle(page, network, { dismissDefaults: false }).then((w) => (warnings = w));
     await vi.advanceTimersByTimeAsync(4_900);
     expect(warnings, "the fonts wait is bounded, not skipped").toBeUndefined();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(warnings, "settle still waiting on document.fonts.ready").toEqual(["web fonts not ready after 5 s; captured anyway"]);
+  });
+
+  it("scrolls to the end of a page that replaces its root element on the way", async () => {
+    const scrolled: number[] = [];
+    vi.stubGlobal("window", { innerHeight: 800, scrollTo: (_x: number, y: number) => scrolled.push(y) });
+    stubDocument({
+      get documentElement() {
+        const readAfter = scrolled.length;
+        return { get scrollHeight() { return scrolled.length > readAfter ? 0 : 4_000; } };
+      },
+      fonts: { ready: Promise.resolve() },
+    });
+    const done = settle(page, network, { dismissDefaults: false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await done).toEqual([]);
+    expect(scrolled).toEqual([0, 800, 1_600, 2_400, 3_200, 4_000, 0]);
   });
 });
