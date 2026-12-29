@@ -131,7 +131,9 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
 - **Shadow DOM** (`shadow.ts`): open roots become `<template shadowrootmode="open">`
   (`shadowTemplate`); closed roots cannot be read (`openShadowRoot`).
 - **Canvas** (`canvas.ts`): `readCanvas` → `canvasToImage`, an `<img>` of the bitmap marked
-  `CANVAS_ATTRIBUTE`; a tainted or cleared canvas is a warning (`CanvasResult`).
+  `CANVAS_ATTRIBUTE`; a tainted or cleared canvas is a warning (`CanvasResult`). In the reader's
+  own tab (`snapshot({ liveTab: true })`, `content.ts`) a blank canvas is not probed for a
+  drawing context, so every blank one is a warning.
 - **Images** (`images.ts`): `freezeImage` keeps `img.currentSrc` (the candidate the browser
   chose) and drops what would make a reader choose again; an image that never got a URL takes
   the first of `LAZY_SRC_ATTRIBUTES` it has; `collapsePicture` reduces a `<picture>` to its
