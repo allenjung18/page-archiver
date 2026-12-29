@@ -741,6 +741,11 @@ test("a secret field that the page lays bare while the picture is made costs the
     const scroller = (inside: string) => `<div id="inner" style="width: 300px; height: 200px; overflow: auto; scroll-behavior: smooth">${inside}</div>`;
     for (const html of [
       scroller(far),
+      scroller(sized("display: block; width: 3000px")),
+      scroller(sized("display: block; height: 900px")),
+      scroller(sized("display: block; min-height: 900px; transition: all 9s")),
+      `<div id="inner" style="width: 300px; height: 200px; overflow: auto"><form>${far}<input name="parentElement" type="hidden"></form></div>`,
+      `<form id="inner" style="width: 300px; height: 200px; overflow: auto">${far}<input name="scrollTo" type="hidden"></form>`,
       `<div id="host">${far}</div><script>host.attachShadow({ mode: "open" }).innerHTML = '${scroller("<slot></slot>")}'</script>`,
       `${scroller('<div id="host"></div>')}<script>host.attachShadow({ mode: "open" }).innerHTML = '${far}'</script>`,
       `<style>html { scroll-behavior: smooth }</style><div id="inner"></div>${far}`,
@@ -749,7 +754,9 @@ test("a secret field that the page lays bare while the picture is made costs the
       await page.setContent(html);
       await page.evaluate(() => {
         const inner = (document.getElementById("host")?.shadowRoot?.getElementById("inner") ?? document.getElementById("inner"))!;
-        for (const box of [inner, window]) box.scrollTo({ left: 9999, top: 9999, behavior: "instant" });
+        const end: ScrollToOptions = { left: 9999, top: 9999, behavior: "instant" };
+        Reflect.apply(Element.prototype.scrollTo, inner, [end]);
+        window.scrollTo(end);
       });
       const before = await scrolls();
       expect(Math.max(...before)).toBeGreaterThan(600);
@@ -758,6 +765,16 @@ test("a secret field that the page lays bare while the picture is made costs the
     }
     await page.setContent(slotted("::slotted(input) { transition: all 9s allow-discrete !important }", DATE));
     expect(await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => getComputedStyle(pin).contentVisibility)), "a slotted field is emptied at once").toBe("hidden");
+    await page.setContent(`<!doctype html>${DATE}<div style="height: 9000px"></div>`);
+    await page.evaluate(() => scrollTo({ top: 5000, behavior: "smooth" }));
+    await withSecretsHidden(page, serializerBundle(), async () => "shot");
+    await expect.poll(() => page.evaluate(() => scrollY), "a scroll under way goes on to its end").toBe(5000);
+    for (const name of ["host", "nodeType", "parentElement", "assignedSlot", "getRootNode", "parentNode", "scrollLeft", "scrollTo"]) {
+      const html = `<form name="${name}"><input type="hidden" name="${name}">${DATE}</form><img name="${name}">`;
+      expect(await during(html, "0")(), `${name}: a name the page gives does not mislead the mask`).toBe("shot");
+    }
+    await page.setContent(`${scroller(far)}<script>inner.scrollTo({ top: 9999, behavior: "instant" }); Element.prototype.scrollTo = () => { throw new Error("replaced") }</script>`);
+    expect(await withSecretsHidden(page, serializerBundle(), async () => "shot"), "a scroll position that cannot be given back costs no picture").toBe("shot");
     const forwarded = `<div id="host">${plain}<input name="pin"></div><script>
       const open = host.attachShadow({ mode: "open" });
       open.innerHTML = '<div><slot slot="own"></slot></div>';

@@ -8,7 +8,6 @@ const SECURITY = "-webkit-text-security";
 const CONTENT = "content-visibility";
 const STILL = "transition-property";
 const LOOSE = {
-  [STILL]: "none",
   position: "absolute",
   width: "max-content",
   height: "max-content",
@@ -71,18 +70,36 @@ function restyle(el: HTMLElement, styles: Record<string, string>, undo: (() => v
   }
 }
 
+function own<K extends keyof Element>(el: Element, name: K): Element[K] {
+  return Reflect.get(Element.prototype, name, el) as Element[K];
+}
+
+function above(el: Element): Element | null {
+  const root = own(el, "parentNode");
+  return own(el, "assignedSlot") ?? own(el, "parentElement") ?? (root instanceof ShadowRoot ? root.host : null);
+}
+
 function keepScroll(field: Element): () => void {
   const kept: [Element, number, number][] = [];
-  for (let el: Element | null = field; el; el = el.assignedSlot ?? el.parentElement ?? (el.getRootNode() as Partial<ShadowRoot>).host ?? null) {
-    kept.push([el, el.scrollLeft, el.scrollTop]);
-  }
-  return () => kept.reverse().forEach(([el, left, top]) => el.scrollTo({ left, top, behavior: "instant" }));
+  for (let el: Element | null = field; el; el = above(el)) kept.push([el, own(el, "scrollLeft"), own(el, "scrollTop")]);
+  return () => {
+    for (const [el, left, top] of kept) {
+      if (own(el, "scrollLeft") === left && own(el, "scrollTop") === top) continue;
+      try {
+        Reflect.apply(Element.prototype.scrollTo, el, [{ left, top, behavior: "instant" }]);
+      } catch {
+        continue;
+      }
+    }
+  };
 }
 
 function emptied(field: HTMLElement, style: CSSStyleDeclaration): Record<string, string> {
   const inner = (outer: number, ...padding: string[]) => `${padding.reduce((left, side) => left - parseFloat(side), outer)}px`;
-  const undo = [keepScroll(field)];
+  const undo: (() => void)[] = [];
   try {
+    restyle(field, { [STILL]: "none" }, undo);
+    undo.push(keepScroll(field));
     restyle(field, LOOSE, undo);
     return {
       [CONTENT]: "hidden",
