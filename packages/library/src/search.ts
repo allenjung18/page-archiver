@@ -134,7 +134,7 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
   try {
     rows = db.prepare(sql).all(mark.open, mark.close, match, ...w.params, limitOf(opts)) as typeof rows;
   } catch (err) {
-    if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`);
+    if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`, { cause: err });
     throw err;
   }
   return rows.map(toRecord);

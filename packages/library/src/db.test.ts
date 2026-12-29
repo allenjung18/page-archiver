@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml } from "@page-archiver/core";
 import Database from "better-sqlite3";
+import { openIndex } from "./db.ts";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library, type LibraryOptions } from "./library.ts";
 
@@ -149,6 +150,20 @@ const breakHeader = (path: string) => overwrite(path, 16, Buffer.alloc(52, 0x5a)
 function breakTables(path: string): void {
   const pageSize = 4096;
   overwrite(path, pageSize, Buffer.alloc(statSync(path).size - pageSize, 0x5a));
+}
+
+const noConfig = "DROP TABLE pages_fts_config";
+const noContent = "DROP TABLE pages_fts_content";
+const oldFormat = "UPDATE pages_fts_config SET v = 99 WHERE k = 'version'";
+
+function damage(sql: string): void {
+  const db = new Database(dbPath());
+  try {
+    db.unsafeMode();
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
 }
 
 describe("a library.db that is not ours", () => {
@@ -317,6 +332,24 @@ describe("a library.db that is not ours", () => {
     expect(setAside()).toEqual([]);
   });
 
+  it.each([
+    ["sound", "CREATE TABLE notes (note TEXT)"],
+    ["broken", `CREATE VIRTUAL TABLE pages_fts USING fts5 (note); ${noConfig}`],
+  ])("is refused by a search and left as it was when it has %s tables and is written over an open index made before the application id", (_, sql) => {
+    lib.db.pragma("application_id = 0");
+    lib.close();
+    lib = openLibrary(lib.root);
+    const from = join(tmp, "notes.db");
+    const theirs = new Database(from);
+    theirs.unsafeMode();
+    theirs.exec(sql);
+    theirs.close();
+    writeFileSync(dbPath(), readFileSync(from));
+    expect(() => lib.search("quillet")).toThrow();
+    expect(readFileSync(dbPath()).equals(readFileSync(from))).toBe(true);
+    expect(setAside()).toEqual([]);
+  });
+
   it("is refused when it has the tables of our index under another application id", () => {
     lib.db.pragma("application_id = 7");
     lib.close();
@@ -461,6 +494,77 @@ describe("an index that cannot be used", () => {
     expect(setAside()).toHaveLength(1);
   });
 
+  it.each<[string, string, string, () => unknown[] | number]>([
+    ["a search", "the settings are gone", noConfig, () => lib.search("quillet")],
+    ["a search", "the text is gone", noContent, () => lib.search("quillet")],
+    ["a search", "the format is unknown", oldFormat, () => lib.search("quillet")],
+    ["a raw search", "the settings are gone", noConfig, () => lib.search("quillet", { raw: true })],
+    ["a raw search", "the text is gone", noContent, () => lib.search("quillet", { raw: true })],
+    ["a reindex", "the settings are gone", noConfig, () => lib.reindex().indexed - 1],
+  ])("is set aside and rebuilt by %s when %s in its full-text table", (_, __, sql, use) => {
+    lib.close();
+    damage(sql);
+    lib = openLibrary(lib.root);
+    const found = use();
+    expect(typeof found === "number" ? found : found.length).toBe(1);
+    expect(lib.list()).toHaveLength(2);
+    expect(setAside()).toHaveLength(1);
+  });
+
+  it("is set aside and rebuilt by a delete when its full-text table lost its text", () => {
+    lib.close();
+    damage(noContent);
+    lib = openLibrary(lib.root);
+    const [first, second] = lib.list();
+    lib.remove(first!.id);
+    expect(lib.list().map((p) => p.id)).toEqual([second!.id]);
+    expect(setAside()).toHaveLength(1);
+  });
+
+  it.each([
+    ["with", 0x50414c42],
+    ["made before", 0],
+  ])("is set aside on open when it is outdated, %s the application id, and its full-text table has an unknown format", (_, id) => {
+    lib.close();
+    damage(`${oldFormat}; PRAGMA application_id = ${id}; PRAGMA user_version = 1`);
+    lib = openLibrary(lib.root);
+    expect(lib.search("quillet")).toHaveLength(1);
+    expect(setAside()).toHaveLength(1);
+  });
+
+  it.each<[string, () => unknown, RegExp]>([
+    ["a raw search with an open quote", () => lib.search('"quillet', { raw: true }), /not an FTS5 query.*unterminated string/],
+    ["a raw search for an unknown column", () => lib.search("nowhere:quillet", { raw: true }), /not an FTS5 query.*no such column/],
+    ["a statement with an unknown table", () => {
+      const index = openIndex(lib.root);
+      try {
+        index.run((db) => db.prepare("SELECT * FROM nowhere"));
+      } finally {
+        index.close();
+      }
+    }, /no such table/],
+  ])("is left alone by %s", (_, use, message) => {
+    const { ino } = statSync(dbPath());
+    expect(use).toThrow(message);
+    expect(statSync(dbPath()).ino).toBe(ino);
+    expect(setAside()).toEqual([]);
+    expect(lib.search("quillet")).toHaveLength(1);
+  });
+
+  it("is left alone when a request fails for a reason of its own, though its full-text table is damaged", () => {
+    lib.close();
+    damage(noConfig);
+    lib = openLibrary(lib.root);
+    expect(() => lib.get("nowhere1")).toThrow(/no page with id/);
+    expect(setAside()).toEqual([]);
+  });
+
+  it("is left alone by a failed search when a later version keeps its text in another table", () => {
+    damage("DROP TABLE pages_fts; PRAGMA user_version = 99");
+    expect(() => lib.search("quillet")).toThrow(/no such table/);
+    expect(setAside()).toEqual([]);
+  });
+
   it("is set aside and rebuilt by an open library when its header breaks", () => {
     breakHeader(dbPath());
     expect(lib.list()).toHaveLength(2);
@@ -580,6 +684,16 @@ describe("an index that cannot be used", () => {
     expect(() => lib.list()).toThrow("disk I/O error");
     expect(setAside()).toEqual([]);
     expect(lib.list()).toHaveLength(2);
+  });
+
+  it("is left alone by a mistyped search when a disk error stops the check of its full-text table", () => {
+    const prepare = Database.prototype.prepare;
+    vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
+      if (/^SELECT rowid FROM pages_fts/.test(sql)) throw new Database.SqliteError("disk I/O error", "SQLITE_IOERR_READ");
+      return prepare.call(this, sql);
+    });
+    expect(() => lib.search('"quillet', { raw: true })).toThrow(/not an FTS5 query/);
+    expect(setAside()).toEqual([]);
   });
 
   it("is built again when its file is moved away during a query", () => {

@@ -379,7 +379,10 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   and the name is the file's own, so a run cut short is finished by the next open, which finds a
   kept side file under that name (`isHalfSetAside`). A kept file is never overwritten. An open
   library runs every query through `Index.run`, which opens `library.db` again when another
-  process has replaced it, and sets it aside and rebuilds when a query finds it damaged. A
+  process has replaced it, and sets it aside and rebuilds when a query finds it damaged. FTS5
+  reports some damage with the code of a mistyped query (`SQLITE_ERROR`), so after that code, here
+  and on open, a fixed read of `pages_fts` decides (`hasBrokenText`): only an index of ours whose
+  text table is there and fails that read too is damaged. A
   current index is opened with no lock (a read-only command never waits for a writer). A rebuild
   scans the folders before it takes the write lock (`BEGIN IMMEDIATE`), so the parse of every
   capture holds up no other writer, and then reads each folder's `meta.json` again, so a tag

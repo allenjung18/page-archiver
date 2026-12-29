@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { DB_FILE, readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { QueryError } from "./search.ts";
 import { urlKey, VERSIONS_VIEW } from "./versions.ts";
 
 export const BUSY_TIMEOUT_MS = 10_000;
@@ -70,6 +71,8 @@ function isLost(err: unknown): boolean {
   const code = (err as { code?: string }).code ?? "";
   return code === "SQLITE_NOTADB" || code === "SQLITE_READONLY_DBMOVED" || code.startsWith("SQLITE_CORRUPT");
 }
+
+const isSqlError = (err: unknown) => (err as { code?: string } | undefined)?.code === "SQLITE_ERROR";
 
 const statOf = (path: string) => statSync(path, { bigint: true, throwIfNoEntry: false });
 const inodeOf = (path: string) => statOf(path)?.ino;
@@ -173,11 +176,22 @@ function assertOurs(db: Database.Database): void {
   throw notOurs(db.name);
 }
 
-function canTellOurs(db: Database.Database): boolean {
+function holds(db: Database.Database, check: (db: Database.Database) => boolean): boolean {
   try {
-    return db.transaction(isOurs)(db);
+    return db.transaction(check)(db);
   } catch {
     return false;
+  }
+}
+
+function hasBrokenText(db: Database.Database): boolean {
+  const listed = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pages_fts'").get() !== undefined;
+  if (!listed || !isOurs(db)) return false;
+  try {
+    db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get();
+    return false;
+  } catch (err) {
+    return isSqlError(err);
   }
 }
 
@@ -193,9 +207,10 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   const timeoutMs = Math.max(0, Math.floor(busyTimeoutMs));
   let { db, inode, unmarked } = open();
 
-  function canRetry(err: unknown, used: bigint): boolean {
+  function canRetry(err: unknown, used: bigint, on: Database.Database | undefined): boolean {
     const movedAway = ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR") && inodeOf(path) !== used;
-    return movedAway || isLost(err);
+    if (movedAway || isLost(err)) return true;
+    return on !== undefined && isSqlError(err instanceof QueryError ? err.cause : err) && holds(on, hasBrokenText);
   }
 
   function open(): { db: Database.Database; inode: bigint; unmarked: boolean } {
@@ -214,8 +229,8 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         ensureIndex(opened, root);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {
-        const retry = attempt === 0 && canRetry(err, before);
-        const knownOurs = retry && opened !== undefined && canTellOurs(opened);
+        const retry = attempt === 0 && canRetry(err, before, opened);
+        const knownOurs = retry && opened !== undefined && holds(opened, isOurs);
         opened?.close();
         if (!retry) throw err;
         setAside(path, before, knownOurs, timeoutMs);
@@ -237,7 +252,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       try {
         return use(db);
       } catch (err) {
-        if (!canRetry(err, inode)) throw err;
+        if (!canRetry(err, inode, db)) throw err;
         db.close();
         setAside(path, inode, unmarked, timeoutMs);
         reopen();
