@@ -33,18 +33,21 @@ export async function snapshotFrames<F extends FrameLike>(
 ): Promise<FrameCapture> {
   const maxDepth = opts.maxDepth ?? MAX_FRAME_DEPTH;
   const marked: Array<{ id: string; child: F }> = [];
-  for (const child of frame.childFrames() as F[]) {
-    try {
-      const el = await child.frameElement();
-      const id = `f${++ids.next}`;
-      await el.evaluate((e, [name, value]) => e.setAttribute(name, value), [FRAME_ATTRIBUTE, id]);
-      await el.dispose();
-      marked.push({ id, child });
-    } catch (err) {
-      opts.warn(`frame ${child.url()}: could not be located (${firstLine(err)}); left empty`);
+  const markAndSnap = async () => {
+    for (const child of frame.childFrames() as F[]) {
+      try {
+        const el = await child.frameElement();
+        const id = `f${++ids.next}`;
+        await el.evaluate((e, [name, value]) => e.setAttribute(name, value), [FRAME_ATTRIBUTE, id]);
+        await el.dispose();
+        marked.push({ id, child });
+      } catch (err) {
+        opts.warn(`frame ${child.url()}: could not be located (${firstLine(err)}); left empty`);
+      }
     }
-  }
-  const capture: FrameCapture = { snap: await (depth ? inTime(snap(frame), SNAPSHOT_DEADLINE_MS) : snap(frame)), url: frame.url(), depth, children: new Map() };
+    return snap(frame);
+  };
+  const capture: FrameCapture = { snap: await (depth ? inTime(markAndSnap(), SNAPSHOT_DEADLINE_MS) : markAndSnap()), url: frame.url(), depth, children: new Map() };
   await Promise.all(marked.map(({ child }) => answers(child)));
   for (const { id, child } of marked) {
     if (depth + 1 > maxDepth) {

@@ -706,7 +706,7 @@ test("a page that stops answering costs the picture, not the capture, whichever 
     };
     await expect(withSecretsHidden(page, serializerBundle(), busy(2300, 100), undefined, 1500), "a frame that answers again only after the check gave up on it").rejects.toThrow(UNHIDDEN);
     await page.frameLocator("iframe").locator("input").waitFor({ state: "detached" });
-    await expect(withSecretsHidden(page, serializerBundle(), busy(Infinity, 700), undefined, 500), "a frame that stops answering during the shot").rejects.toThrow(UNHIDDEN);
+    await expect(withSecretsHidden(page, serializerBundle(), busy(Infinity, 700), undefined, 500), "a frame that stops answering during the shot").rejects.toThrow(`${UNHIDDEN} (${UNANSWERED})`);
     await expect(withSecretsHidden(page, serializerBundle(), async () => "shot", "print", 500), "a frame that had stopped before the PDF").rejects.toThrow(STALLED);
   } finally {
     await context.close();
@@ -1101,7 +1101,7 @@ test("a frame that reloads while its fields are being hidden is tried again, unt
       } };`;
     const masked = () => page.frameLocator("iframe").locator("[data-page-archiver-masked]").count();
     expect(await withSecretsHidden(page, reloading(3), masked), "hidden once the frame stays").toBe(1);
-    await expect(withSecretsHidden(page, reloading(Infinity), masked, undefined, 700)).rejects.toThrow(UNHIDDEN);
+    await expect(withSecretsHidden(page, reloading(Infinity), masked, undefined, 700)).rejects.toMatchObject({ message: UNHIDDEN });
 
     const SECRET = "<input name=pin>";
     const leaving = `${serializerBundle()};

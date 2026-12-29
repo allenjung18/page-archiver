@@ -9,7 +9,7 @@ interface Fake extends FrameLike {
   childFrames(): Fake[];
 }
 
-function frame(name: string, children: Fake[] = [], o: { noElement?: boolean; silent?: boolean; url?: string } = {}): Fake {
+function frame(name: string, children: Fake[] = [], o: { noElement?: boolean; stuckElement?: boolean; silent?: boolean; url?: string } = {}): Fake {
   const f: Fake = {
     name,
     marks: [],
@@ -18,6 +18,7 @@ function frame(name: string, children: Fake[] = [], o: { noElement?: boolean; si
     evaluate: () => (o.silent ? new Promise(() => undefined) : Promise.resolve(0)),
     frameElement: async () => {
       if (o.noElement) throw new Error("detached");
+      if (o.stuckElement) return new Promise(() => undefined);
       return {
         evaluate: async (fn, arg) => {
           f.marks.push(arg);
@@ -127,11 +128,15 @@ describe("snapshotFrames", () => {
       if (f.name === "stuck") return new Promise<Snapshot>(() => undefined);
       return f.name === "top" ? new Promise<Snapshot>((resolve) => setTimeout(() => resolve(snap(f)), 2 * SNAPSHOT_DEADLINE_MS)) : snap(f);
     };
-    const done = snapshotFrames(frame("top", [frame("stuck"), frame("ok")]), slow, { warn: (m) => warnings.push(m) });
-    await vi.advanceTimersByTimeAsync(3 * SNAPSHOT_DEADLINE_MS);
+    const marking = frame("marking", [frame("inner", [], { stuckElement: true })]);
+    const done = snapshotFrames(frame("top", [frame("stuck"), marking, frame("ok")]), slow, { warn: (m) => warnings.push(m) });
+    await vi.advanceTimersByTimeAsync(4 * SNAPSHOT_DEADLINE_MS);
     const tree = await done;
-    expect(warnings).toEqual(["frame http://f.test/stuck: could not be captured (no answer within 60 s); left empty"]);
-    expect(tree.children.get("f1")).toBeNull();
-    expect(tree.children.get("f2")!.snap.title).toBe("ok");
+    expect(warnings).toEqual(["stuck", "marking"].map((name) => `frame http://f.test/${name}: could not be captured (no answer within 60 s); left empty`));
+    expect([...tree.children.entries()].map(([id, c]) => [id, c?.snap.title ?? null])).toEqual([
+      ["f1", null],
+      ["f2", null],
+      ["f3", "ok"],
+    ]);
   });
 });

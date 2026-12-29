@@ -170,7 +170,7 @@ What the serializer freezes from the live page, not the HTML source:
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
   So is a frame that does not answer within five seconds, such as a `loading="lazy"` one the page
-  never came to load.
+  never came to load, and one whose copy takes more than a minute.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one
   source file the browser fetched.
 

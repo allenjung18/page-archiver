@@ -49,6 +49,7 @@ async function withMasks<T>(page: Page, script: string, failure: string, shoot: 
   const show = (mask: JSHandle<SecretMask>) => intime(mask.evaluate((m) => m.show())).catch(() => undefined);
   const hide = async (frame: Frame, again: boolean) => {
     const end = Date.now() + deadlineMs;
+    let why = unanswered;
     for (;;) {
       try {
         const making = (frame.evaluateHandle(script) as Promise<JSHandle<SecretMask>>).then((mask) => {
@@ -59,10 +60,11 @@ async function withMasks<T>(page: Page, script: string, failure: string, shoot: 
           }
           return mask.evaluate((m) => m.count);
         });
-        return await intime(making, unanswered, end - Date.now());
+        return await intime(making, why, end - Date.now());
       } catch (err) {
         if (frame.isDetached()) return 0;
         if (!again || err instanceof Overdue || !RELOADED.test(String(err))) throw err;
+        why = failure;
       }
     }
   };

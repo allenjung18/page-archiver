@@ -61,7 +61,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    a scroll that hit the step limit is a warning.
 4. **Poster frames.** `capturePosterFrames` (`posters.ts`) screenshots each visible `<video>`
    in every frame, open shadow roots included (at most `MAX_POSTER_FRAMES`, 20; each frame's
-   loading videos get `VIDEO_READY_MS`, 3 s, to show a picture), puts back the scroll position
+   loading videos get `VIDEO_READY_MS`, 3 s, to show a picture, and a child frame that has not answered by
+   `FRAME_DEADLINE_MS` is passed over), puts back the scroll position
    of the window and of every box around the video that the screenshot scrolled, and sets the
    PNG on the live element as
    `POSTER_FRAME_ATTRIBUTE`, with the video's own `videoWidth / videoHeight` as
@@ -73,7 +74,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `Snapshot` (`packages/serializer/src/snapshot.ts`): the frozen HTML, `baseUrl`, `url`,
    `title`, a `manifest` of element resource URLs, the page's `fonts` with their load status,
    and `warnings`. A child frame that does not answer, or whose
-   snapshot takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
+   snapshot, with the marking of its own frames, takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
    a miss (or an unusable recording that can be fetched again) is fetched through
    `page.context().request` with the page's cookies (`fetchForPage`, the `fallback` in
