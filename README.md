@@ -131,9 +131,9 @@ What the serializer freezes from the live page, not the HTML source:
   name of a chosen file shows, and a field inside a closed shadow tree is not reached.
   After each picture the fields are checked again, for the PDF with the page's print
   styles: when one could not be restyled, when the page's own style draws it or one of
-  its options as text all the same, or when the page drew a secret field anew or loaded
-  one in a frame while the picture was made, that picture is not kept and the capture
-  says so. The check sees the page as it is after the picture: a field or a style that
+  its options as text all the same, when the page drew a secret field anew or loaded
+  one in a frame while the picture was made, or when a frame does not answer within five
+  seconds, that picture is not kept and the capture says so. The check sees the page as it is after the picture: a field or a style that
   is there only while the picture is made, such as one a print handler adds and takes
   away again, is not caught. None of this covers text the page itself copies out of a
   field into the page. The MHTML copy is the browser's own serialization and is not

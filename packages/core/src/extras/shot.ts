@@ -18,17 +18,31 @@ interface SecretMask {
 }
 
 export const UNHIDDEN = "a secret field could not be hidden";
+export const MASK_DEADLINE_MS = 5000;
 
-export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print"): Promise<T> {
+export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print", deadlineMs = MASK_DEADLINE_MS): Promise<T> {
   const script = `(() => { ${bundle}\n; return PageArchiverSerializer.hideSecretFields(); })()`;
   const masks = new Map<Frame, JSHandle<SecretMask>>();
   const made: JSHandle<SecretMask>[] = [];
+  let over = false;
+  const intime = <V>(work: Promise<V>): Promise<V> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(UNHIDDEN)), deadlineMs)));
+    return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  };
+  const show = (mask: JSHandle<SecretMask>) => intime(mask.evaluate((m) => m.show())).catch(() => undefined);
   const hide = async (frame: Frame) => {
     try {
-      const mask = (await frame.evaluateHandle(script)) as JSHandle<SecretMask>;
-      masks.set(frame, mask);
-      made.push(mask);
-      return await mask.evaluate((m) => m.count);
+      const making = (frame.evaluateHandle(script) as Promise<JSHandle<SecretMask>>).then((mask) => {
+        if (over) void show(mask);
+        else {
+          masks.set(frame, mask);
+          made.push(mask);
+        }
+        return mask;
+      });
+      const mask = await intime(making);
+      return await intime(mask.evaluate((m) => m.count));
     } catch (err) {
       if (!frame.isDetached()) throw err;
       return 0;
@@ -37,7 +51,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
   const check = async () => {
     for (const [frame, mask] of Array.from(masks)) {
       if (frame.isDetached()) continue;
-      const hidden = await mask.evaluate((m) => m.hidden()).catch(() => undefined);
+      const hidden = await intime(mask.evaluate((m) => m.hidden())).catch(() => undefined);
       if (hidden === false || (hidden === undefined && (await hide(frame)) > 0)) throw new Error(UNHIDDEN);
     }
   };
@@ -51,7 +65,8 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
     await check();
     return shot;
   } finally {
-    await Promise.all(made.map((mask) => mask.evaluate((m) => m.show()).catch(() => undefined)));
+    over = true;
+    await Promise.all(made.map(show));
     if (media) await page.emulateMedia({ media: null });
   }
 }

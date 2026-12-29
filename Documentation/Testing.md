@@ -43,7 +43,8 @@ fixtures here. `npm run fixtures` starts it by hand.
 
 One page per hard case of a capture, in `fixtures/pages/`: adopted sheets, an `attributionsrc`
 attribution request (`attribution-src`), canvas, a cookie wall, CSS-in-JS, stylesheets written as `data:` URLs and one that does not parse
-(`data-sheets`), form state, nested same- and cross-origin iframes, `srcdoc` frames nested past
+(`data-sheets`), form state, a secret field the page's own style or script tries to show in
+the screenshot or the PDF (`secret-field`), nested same- and cross-origin iframes, `srcdoc` frames nested past
 the depth cap (`deep-frames`), an `@import` chain, an `@import` written with CSS escapes
 (`escaped-import`), `url()` and `image-set()` names written with CSS escapes (`escaped-url`), `url()`s
 and `image-set()` strings in the shapes only the CSS tokenizer reads (left open at the end of a

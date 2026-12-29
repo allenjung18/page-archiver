@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser, type Route } from "@playwright/test";
 import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
@@ -541,6 +541,28 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
     const media = () => page.evaluate(() => matchMedia("print").matches);
     expect(await withSecretsHidden(page, serializerBundle(), media, "print"), "the fields are checked as the PDF draws them").toBe(true);
     expect(await media()).toBe(false);
+    const held: Route[] = [];
+    await page.route("**/never", (route) => void held.push(route));
+    const stalled = (run: string) => async () => {
+      await page.evaluate(run);
+      return "shot";
+    };
+    const added = withSecretsHidden(page, serializerBundle(), stalled("document.body.insertAdjacentHTML('beforeend', '<iframe id=stalled src=http://stalled.test/never></iframe>')"), undefined, 500);
+    await expect(added, "a frame that arrived during the shot and never loads").rejects.toThrow(UNHIDDEN);
+    expect(await page.locator("[data-page-archiver-masked]").count(), "and the fields are as they were").toBe(0);
+    let taken = false;
+    await expect(withSecretsHidden(page, serializerBundle(), async () => (taken = true), undefined, 500), "a frame that cannot be reached before the shot").rejects.toThrow(UNHIDDEN);
+    expect(taken).toBe(false);
+    expect(await page.locator("[data-page-archiver-masked]").count()).toBe(0);
+    await held[0]!.fulfill({ contentType: "text/html", body: "<input name=pin>" });
+    await page.frameLocator("#stalled").locator("input").waitFor();
+    await page.waitForTimeout(300);
+    await expect(page.frameLocator("#stalled").locator("[data-page-archiver-masked]"), "a frame that loads after all is not left masked").toHaveCount(0);
+    await page.evaluate(() => document.getElementById("stalled")!.remove());
+    const leaving = withSecretsHidden(page, serializerBundle(), stalled("const f = document.querySelector('iframe'); f.removeAttribute('srcdoc'); f.src = 'http://stalled.test/never'"), "print", 500);
+    expect(await leaving, "a masked frame still showing its page while the next one never loads").toBe("shot");
+    expect(await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count()).toBe(0);
+    expect(await media(), "and the print styles are off again").toBe(false);
   } finally {
     await context.close();
   }

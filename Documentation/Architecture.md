@@ -99,8 +99,9 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    sheet that draws them and what is inside them as dots. After the picture (for the PDF
    under emulated print media) it asks each mask whether every secret field still has the
    marker and is still drawn as dots, masks again a frame whose page was replaced, and
-   looks for secret fields in frames that arrived meanwhile; a field found unhidden drops
-   the picture with a warning (`UNHIDDEN`). Then the reader copy, `extractReader` +
+   looks for secret fields in frames that arrived meanwhile; a field found unhidden, or
+   a frame that does not answer within `MASK_DEADLINE_MS`, drops the picture with a
+   warning (`UNHIDDEN`). Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
 9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, after removing an
