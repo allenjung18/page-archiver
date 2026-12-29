@@ -363,6 +363,14 @@ async function hold(page: Page, url: RegExp): Promise<{ count: () => number; rel
   };
 }
 
+function countRequests(page: Page, url: RegExp): () => number {
+  let count = 0;
+  page.on("request", (request) => {
+    if (url.test(request.url())) count++;
+  });
+  return () => count;
+}
+
 async function importPage(lib: string, name: string, p: { url: string; title: string; savedAt: string; site?: string }): Promise<void> {
   const path = test.info().outputPath(name);
   const site = p.site ? `<meta property="og:site_name" content="${p.site}">` : "";
@@ -976,12 +984,58 @@ test("opening a page deleted elsewhere takes it off the list and leaves the focu
   await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
   const p = s.pages.find((x) => x.title === SOURDOUGH)!;
   expect((await request.delete(`${s.url}api/pages/${p.id}`, { headers: { Authorization: `Bearer ${s.token}` } })).ok()).toBe(true);
-  await page.getByRole("searchbox").focus();
+  const reads = countRequests(page, new RegExp(`/api/pages/${p.id}$`));
+  const other = results(page).filter({ hasNotText: SOURDOUGH }).first();
+  await other.focus();
   await row(page, SOURDOUGH).evaluate((e: HTMLElement) => e.click());
   await expect(page.getByRole("alert")).toHaveText(GONE);
   await expect(results(page)).toHaveCount(5);
   await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags"]);
-  await expect(page.getByRole("searchbox")).toBeFocused();
+  await expect(other).toBeFocused();
+  const asked = reads();
+  await page.waitForTimeout(500);
+  expect(reads(), "reading the list again does not ask for the page again").toBe(asked);
+});
+
+test("opening another page, or one that fails to load, does not read the list again", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  const lists = countRequests(page, /\/api\/pages\?/);
+  await row(page, SOURDOUGH).click();
+  await expect(heading(page)).toHaveText(SOURDOUGH);
+  await page.route(/\/api\/pages\/[^/?]+$/, (route) => route.fulfill({ status: 500, json: { error: "database is locked" } }));
+  await results(page).filter({ hasNotText: SOURDOUGH }).first().click();
+  await expect(page.getByRole("alert")).toHaveText("database is locked");
+  await page.waitForTimeout(500);
+  expect(lists()).toBe(0);
+});
+
+test("a deleted page opened with the keyboard hands the focus of its row to the message", async ({ page, request }) => {
+  const s = await start();
+  await openApp(page, s);
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  expect((await request.delete(`${s.url}api/pages/${p.id}`, { headers: { Authorization: `Bearer ${s.token}` } })).ok()).toBe(true);
+  await row(page, SOURDOUGH).focus();
+  await page.keyboard.press("Enter");
+  await expect(results(page)).toHaveCount(5);
+  await expect(page.locator(".viewer .error")).toBeFocused();
+});
+
+test("a page found gone after the reader has moved on still leaves the list", async ({ page, request }) => {
+  const s = await start();
+  await openApp(page, s);
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  expect((await request.delete(`${s.url}api/pages/${p.id}`, { headers: { Authorization: `Bearer ${s.token}` } })).ok()).toBe(true);
+  const late = await hold(page, new RegExp(`/api/pages/${p.id}$`));
+  await row(page, SOURDOUGH).click();
+  await expect.poll(late.count).toBeGreaterThan(0);
+  const next = results(page).filter({ hasNotText: SOURDOUGH }).first();
+  await next.click();
+  await expect(next).toHaveAttribute("aria-current", "true");
+  await late.release();
+  await expect(results(page)).toHaveCount(5);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(next).toBeFocused();
 });
 
 test("a late failed read of the open page does not replace a newer one", async ({ page }) => {

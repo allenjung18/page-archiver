@@ -189,13 +189,12 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onGone, o
         if (!d.page.hasReader) onView("original");
       })
       .catch((e: Error) => {
-        if (!live) return;
         const gone = e instanceof api.ApiError && e.status === 404;
-        const takesFocus = gone && !!document.activeElement?.closest(".viewer");
+        if (gone) onGone();
+        if (!live) return;
+        const takesFocus = gone && !!document.activeElement?.closest(`.viewer, [data-id="${id}"]`);
         setFailure({ message: gone ? GONE : e.message, retrying: false, attempt: generation, gone, takesFocus });
-        if (!gone) return;
-        setData(null);
-        onGone();
+        if (gone) setData(null);
       });
     return () => {
       live = false;
