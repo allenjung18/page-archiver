@@ -1,13 +1,16 @@
+import { documentValue } from "./dom.ts";
+
 export const CANVAS_ATTRIBUTE = "data-page-archiver-canvas";
 
-export type CanvasResult = { kind: "image"; dataUrl: string } | { kind: "tainted" } | { kind: "cleared" } | { kind: "empty" };
+export type CanvasResult = { kind: "image"; dataUrl: string } | { kind: "tainted" } | { kind: "cleared" } | { kind: "blank" } | { kind: "empty" };
 
-export function readCanvas(canvas: HTMLCanvasElement): CanvasResult {
+export function readCanvas(canvas: HTMLCanvasElement, liveTab = false): CanvasResult {
   if (!canvas.width || !canvas.height) return { kind: "empty" };
   try {
     const dataUrl = canvas.toDataURL("image/png");
     if (!dataUrl.startsWith("data:image/")) return { kind: "empty" };
     if (isBlank(canvas, dataUrl)) {
+      if (liveTab) return { kind: "blank" };
       return canvas.getContext("2d") === null ? { kind: "cleared" } : { kind: "empty" };
     }
     return { kind: "image", dataUrl };
@@ -17,7 +20,7 @@ export function readCanvas(canvas: HTMLCanvasElement): CanvasResult {
 }
 
 function isBlank(canvas: HTMLCanvasElement, dataUrl: string): boolean {
-  const fresh = canvas.ownerDocument.createElement("canvas");
+  const fresh = documentValue(canvas.ownerDocument, "createElement").call(canvas.ownerDocument, "canvas") as HTMLCanvasElement;
   fresh.width = canvas.width;
   fresh.height = canvas.height;
   try {

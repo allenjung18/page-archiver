@@ -6,7 +6,7 @@ import { freezeFormState, inSecretSelect, planScroll } from "./state.ts";
 import { adoptedStyles, sheetDisabled, styleElementText } from "./styles.ts";
 
 export interface SnapshotOptions {
-  readonly _?: never;
+  liveTab?: boolean;
 }
 
 export interface FontFaceInfo {
@@ -32,16 +32,16 @@ interface Walk {
   inert: Document;
   manifest: Set<string>;
   warnings: string[];
+  liveTab: boolean;
   pictures: Element[];
   after: Array<() => void>;
 }
 
 export function snapshot(opts: SnapshotOptions = {}): Snapshot {
-  void opts;
   const live = documentValue(document, "documentElement");
   const inert = documentValue(document, "implementation").createHTMLDocument("");
   const clone = inert.importNode(live, true) as HTMLElement;
-  const w: Walk = { inert, manifest: new Set(), warnings: [], pictures: [], after: [] };
+  const w: Walk = { inert, manifest: new Set(), warnings: [], liveTab: opts.liveTab === true, pictures: [], after: [] };
 
   freezeTree(live, clone, w);
   const end = clone.querySelector("body") ?? clone.querySelector("head") ?? clone;
@@ -105,10 +105,11 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
         break;
       }
       case "canvas": {
-        const result = readCanvas(le as HTMLCanvasElement);
+        const result = readCanvas(le as HTMLCanvasElement, w.liveTab);
         if (result.kind === "image") w.after.push(() => canvasToImage(ce, result.dataUrl));
         else if (result.kind === "tainted") w.warnings.push(`canvas ${describe(le)} is tainted by a cross-origin image and cannot be read; it is empty in the archive`);
         else if (result.kind === "cleared") w.warnings.push(`canvas ${describe(le)} is a WebGL canvas that reads back cleared (no preserveDrawingBuffer); it is empty in the archive`);
+        else if (result.kind === "blank") w.warnings.push(`canvas ${describe(le)} reads back blank; if it shows a WebGL drawing, that is missing from the archive`);
         break;
       }
       case "input":

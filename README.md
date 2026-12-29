@@ -106,7 +106,9 @@ What the serializer freezes from the live page, not the HTML source:
 - **Shadow DOM**: open shadow roots become declarative shadow DOM
   (`<template shadowrootmode="open">`), frozen like the rest. Closed roots cannot be read.
 - **Canvas**: each canvas becomes an `<img>` of its bitmap. A canvas tainted by a
-  cross-origin image cannot be read; it stays empty and is reported.
+  cross-origin image cannot be read; it stays empty and is reported. So is a WebGL canvas
+  that reads back blank; the extension reports every blank canvas, because telling a WebGL
+  one apart would stop the open page from starting WebGL on it later.
 - **State**: typed values, checked boxes, selected options, open `<details>`, and the
   scroll position of scrolled boxes, restored without script through
   `scroll-initial-target` where the browser supports it. What a person typed in an `<input>` or

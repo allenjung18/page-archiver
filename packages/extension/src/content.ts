@@ -5,7 +5,7 @@ export const FRAME_ATTRIBUTE = "data-page-archiver-frame";
 export const MESSAGE_KEY = "page-archiver:frame-id";
 export const FONTS_CAP_MS = 5_000;
 
-declare const PageArchiverSerializer: { snapshot(opts: object): Snapshot };
+declare const PageArchiverSerializer: { snapshot(opts: { liveTab: boolean }): Snapshot };
 
 export function frameElements(root: Document | ShadowRoot): HTMLIFrameElement[] {
   const out: HTMLIFrameElement[] = [];
@@ -58,7 +58,7 @@ export function createContentApi(win: Window): ContentApi {
     async snapshot(nonce): Promise<FrameReport> {
       const fonts = win.document.fonts?.ready.then(() => true) ?? Promise.resolve(true);
       const ready = await Promise.race([fonts, new Promise<boolean>((r) => setTimeout(() => r(false), FONTS_CAP_MS))]);
-      const snap = PageArchiverSerializer.snapshot({});
+      const snap = PageArchiverSerializer.snapshot({ liveTab: true });
       if (!ready) snap.warnings = [...(snap.warnings ?? []), `web fonts not ready after ${FONTS_CAP_MS / 1000} s; captured anyway`];
       const loaded = win.performance.getEntriesByType("resource").map((e) => e.name);
       return { snap, id: received.get(nonce) ?? null, loaded };

@@ -416,6 +416,21 @@ describe("canvas", () => {
     }
   });
 
+  it("in the reader's own tab, takes no context on a blank canvas and says what may be missing", () => {
+    document.body.innerHTML = `<canvas id="map" width="300" height="150"></canvas>`;
+    const proto = HTMLCanvasElement.prototype;
+    const original = proto.toDataURL;
+    proto.toDataURL = () => "data:image/png;base64,BLANK";
+    try {
+      const asked: string[] = [];
+      (document.querySelector("canvas") as HTMLCanvasElement).getContext = ((kind: string) => (asked.push(kind), null)) as unknown as HTMLCanvasElement["getContext"];
+      expect(snapshot({ liveTab: true }).warnings).toEqual(["canvas #map reads back blank; if it shows a WebGL drawing, that is missing from the archive"]);
+      expect(asked).toEqual([]);
+    } finally {
+      proto.toDataURL = original;
+    }
+  });
+
   it("keeps an alt the canvas carried", () => {
     const c = document.createElement("canvas");
     c.setAttribute("alt", "chart");
@@ -425,11 +440,12 @@ describe("canvas", () => {
 });
 
 describe("a page whose element names stand in for the document's properties", () => {
-  it.each(["documentElement", "implementation", "createTreeWalker", "adoptedStyleSheets", "doctype", "baseURI", "title", "fonts", "body", "defaultView"] as const)("reads the document's own %s", (name) => {
+  it.each(["documentElement", "implementation", "createTreeWalker", "adoptedStyleSheets", "doctype", "baseURI", "title", "fonts", "body", "defaultView", "createElement"] as const)("reads the document's own %s", (name) => {
     const type = document.implementation.createDocumentType("html", "", "");
     document.insertBefore(type, document.documentElement);
     document.head.innerHTML = "<title>Tide Tables</title>";
-    document.body.innerHTML = `<div id="box"><div id="inner" style="overflow: auto"><p id="nested"></p></div><p id="target">kept</p></div>`;
+    document.body.innerHTML = `<div id="box"><div id="inner" style="overflow: auto"><p id="nested"></p></div><p id="target">kept</p></div><canvas width="2" height="2"></canvas>`;
+    document.querySelector("canvas")!.toDataURL = () => "data:image/png;base64,QUJD";
     const sheet = new CSSStyleSheet();
     sheet.replaceSync("p { color: red; }");
     document.adoptedStyleSheets = [sheet];

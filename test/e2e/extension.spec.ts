@@ -74,7 +74,7 @@ test("the popup saves the page as the tab had it, not as the server would fetch 
   const origin = createHttpServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(
-      `<!doctype html><title>Signed-in Notes</title><article><h1>Signed-in Notes</h1><p id="note"></p><p>${"The page keeps its notes in the tab. ".repeat(20)}</p></article>` +
+      `<!doctype html><title>Signed-in Notes</title><article><h1>Signed-in Notes</h1><p id="note"></p><p>${"The page keeps its notes in the tab. ".repeat(20)}</p><canvas id="later"></canvas></article>` +
         `<script>window.show = () => { document.getElementById("note").textContent = sessionStorage.getItem("note") || "no note"; }; window.show();</script>`,
     );
   });
@@ -99,6 +99,7 @@ test("the popup saves the page as the tab had it, not as the server would fetch 
     const html = readFileSync(server.library.pathOf(saved!), "utf8");
     expect(html, "the text only this tab had").toContain("the tab-only note quillfeather");
     expect(html).not.toContain("no note");
+    expect(await page.evaluate(() => document.querySelector("canvas")!.getContext("webgl") !== null), "the page can still start WebGL on a canvas it had not used yet").toBe(true);
     expect(server.library.search("quillfeather").map((h) => h.url)).toEqual([url]);
   } finally {
     await ext.close();
