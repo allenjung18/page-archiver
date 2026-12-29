@@ -66,6 +66,8 @@ export function verifyStamp(html: string): boolean {
 
 export function readStamp(html: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of html.matchAll(/<meta name="page-archiver:([a-z0-9-]+)" content="([^"]*)">/g)) out[m[1]!] = m[2]!.replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
+  const last = HASH_META.exec(html);
+  const own = last ? html.slice(0, last.index + last[0].length) : html;
+  for (const m of own.matchAll(/<meta name="page-archiver:([a-z0-9-]+)" content="([^"]*)">/g)) out[m[1]!] = m[2]!.replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
   return out;
 }

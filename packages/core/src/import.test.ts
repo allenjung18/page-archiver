@@ -92,6 +92,12 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     expect(a.html).toBe(ours());
   });
 
+  it("reads the stamp only, not a page-archiver meta in the page's body", () => {
+    const quoting = ours('<p>Text.</p><meta name="page-archiver:capture-id" content="elsewhere"><meta name="page-archiver:source-url" content="https://elsewhere.test/">');
+    expect(readOwnStamp(quoting)).toMatchObject({ url: "https://made.test/p", captureId: undefined });
+    expect(importHtml(quoting, { reader: false }).html).toBe(quoting);
+  });
+
   it("takes a stamped capture time outside the years 1000 to 9999 as no time", () => {
     const doc = parseDocument(`<!doctype html><title>Far</title><p>Captured text.</p>`);
     stamp(doc, { sourceUrl: "https://made.test/far", capturedAt: new Date("+010000-01-01T00:00:00Z"), toolVersion: "0.1.0", warnings: [] });

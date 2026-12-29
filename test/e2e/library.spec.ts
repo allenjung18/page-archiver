@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import { verifyStamp, type PageMeta } from "@page-archiver/core";
+import { readStamp, verifyStamp, type PageMeta } from "@page-archiver/core";
 import { openLibrary, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { fixturePages } from "../../fixtures/server.ts";
 import { fixtureUrl } from "./env.ts";
@@ -174,7 +174,10 @@ test("two captures of one URL stamped in the same millisecond are both saved, an
     const listed = lib.list({ allVersions: true });
     expect(listed.map((p) => p.version)).toEqual([2, 1]);
     expect(listed.map((p) => p.id).sort()).toEqual(saved.map(({ page }) => page.id).sort());
-    for (const { page } of saved) await expect(lib.importFile(lib.pathOf(page))).rejects.toThrow(`already in the library as ${page.id}`);
+    for (const { page } of saved) {
+      expect(readStamp(readFileSync(lib.pathOf(page), "utf8"))["capture-id"]).toBe(page.id);
+      await expect(lib.importFile(lib.pathOf(page))).rejects.toThrow(`already in the library as ${page.id}`);
+    }
   } finally {
     lib.close();
   }
