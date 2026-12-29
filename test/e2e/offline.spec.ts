@@ -694,12 +694,12 @@ test("a picture in which a secret field could show is not made, and the capture 
 
 const mhtmlText = (mhtml: string) => parseMhtml(mhtml).parts.map((part) => part.body.toString("utf8")).join("\n");
 
-async function captureHtml(browser: Browser, html: string): Promise<{ text: string | undefined; warnings: string[] }> {
+async function captureHtml(browser: Browser, html: string, pictures = false): Promise<{ text: string | undefined; warnings: string[] }> {
   const server = createServer((_req, res) => void res.writeHead(200, { "content-type": "text/html" }).end(html));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    const { mhtml, warnings } = await capture(url, { browser, extras: { reader: false, mhtml: true, png: false, pdf: false } });
+    const { mhtml, warnings } = await capture(url, { browser, extras: { reader: false, mhtml: true, png: pictures, pdf: pictures } });
     return { text: mhtml && mhtmlText(mhtml), warnings };
   } finally {
     server.close();
@@ -712,6 +712,7 @@ test("the MHTML copy holds no value of a secret field", async ({ browser }) => {
     `<p>Settings</p><input name="city" value="kept-city"><textarea name="notes">kept-notes</textarea>
     <input name="pin" value="gone-pin"><input id="number" value="4111 1111 1111 1111"><input id="shortened" value="4111-1111-1111-1111">
     <input id="mirrored" type="password"><textarea id="area" name="passcode">gone-markup</textarea>
+    <textarea name="cvc" value="gone-attribute"></textarea><input type="file" value="gone-file"><form><input name="getAttribute"></form>
     <iframe srcdoc='<p>kept-frame</p><input name="pin" value="gone-frame">'></iframe><div id="host"></div>
     <script>
       mirrored.value = "gone-typed"; mirrored.setAttribute("value", mirrored.value);
@@ -723,6 +724,38 @@ test("the MHTML copy holds no value of a secret field", async ({ browser }) => {
   expect(warnings).toEqual([]);
   for (const kept of ["kept-city", "kept-notes", "kept-frame", "kept-shadow"]) expect(text).toContain(kept);
   expect(text).not.toMatch(/gone-|4111/);
+});
+
+test("the MHTML copy holds the page as it was before its pictures", async ({ browser }) => {
+  const { text, warnings } = await captureHtml(
+    browser,
+    `<p id="note">as archived</p><label><span id="hint">Your PIN</span> <input value="gone-pin"></label><div style="height: 5000px"></div>
+    <script>
+      const change = () => { note.textContent = "changed for a picture"; hint.textContent = "Yours"; };
+      addEventListener("resize", change);
+      addEventListener("beforeprint", change);
+    </script>`,
+    true,
+  );
+  expect(warnings).toEqual([]);
+  expect(text).toContain("as archived");
+  expect(text).not.toMatch(/changed for a picture<|gone-pin/);
+});
+
+test("the MHTML copy is given up when the page or the copy takes too long", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.setContent('<input name="pin" value="1234">');
+    await expect(withSecretsCleared(page, serializerBundle(), () => new Promise(() => {}), 100)).rejects.toThrow(STALLED);
+    expect(await page.locator("input").getAttribute("value")).toBe("1234");
+    const busy = () => page.evaluate(() => void setTimeout(() => { for (const end = Date.now() + 2000; Date.now() < end; ); }));
+    await expect(withSecretsCleared(page, serializerBundle(), busy, 500)).rejects.toThrow(UNCLEARED);
+    await expect(page.locator("input")).toHaveAttribute("value", "1234");
+    await expect(withSecretsCleared(page, "return new Promise(() => {})", async () => "copy", 500)).rejects.toThrow(UNCLEARED);
+  } finally {
+    await context.close();
+  }
 });
 
 test("the page keeps what was typed and gets its markup back, with no event, also when the MHTML copy fails", async ({ browser }) => {

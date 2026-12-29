@@ -1,35 +1,37 @@
 import { secretFields, type SecretMask } from "./mask.ts";
 import { hidesValue } from "./state.ts";
 
-function isTextarea(field: Element): field is HTMLTextAreaElement {
-  return field.localName === "textarea";
+const FIELDS = new Set(["input", "textarea", "select"]);
+
+const valueAttribute = (field: Element): string => field.getAttribute("value") ?? "";
+const innerMarkup = (field: Element): string => (field.localName === "textarea" ? field.innerHTML : "");
+const isClear = (field: Element): boolean => valueAttribute(field) === "" && innerMarkup(field) === "";
+
+function hidesMarkup(el: Element): boolean {
+  if (!FIELDS.has(el.localName)) return false;
+  return hidesValue(el) || hidesValue(el, valueAttribute(el)) || (el.localName === "textarea" && hidesValue(el, el.textContent ?? ""));
 }
 
-function markupValue(field: Element): string {
-  return (isTextarea(field) ? field.textContent : field.getAttribute("value")) ?? "";
-}
-
-function secretValueFields(doc: Document): Element[] {
-  return secretFields(doc, (el) => hidesValue(el) || hidesValue(el, markupValue(el)));
-}
-
-function takeOut(field: Element): () => void {
-  if (isTextarea(field)) {
-    const nodes = Array.from(field.childNodes);
-    field.replaceChildren();
-    return () => {
-      if (!field.hasChildNodes()) field.replaceChildren(...nodes);
-    };
+function takeOut(field: Element, undo: (() => void)[]): void {
+  const value = valueAttribute(field);
+  if (value !== "") {
+    undo.push(() => {
+      if (valueAttribute(field) === "") field.setAttribute("value", value);
+    });
+    field.removeAttribute("value");
   }
-  const value = field.getAttribute("value")!;
-  field.removeAttribute("value");
-  return () => {
-    if (!field.hasAttribute("value")) field.setAttribute("value", value);
-  };
+  if (innerMarkup(field) !== "") {
+    const nodes = Array.from(field.childNodes);
+    undo.push(() => {
+      if (innerMarkup(field) === "") field.replaceChildren(...nodes);
+    });
+    field.replaceChildren();
+  }
 }
 
 export function clearSecretValues(doc: Document = document): SecretMask {
-  const fields = secretValueFields(doc);
+  const fields = secretFields(doc, hidesMarkup);
+  const filled = fields.filter((field) => !isClear(field));
   const undo: (() => void)[] = [];
   const show = () => {
     for (const back of undo.splice(0)) {
@@ -41,14 +43,14 @@ export function clearSecretValues(doc: Document = document): SecretMask {
     }
   };
   try {
-    for (const field of fields) if (markupValue(field) !== "") undo.push(takeOut(field));
+    for (const field of filled) takeOut(field, undo);
   } catch (err) {
     show();
     throw err;
   }
   return {
-    count: undo.length,
-    hidden: () => [...fields, ...secretValueFields(doc)].every((field) => markupValue(field) === ""),
+    count: filled.length,
+    hidden: () => [...fields, ...secretFields(doc, hidesMarkup)].every(isClear),
     show,
   };
 }

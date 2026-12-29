@@ -28,9 +28,11 @@ function inputType(el: Element): string {
   return el.localName === "input" ? (el.getAttribute("type") ?? "text").toLowerCase() : "";
 }
 
-export function secretFields(root: Document | ShadowRoot, secret: (el: Element) => boolean = hidesValue, found: HTMLElement[] = []): HTMLElement[] {
+const drawsSecret = (el: Element): boolean => hidesValue(el) && inputType(el) !== "file";
+
+export function secretFields(root: Document | ShadowRoot, secret: (el: Element) => boolean = drawsSecret, found: HTMLElement[] = []): HTMLElement[] {
   for (const el of Array.from(root.querySelectorAll("*"))) {
-    if (secret(el) && inputType(el) !== "file") found.push(el as HTMLElement);
+    if (secret(el)) found.push(el as HTMLElement);
     const inner = openShadowRoot(el);
     if (inner) secretFields(inner, secret, found);
   }

@@ -152,16 +152,17 @@ What the serializer freezes from the live page, not the HTML source:
   is there only while the picture is made, such as one a print handler adds and takes
   away again, is not caught. None of this covers text the page itself, by script or by style, copies out of a
   field into the page. The MHTML copy is the browser's own serialization of the page's markup,
-  so what was typed is in it only where the page's script copied it into the markup. While it is made, the
+  so what was typed in a field is in it only where the page's script copied it into the markup. While it is made, the
   `value` attribute of every field the rule above matches, and the text inside such a
   `<textarea>`, are taken out of the page, in every frame and open shadow tree, and put back
   afterwards, also when the copy fails; a card number counts here when the markup holds
   it, whatever the field shows. What was typed stays in the field and no input or change event
   fires, but a field nobody typed in is empty for that moment, and the page's script can notice.
+  The pictures are made after this copy, so what the script changes in answer can show in all three.
   Then the fields are checked again: when one holds a value in the markup, because the script put it
   back or drew the field anew, or when a frame does not answer within five seconds or the
   copy takes more than a minute, the MHTML copy is not kept and the capture says so. It can still
-  hold a secret in a field inside a closed shadow tree or a `<template>` element, which are not
+  hold a secret in a field inside a closed shadow tree, a `<template>` element or an HTML comment, which are not
   reached, which option of a secret list the markup marks as `selected`, text the page itself copies
   out of a field, and a value that was back in the markup only while the copy was made.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into

@@ -94,7 +94,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings`, `stamp` and
    `finalizeStamp` (`stamp.ts`).
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
-   (`extras/mhtml.ts`, CDP `Page.captureSnapshot`) inside `withSecretsCleared`, then `screenshotPng` and `printPdf`
+   (`extras/mhtml.ts`, CDP `Page.captureSnapshot`) inside `withSecretsCleared`, first because a page can
+   change itself for a picture, then `screenshotPng` and `printPdf`
    (`extras/shot.ts`; no PDF when headed), each inside `withSecretsHidden`, which runs the
    serializer's `hideSecretFields` (`mask.ts`) in every frame, again in one that reloads before the picture is made, and undoes
    it afterwards: the
@@ -116,7 +117,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    30 seconds); past either, the picture is dropped with `STALLED`. Switching back has the
    limit too and is given up without a warning. `withSecretsCleared` shares those frames, checks and
    deadlines (`withMasks`) but runs `clearSecretValues` (`values.ts`), which takes the `value` attribute
-   off those fields and the child nodes out of a `<textarea>`, and puts back each one the page has
+   off those fields, file inputs too, and the child nodes out of a `<textarea>`, and puts back each one the page has
    not filled since; a field whose markup holds a value at the check drops the MHTML copy with
    `UNCLEARED`. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
