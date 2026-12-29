@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { expect, test } from "@playwright/test";
@@ -171,3 +171,36 @@ for (const fixture of Object.keys(CHECKS)) {
     }
   });
 }
+
+test("a page the server may not keep is not saved, and nothing is downloaded, with the server running or not", async ({}, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await startServer({ library: testInfo.outputPath("library"), port: 0 });
+  const ext = await launchWithExtension();
+  let running = true;
+  try {
+    await ext.setServer(server.url);
+    const tabs: number[] = [];
+    for (const url of [server.url, fixtureUrl("news-article").replace("://", "://bob:s3cret@")]) {
+      const page = await ext.context.newPage();
+      await page.goto(url);
+      tabs.push(await ext.tabId(page));
+    }
+    for (const up of [true, false]) {
+      if (!up) {
+        expect(server.library.list()).toEqual([]);
+        await server.close();
+        running = false;
+      }
+      for (const [i, why] of [/^Not saved: this is a page of the page-archiver server/, /^Not saved: this is a URL with a user name or a password/].entries()) {
+        const popup = await ext.openPopup(tabs[i]!);
+        await popup.locator("#save").click();
+        await expect(popup.locator("#status")).toHaveText(why, { timeout: 60_000 });
+        await popup.close();
+      }
+    }
+    expect(readdirSync(ext.downloads)).toEqual([]);
+  } finally {
+    await ext.close();
+    if (running) await server.close();
+  }
+});

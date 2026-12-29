@@ -1,4 +1,4 @@
-import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH } from "@page-archiver/core/portable";
+import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, pageUrl } from "@page-archiver/core/portable";
 import type { Chrome, InjectionResult } from "./chrome.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
 import type { ContentApi, FrameReport, MarkedFrame, SaveResult } from "./protocol.ts";
@@ -91,9 +91,10 @@ export async function saveTab(env: Env, tabId: number, tags: readonly string[]):
   const url = tab.url ?? "";
   if (!/^https?:\/\//i.test(url)) return { kind: "failed", url, error: "only http and https pages can be saved" };
   try {
+    const server = await serverUrl(env.storage.local);
+    pageUrl(url, server);
     const capturedAt = (env.now ?? (() => new Date()))();
     const { tree, loaded, warnings } = await snapshotTab(env, tabId);
-    const server = await serverUrl(env.storage.local);
     const resolver = createResolver({
       recorder: { get: async (u: string) => ({ kind: "miss" as const, url: u }) },
       fallback: (u) => fetchResource(env.fetch, u, { pageUrl: url, server }),
@@ -106,6 +107,7 @@ export async function saveTab(env: Env, tabId: number, tags: readonly string[]):
     env.signal?.throwIfAborted();
     const sent = await deliver(env.fetch, env.storage.local, { url, html: archive.html, tags: [...tags] });
     if (sent.kind === "saved") return { kind: "saved", url, title, pageId: sent.pageId, libraryUrl: sent.libraryUrl, warnings: sent.warnings };
+    if (sent.kind === "page refused") return { kind: "failed", url, error: sent.reason };
 
     const filename = downloadName(url, title, capturedAt);
     const dataUrl = `data:text/html;charset=utf-8;base64,${base64(new TextEncoder().encode(archive.html))}`;

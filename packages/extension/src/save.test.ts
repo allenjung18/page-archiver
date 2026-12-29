@@ -21,7 +21,7 @@ const snap: Snapshot = {
   warnings: [],
 };
 
-function env(opts: { serverUp: boolean; url?: string; html?: string; responses?: Record<string, (init?: RequestInit) => Response> }) {
+function env(opts: { serverUp: boolean; url?: string; html?: string; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
   const api: ContentApi = {
     mark: () => [],
     frameId: () => null,
@@ -39,6 +39,7 @@ function env(opts: { serverUp: boolean; url?: string; html?: string; responses?:
       if (!opts.serverUp) throw new TypeError("Failed to fetch");
       if (init?.method === "GET") return new Response(`<meta name="pa-token" content="${TOKEN}">`);
       posted.push(JSON.parse(String(init?.body)));
+      if (opts.refuse) return Response.json({ error: opts.refuse.error }, { status: opts.refuse.status });
       return Response.json({ page: { id: "pid000000001" }, warnings: [] }, { status: 201 });
     }
     fetched.push(url);
@@ -176,6 +177,29 @@ describe("saveTab", () => {
       expect(result, `server up: ${serverUp}`).toMatchObject({ kind: "failed", url: PAGE });
       expect(t.posted).toEqual([]);
       expect(t.downloads).toEqual([]);
+    }
+  });
+
+  it("shows the server's refusal of the page's own address, and downloads nothing", async () => {
+    const t = env({ serverUp: true, refuse: { status: 400, error: "this is a page it does not save" } });
+    expect(await saveTab(t.env, 4, [])).toEqual({ kind: "failed", url: PAGE, error: "this is a page it does not save" });
+    expect(t.posted).toHaveLength(1);
+    expect(t.downloads).toEqual([]);
+  });
+
+  it("downloads the page when the server fails to save it", async () => {
+    const t = env({ serverUp: true, refuse: { status: 500, error: "disk full" } });
+    expect(await saveTab(t.env, 4, [])).toMatchObject({ kind: "downloaded", reason: "HTTP 500: disk full" });
+  });
+
+  it.each([
+    ["a URL with a password", "https://bob:s3cret@site.test/article", /^this is a URL with a user name or a password/],
+    ["a page of the library server", "http://localhost:47320/", /^this is a page of the page-archiver server/],
+  ])("refuses %s itself, whether the server runs or not", async (_, url, why) => {
+    for (const serverUp of [true, false]) {
+      const t = env({ serverUp, url });
+      expect(await saveTab(t.env, 4, [])).toEqual({ kind: "failed", url, error: expect.stringMatching(why) });
+      expect([t.fetched, t.posted, t.downloads], `server up: ${serverUp}`).toEqual([[], [], []]);
     }
   });
 

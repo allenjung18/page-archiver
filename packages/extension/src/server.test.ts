@@ -61,6 +61,9 @@ describe("deliver", () => {
   it("says unreachable when nothing answers, and refused when the server says no", async () => {
     expect(await deliver(fakeServer({ token: T1, down: true }).fetchFn, memoryStore(), upload)).toMatchObject({ kind: "unreachable", reason: expect.stringMatching(/not running/) });
     expect(await deliver(fakeServer({ token: T1, status: 500 }).fetchFn, memoryStore(), upload)).toEqual({ kind: "refused", reason: "HTTP 500: disk full" });
+    expect(await deliver(fakeServer({ token: T1, status: 400 }).fetchFn, memoryStore(), upload)).toEqual({ kind: "page refused", reason: "disk full" });
+    const other: Fetch = async () => new Response("Bad Request", { status: 400 });
+    expect(await deliver(other, memoryStore({ [TOKEN_KEY]: T1 }), upload), "a 400 that gives no reason").toEqual({ kind: "refused", reason: "HTTP 400" });
   });
 
   it("aborts a request the server never answers after ANSWER_TIMEOUT_MS, and sends no credentials", async () => {

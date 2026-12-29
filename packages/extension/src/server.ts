@@ -14,6 +14,7 @@ export interface CaptureUpload {
 export type Delivery =
   | { kind: "saved"; pageId: string; libraryUrl: string; warnings: string[] }
   | { kind: "unreachable"; reason: string }
+  | { kind: "page refused"; reason: string }
   | { kind: "refused"; reason: string };
 
 export async function serverUrl(store: StorageArea): Promise<string> {
@@ -62,14 +63,14 @@ async function pair(fetchFn: Fetch, server: string, store: StorageArea): Promise
   return token;
 }
 
-async function errorOf(res: Response): Promise<string> {
+async function errorOf(res: Response): Promise<string | null> {
   try {
     const body = (await res.json()) as { error?: unknown };
-    if (typeof body.error === "string") return `HTTP ${res.status}: ${body.error}`;
+    if (typeof body.error === "string") return body.error;
   } catch {
     // not JSON
   }
-  return `HTTP ${res.status}`;
+  return null;
 }
 
 export async function deliver(fetchFn: Fetch, store: StorageArea, upload: CaptureUpload): Promise<Delivery> {
@@ -88,7 +89,11 @@ export async function deliver(fetchFn: Fetch, store: StorageArea, upload: Captur
       token = await pair(fetchFn, server, store);
       res = await post(token);
     }
-    if (!res.ok) return { kind: "refused", reason: await errorOf(res) };
+    if (!res.ok) {
+      const error = await errorOf(res);
+      if (res.status === 400 && error) return { kind: "page refused", reason: error };
+      return { kind: "refused", reason: `HTTP ${res.status}${error ? `: ${error}` : ""}` };
+    }
     const body = (await res.json()) as { page: { id: string }; warnings?: string[] };
     return { kind: "saved", pageId: body.page.id, libraryUrl: server, warnings: body.warnings ?? [] };
   } catch (err) {
