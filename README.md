@@ -145,10 +145,10 @@ are the record: `library.db` (SQLite, an FTS5 index over title, byline, site and
 copy's text, or the page's visible text when it has no reader copy) holds nothing they do
 not, so deleting it loses nothing: `pa reindex` (or the next command) builds it again.
 A `library.db` that SQLite cannot read or reports as corrupt, whoever made it, is renamed to
-`library.db.bad-<time>-<number>` and a new one is built; the renamed file still holds the text of
-the pages, and is yours to delete. A readable one that belongs to another program is refused and
-its contents are left alone. `library.db.lock` is an empty file that keeps two commands from doing
-that rename at once.
+`library.db.bad-<time>-<number>` and a new one is built. If it was the index, the renamed file
+still holds the text of the pages; check what it is, then it is yours to delete. A readable one
+that belongs to another program is refused and its contents are left alone. `library.db.lock` is a
+small file that holds no data; it keeps two commands from doing that rename at once.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
 one URL (its fragment ignored) are numbered 1, 2, … in capture order, and each new capture's

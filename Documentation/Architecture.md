@@ -346,13 +346,14 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   from the folders in place, in one transaction, and `ensureIndex` does so on open when it is
   missing, outdated (`SCHEMA_VERSION`) or unreadable. An index carries `APPLICATION_ID`; a readable
   `library.db` without it is refused, its contents unchanged (SQLite may still fold in a journal or
-  write-ahead file left beside it), unless its tables are exactly those of an index made before the
-  id, or it has no tables and `user_version` 0 (`assertOurs`, checked on open and again inside a
-  rebuild). A file SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on
+  write-ahead file left beside it), unless its application id is 0 and it either holds exactly
+  the tables of an index made before the id, or holds nothing and has `user_version` 0
+  (`assertOurs`, read in one transaction, on open and again inside a rebuild). A file SQLite cannot read or reports as corrupt is never deleted: `setAside` says so on
   stderr, then renames it, side files first, to `library.db.bad-<birth time>-<inode>`, if it is
   still the file that failed (by inode). It holds a write lock on `library.db.lock` meanwhile, so
   two processes cannot move each other's file, and the name is the file's own, so a run cut short
-  is finished under the same name by the next. An open library runs every query through
+  is finished by the next open, which finds a kept side file under that name (`isHalfSetAside`).
+  A kept file is never overwritten. An open library runs every query through
   `Index.run`, which opens `library.db` again when another process has replaced it, and sets it
   aside and rebuilds when a query finds it damaged. A current index is opened with no lock (a
   read-only command never waits for a writer). A rebuild scans the folders before it takes the

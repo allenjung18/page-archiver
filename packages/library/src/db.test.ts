@@ -1,4 +1,4 @@
-import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -167,9 +167,13 @@ describe("a library.db that is not ours", () => {
     expect(() => openLibrary(root).close()).toThrow("stopped here");
     expect(warn, "said before the first rename").toHaveBeenCalledOnce();
     probe.renames = Infinity;
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, DB_FILE), later, later);
+    writeFileSync(join(root, `${DB_FILE}-journal`), Buffer.alloc(100));
     openLibrary(root).close();
     const kept = readdirSync(root).filter((n) => n.startsWith(`${DB_FILE}.bad-`)).sort();
-    expect(kept).toEqual([kept[0], `${kept[0]}-journal`]);
+    expect(kept).toEqual([kept[0], `${kept[0]}-journal`, `${kept[0]}-journal-again`]);
+    expect(kept.map((n) => statSync(join(root, n)).size)).toEqual([65536, 512, 100]);
   });
 
   it("is kept under another name, with its journal, when it cannot be read", () => {
@@ -291,6 +295,74 @@ describe("an index that cannot be used", () => {
     expect(statSync(dbPath()).ino).toBe(healed);
     expect(setAside()).toEqual([]);
     expect(lib.list()).toHaveLength(2);
+  });
+
+  it("is still set aside after the renames were cut short, though it can be read without its journal", () => {
+    lib.close();
+    const header = readFileSync(dbPath()).subarray(0, 100);
+    breakHeader(dbPath());
+    writeFileSync(`${dbPath()}-journal`, Buffer.alloc(512));
+    probe.renames = 1;
+    expect(() => openLibrary(lib.root).close()).toThrow("stopped here");
+    probe.renames = Infinity;
+    overwrite(dbPath(), 0, header);
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+    const kept = setAside().sort();
+    expect(kept).toEqual([kept[0], `${kept[0]}-journal`]);
+    expect(kept[0]).not.toMatch(/-journal$/);
+  });
+
+  it("names the lock file when that is what cannot be used", () => {
+    lib.close();
+    breakHeader(dbPath());
+    writeFileSync(`${dbPath()}.lock`, Buffer.alloc(4096, 0x5a));
+    expect(() => openLibrary(lib.root).close()).toThrow(/library\.db\.lock/);
+    expect(setAside()).toEqual([]);
+  });
+
+  it("is not refused when another process builds it while its owner is being checked", () => {
+    const root = join(tmp, "fresh");
+    const real = Database.prototype.pragma;
+    let raced = false;
+    const spy = vi.spyOn(Database.prototype, "pragma").mockImplementation(function (this: Database.Database, source, options) {
+      if (source === "user_version" && !raced) {
+        raced = true;
+        try {
+          openLibrary(root, { busyTimeoutMs: 0 }).close();
+        } catch (err) {
+          expect(err).toMatchObject({ code: "SQLITE_BUSY" });
+        }
+      }
+      return real.call(this, source, options);
+    });
+    const fresh = openLibrary(root);
+    spy.mockRestore();
+    const pages = fresh.list();
+    fresh.close();
+    expect(raced).toBe(true);
+    expect(pages).toEqual([]);
+  });
+
+  function failNextQuery(code: string, first: () => void = () => {}): void {
+    const spy = vi.spyOn(Database.prototype, "prepare").mockImplementation(() => {
+      spy.mockRestore();
+      first();
+      throw new Database.SqliteError("disk I/O error", code);
+    });
+  }
+
+  it("is left alone by a disk error while its file is in place", () => {
+    failNextQuery("SQLITE_IOERR_READ");
+    expect(() => lib.list()).toThrow("disk I/O error");
+    expect(setAside()).toEqual([]);
+    expect(lib.list()).toHaveLength(2);
+  });
+
+  it("is built again when its file is moved away during a query", () => {
+    failNextQuery("SQLITE_IOERR_DELETE_NOENT", () => rmSync(dbPath()));
+    expect(lib.list()).toHaveLength(2);
+    expect(setAside()).toEqual([]);
   });
 
   it("is left to the process that is setting it aside", () => {

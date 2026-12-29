@@ -83,31 +83,56 @@ function createEmpty(path: string): bigint {
   }
 }
 
+const SIDE_FILES = ["-journal", "-wal", "-shm"];
+
+function keptName(path: string): string | undefined {
+  const file = statOf(path);
+  return file && `${path}.bad-${file.birthtime.toISOString().replace(/[:.]/g, "-")}-${file.ino}`;
+}
+
+function isHalfSetAside(path: string): boolean {
+  const kept = keptName(path);
+  return kept !== undefined && SIDE_FILES.some((suffix) => existsSync(kept + suffix));
+}
+
 function setAside(path: string, judged: bigint, busyTimeoutMs: number): void {
   const lock = new Database(`${path}.lock`, { timeout: busyTimeoutMs });
   try {
     lock.transaction(() => renameJudged(path, judged)).immediate();
+  } catch (err) {
+    if (!isLost(err)) throw err;
+    throw new Error(`${path} could not be set aside, because ${path}.lock is not a lock file: delete ${path}.lock and run this again`, { cause: err });
   } finally {
     lock.close();
   }
 }
 
 function renameJudged(path: string, judged: bigint): void {
-  const file = statOf(path);
-  if (file?.ino !== judged) return;
-  const kept = `${path}.bad-${file.birthtime.toISOString().replace(/[:.]/g, "-")}-${judged}`;
+  const kept = keptName(path);
+  if (kept === undefined || inodeOf(path) !== judged) return;
   console.warn(`${path} could not be read as an index: keeping it as ${kept}, and building a new one from the folders`);
-  for (const suffix of ["-journal", "-wal", "-shm", ""]) {
-    if (existsSync(path + suffix)) renameSync(path + suffix, kept + suffix);
+  for (const suffix of [...SIDE_FILES, ""]) keep(path + suffix, kept + suffix);
+}
+
+function keep(from: string, to: string): void {
+  while (existsSync(to)) to += "-again";
+  try {
+    renameSync(from, to);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "ENOENT") throw err;
   }
 }
 
-function assertOurs(db: Database.Database): void {
+function isOurs(db: Database.Database): boolean {
   const id = db.pragma("application_id", { simple: true });
-  if (id === APPLICATION_ID) return;
+  if (id === APPLICATION_ID) return true;
   const names = db.prepare("SELECT name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name").pluck().all().join(" ");
   const unused = names === "" && db.pragma("user_version", { simple: true }) === 0;
-  if (id === 0 && (unused || names === UNMARKED_INDEX)) return;
+  return id === 0 && (unused || names === UNMARKED_INDEX);
+}
+
+function assertOurs(db: Database.Database): void {
+  if (db.transaction(isOurs)(db)) return;
   throw new Error(`${db.name} is not a page-archiver index: choose another library folder, or move that file away`);
 }
 
@@ -131,6 +156,10 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   function open(): { db: Database.Database; inode: bigint } {
     for (let attempt = 0; ; attempt++) {
       const before = inodeOf(path) ?? createEmpty(path);
+      if (isHalfSetAside(path)) {
+        setAside(path, before, timeoutMs);
+        continue;
+      }
       let opened: Database.Database | undefined;
       try {
         opened = new Database(path);
