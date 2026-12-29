@@ -127,8 +127,8 @@ the server and the extension: it refuses what is not http or https, a URL with a
 page of the server it is given (`capture`, the server and the extension give one; `importHtml` and the CLI's check
 of its arguments do not). `refuseEnd` checks the page's own address in `capture`: where it was
 when its text was read, and where it is after the extras, since a page can redirect or move
-meanwhile; `capture` reads both from the browser, as the page's `location` leaves the password out
-(the extension's second check, on the snapshot's `location`, is for the server's pages only). Both throw `RefusedUrlError`,
+meanwhile; `capture` reads both from the browser, and the extension checks the snapshot's own, read
+from `document.URL`, as `location` leaves the password out. Both throw `RefusedUrlError`,
 whose message never holds the URL; the server answers it with 400.
 
 ## What the serializer freezes (`packages/serializer/src/`)

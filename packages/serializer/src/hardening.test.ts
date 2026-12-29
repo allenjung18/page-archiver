@@ -629,6 +629,14 @@ describe("canvas", () => {
 });
 
 describe("a page whose element names stand in for the document's properties", () => {
+  it("gives the document's address with its password, which location leaves out", () => {
+    const address = "https://ada:HUNTER2@site.test/";
+    const proto = Object.getPrototypeOf(document);
+    Object.defineProperty(proto, "URL", { value: address, configurable: true });
+    onTestFinished(() => void delete proto.URL);
+    expect(snapshot().url).toBe(address);
+  });
+
   it.each(["documentElement", "implementation", "createTreeWalker", "adoptedStyleSheets", "doctype", "baseURI", "title", "fonts", "body", "defaultView", "createElement"] as const)("reads the document's own %s", (name) => {
     const type = document.implementation.createDocumentType("html", "", "");
     const scrolled = name === "body" ? document.body : document.documentElement;

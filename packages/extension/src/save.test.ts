@@ -203,10 +203,13 @@ describe("saveTab", () => {
     }
   });
 
-  it("saves nothing when the tab moved to a page of the library server before the snapshot", async () => {
+  it.each([
+    ["a page of the library server", "http://localhost:47320/", /^the page ends on a page of the page-archiver server/],
+    ["a URL with a password", "https://ada:HUNTER2@site.test/", /^the page ends on a URL with a user name or a password/],
+  ])("saves nothing when the tab moved to %s before the snapshot", async (_what, movedTo, error) => {
     for (const serverUp of [true, false]) {
-      const t = env({ serverUp, movedTo: "http://localhost:47320/" });
-      expect(await saveTab(t.env, 4, [])).toEqual({ kind: "failed", url: PAGE, error: expect.stringMatching(/^the page ends on a page of the page-archiver server/) });
+      const t = env({ serverUp, movedTo });
+      expect(await saveTab(t.env, 4, [])).toEqual({ kind: "failed", url: PAGE, error: expect.stringMatching(error) });
       expect([t.fetched, t.posted, t.downloads], `server up: ${serverUp}`).toEqual([[], [], []]);
     }
   });

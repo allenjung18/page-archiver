@@ -52,7 +52,7 @@ export function snapshot(opts: SnapshotOptions = {}): Snapshot {
   return {
     html: doctype(documentValue(document, "doctype")) + clone.outerHTML,
     baseUrl: documentValue(document, "baseURI"),
-    url: location.href,
+    url: documentValue(document, "URL"),
     title: documentValue(document, "title"),
     manifest: [...w.manifest],
     fonts: fontFaces(),
