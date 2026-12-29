@@ -821,11 +821,18 @@ test("a video in a form gets its poster frame and the form its scroll position, 
   test.setTimeout(60_000);
   const context = await browser.newContext();
   try {
-    for (const name of ["parentElement", "getRootNode", "scrollLeft", "scrollTop", "scrollTo"]) {
+    for (const name of ["parentElement", "getRootNode", "scrollLeft", "scrollTop", "scrollTo", "in a shadow root"]) {
       const page = await context.newPage();
       await page.goto(fixtureUrl("news-article"));
       await page.setContent(`<form id="box" style="width: 400px; height: 200px; overflow: auto"><input type="hidden" name="${name}">
         <div style="width: 2000px; height: 900px"></div><video width="320" height="180" muted src="${ASSETS_ORIGIN}/media/still.webm"></video></form>`);
+      if (name === "in a shadow root")
+        await page.evaluate(() => {
+          const video = document.querySelector("video")!;
+          const host = document.createElement("div");
+          video.before(host);
+          host.attachShadow({ mode: "open" }).append(video);
+        });
       const scroll = () => page.evaluate(() => ["scrollLeft", "scrollTop"].map((k) => Reflect.get(Element.prototype, k, document.getElementById("box")) as number));
       await page.evaluate(() => Element.prototype.scrollTo.call(document.getElementById("box"), 50, 40));
       const warnings: string[] = [];
