@@ -138,7 +138,7 @@ What the serializer freezes from the live page, not the HTML source:
   slot that passes it on to that tree. Where an open shadow tree shows such a field in a slot,
   the tree gets a style element in front while the picture is made, so its own rules that count
   elements, such as `:first-child`, can look different there. A file input is left as it is, so the
-  name of a chosen file shows. A field inside a closed shadow tree is not reached, and one
+  name of a chosen file shows. A field inside a shadow tree that is closed or that the page hides from scripts is not reached, and one
   that such a tree places or keeps in a slot by script is only checked at the width of the window,
   not of the paper.
   After each picture the fields are checked again, for the PDF with the page's print
@@ -159,12 +159,12 @@ What the serializer freezes from the live page, not the HTML source:
   it, whatever the field shows. What was typed stays in the field and no input or change event
   fires, but a field nobody typed in is empty for that moment, and the page's script can notice.
   What it changes in answer can show in this copy and in the pictures, which are made after it: when it
-  takes away the hint that made a field match, the pictures show that field's value. A `<textarea>` that was
-  emptied is back at its top line in the pictures.
+  takes away the hint that made a field match, or draws the field anew without it, the pictures can show that
+  field's value. A `<textarea>` nobody typed in can be back at its top line in the pictures.
   Then the fields are checked again: when one holds a value in the markup, because the script put it
   back or drew the field anew, or when a frame does not answer within five seconds or the
   copy takes more than a minute, the MHTML copy is not kept and the capture says so. It can still
-  hold a secret in a field inside a closed shadow tree or one the page hides from scripts, a `<template>` element or an HTML comment, which are not
+  hold a secret in a field inside a shadow tree that is closed or that the page hides from scripts, a `<template>` element or an HTML comment, which are not
   reached, in a field the script drew anew without the hint that made the first one match, which option of a secret list the markup marks as `selected`, text the page itself copies
   out of a field, and a value that was back in the markup only while the copy was made.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
