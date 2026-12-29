@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -170,6 +170,7 @@ describe("writes", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ deleted: p.id });
     expect(existsSync(folder)).toBe(false);
+    expect(readdirSync(lib.root).filter((n) => n.startsWith(".deleting"))).toEqual([]);
     expect(lib.list().map((x) => x.title)).toEqual(["Kelp in Winter"]);
     expect((await write("DELETE", `/api/pages/${p.id}`)).status).toBe(404);
   });

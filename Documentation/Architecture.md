@@ -394,8 +394,12 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
-  adds it`); `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` renames
-  the folder to a dot-name the scan never reads (one step), drops its rows, then deletes it.
+  adds it`); `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
+  by `meta.json` that the folder is the page asked for (a renamed one is looked up by its id; one it
+  cannot check is refused), then, in one write transaction, renames it to `.deleting-<id>-<time>`,
+  which the scan never reads, and drops its rows; only then are the files erased. If the
+  transaction fails, the folder is renamed back. A `.deleting-*` folder left by a killed delete is
+  settled at the next open or reindex: put back if the page is still in the index, erased if not.
 
 ## The server (`packages/server/src/`)
 

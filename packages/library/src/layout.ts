@@ -59,6 +59,8 @@ function sortedNames(dir: string, pattern: RegExp): string[] {
     .sort();
 }
 
+export const isCaptureDir = (dir: string): boolean => /^\d{4}\/\d{2}\/[^./\\][^/\\]*$/.test(dir);
+
 export function listCaptureFolders(root: string): string[] {
   if (!isDir(root)) return [];
   const out: string[] = [];

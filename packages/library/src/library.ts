@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import {
   ARCHIVE_FILE,
   capture,
@@ -15,7 +15,7 @@ import {
 } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { indexEntry, openIndex, rebuildIndex, removeIndexed, setIndexedTags, type RebuildReport } from "./db.ts";
-import { captureFolder, readCaptureFolder } from "./layout.ts";
+import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
 import { LATEST, previousVersion, urlKey, versionsOf, type VersionRef } from "./versions.ts";
 
@@ -69,11 +69,101 @@ function writeAtomic(path: string, text: string): void {
   renameSync(temp, path);
 }
 
+const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
+
+function folderOf(root: string, page: { id: string; dir: string }): string | null {
+  const holdsPage = (dir: string): boolean => {
+    try {
+      return readMeta(root, dir).id === page.id;
+    } catch (err) {
+      if (dir !== page.dir && !dir.endsWith(`-${page.id}`)) return false;
+      throw new Error(`${dir} cannot be checked (${firstLine(err)}): not deleted`, { cause: err });
+    }
+  };
+  if (isCaptureDir(page.dir) && statSync(join(root, page.dir), { throwIfNoEntry: false }) && holdsPage(page.dir)) return page.dir;
+  const found = listCaptureFolders(root).filter(holdsPage);
+  if (found.length > 1) throw new Error(`more than one folder holds page ${page.id} (${found.join(", ")}): not deleted`);
+  return found[0] ?? null;
+}
+
+function listDeleting(root: string): Array<{ name: string; id: string }> {
+  return readdirSync(root).flatMap((name) => {
+    const id = /^\.deleting-([0-9a-z]{12})-\d+$/.exec(name)?.[1];
+    return id ? [{ name, id }] : [];
+  });
+}
+
+function settleDeletes(db: Database.Database, root: string): Skipped[] {
+  if (!listDeleting(root).length) return [];
+  const settle = db.transaction(() => {
+    const failed: Skipped[] = [];
+    for (const { name, id } of listDeleting(root)) {
+      const files = join(root, name);
+      try {
+        const page = db.prepare("SELECT id, dir FROM pages WHERE id = ?").get(id) as { id: string; dir: string } | undefined;
+        if (page && !folderOf(root, page)) {
+          mkdirSync(dirname(join(root, page.dir)), { recursive: true });
+          renameSync(files, join(root, page.dir));
+        } else {
+          rmSync(files, { recursive: true, force: true });
+        }
+      } catch (err) {
+        failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
+      }
+    }
+    return failed;
+  });
+  return settle.immediate();
+}
+
+function settleDeletesUnlessBusy(db: Database.Database, root: string): void {
+  const timeout = db.pragma("busy_timeout", { simple: true }) as number;
+  db.pragma("busy_timeout = 0");
+  try {
+    settleDeletes(db, root);
+  } catch {
+    return;
+  } finally {
+    db.pragma(`busy_timeout = ${timeout}`);
+  }
+}
+
+function removePage(db: Database.Database, root: string, id: string): PageRecord {
+  const trash = join(root, `.deleting-${id}-${Date.now()}`);
+  let movedFrom: string | null = null;
+  const unlist = db.transaction(() => {
+    const page = findPage(db, id);
+    const dir = folderOf(root, page);
+    if (dir) {
+      renameSync(join(root, dir), trash);
+      movedFrom = join(root, dir);
+    }
+    removeIndexed(db, id);
+    return page;
+  });
+  let page: PageRecord;
+  try {
+    page = unlist.immediate();
+  } catch (err) {
+    if (movedFrom) renameSync(trash, movedFrom);
+    throw err;
+  }
+  for (const { name } of listDeleting(root).filter((d) => d.id === id)) {
+    try {
+      rmSync(join(root, name), { recursive: true, force: true });
+    } catch (err) {
+      throw new Error(`${id} left the library, but its files are still in ${name} (${firstLine(err)}): pa reindex erases them`, { cause: err });
+    }
+  }
+  return page;
+}
+
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
   const find = (idOrPrefix: string) => index.run((db) => findPage(db, idOrPrefix));
+  settleDeletesUnlessBusy(index.db, root);
 
   async function add(archive: Archive): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
@@ -85,7 +175,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       const entry = readCaptureFolder(root, dir);
       index.run((db) => indexEntry(db, entry));
     } catch (err) {
-      throw new Error(`saved to ${dir}, but not indexed (${(err as Error).message.split("\n")[0]}): pa reindex adds it`, { cause: err });
+      throw new Error(`saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     return find(archive.meta.id);
   }
@@ -125,18 +215,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     get: find,
     versions: (url) => index.run((db) => versionsOf(db, url)),
     facets: () => index.run(listFacets),
-    remove(idOrPrefix) {
-      const page = find(idOrPrefix);
-      const trash = join(root, `.deleting-${page.id}-${process.pid}`);
-      try {
-        renameSync(join(root, page.dir), trash);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      }
-      index.run((db) => removeIndexed(db, page.id));
-      rmSync(trash, { recursive: true, force: true });
-      return page;
-    },
+    remove: (idOrPrefix) => index.run((db) => removePage(db, root, findPage(db, idOrPrefix).id)),
     tag(idOrPrefix, addTags, remove = []) {
       const page = find(idOrPrefix);
       const metaPath = join(root, page.dir, META_FILE);
@@ -148,7 +227,12 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       return find(page.id);
     },
     pathOf: (page, file = ARCHIVE_FILE) => join(root, page.dir, file),
-    reindex: () => index.run((db) => rebuildIndex(db, root)),
+    reindex: () =>
+      index.run((db) => {
+        const unsettled = settleDeletes(db, root);
+        const report = rebuildIndex(db, root);
+        return { ...report, skipped: [...unsettled, ...report.skipped] };
+      }),
     close: () => index.close(),
   };
 }
