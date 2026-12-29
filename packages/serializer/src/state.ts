@@ -127,7 +127,7 @@ export function planScroll(box: Element): ScrollPlan | null {
   const walk = documentValue(doc, "createTreeWalker").call(doc, box, NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       if (++seen > MAX_TARGET_CANDIDATES) return NodeFilter.FILTER_REJECT;
-      const parent = (node as Element).parentElement;
+      const parent = nodeProperty(node, "parentElement");
       if (parent && parent !== box && scrolls(parent)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },

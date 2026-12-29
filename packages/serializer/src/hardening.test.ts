@@ -691,11 +691,11 @@ describe("scroll position", () => {
     expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target: near });
   });
 
-  it.each(["ownerDocument", "getBoundingClientRect", "clientTop", "clientLeft"])("reads an element's own %s when a field has that name", (name) => {
-    document.body.innerHTML = `<div id="box"><p id="target"></p></div>`;
+  it.each(["ownerDocument", "getBoundingClientRect", "clientTop", "clientLeft", "parentElement"])("reads an element's own %s when a field has that name", (name) => {
+    document.body.innerHTML = `<div id="box"><p id="target"></p></div><textarea id="field" style="overflow: auto"></textarea>`;
     const box = placed("box", { left: 0, top: 100, scrollTop: 40 });
     const target = placed("target", { left: 4, top: 110 });
-    for (const el of [box, target]) Object.defineProperty(el, name, { value: document.createElement("input") });
+    for (const el of [box, target]) Object.defineProperty(el, name, { value: document.getElementById("field") });
     expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target });
   });
 
