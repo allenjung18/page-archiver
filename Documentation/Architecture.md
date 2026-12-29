@@ -468,7 +468,13 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
   delete is refused; if none holds it and all can be read, only the rows go. It is refused too if a
   `.deleting-*` folder named after the page has a `meta.json` that names another page or cannot be
-  read, or if one named after another page holds this one. In one
+  read, or if one named after another page holds this one. Each of these refusals says what to do next: repair a
+  folder that cannot be read or move it out of the library, leave one of several folders that hold the page, or move a
+  mislabelled `.deleting-*` folder to the place a save gives its page (`moveHome`), to a
+  free name beside it when that place is taken, or out of the library when the folder the index names, or the
+  place a save gives the page, already holds it with its archive. For a folder that a save is still writing, the advice is to wait,
+  or to treat it as one that cannot be read if no save is running (another program can have the process id of a save that died). A reindex gives the same advice for a folder it
+  skips because it cannot be read, holds another page, is in the way, or is the second one of a page. In one
   write transaction it renames the folder to `.deleting-<id>-<time>`, which the scan never reads,
   and drops its rows. If that fails, the folder is renamed back, before the lock is freed unless
   SQLite has already rolled back. Once it is committed, the folder is renamed, under the write lock,

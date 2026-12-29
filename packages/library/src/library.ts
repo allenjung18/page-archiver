@@ -90,6 +90,13 @@ function writeAtomic(path: string, text: string): void {
 
 const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
 
+const DELETE_AGAIN = "then delete the page again";
+const REINDEX_AGAIN = "then run pa reindex again";
+const MOVE_OUT = "move it out of the library";
+const REPAIR = `repair it or ${MOVE_OUT}`;
+
+const uncheckable = (dir: string, err: unknown): string => `${dir} cannot be checked (${firstLine(err)})`;
+
 function foldersOf(root: string, page: { id: string; dir: string }): string[] {
   const unreadable: Array<{ dir: string; err: unknown }> = [];
   const holdsPage = (dir: string): boolean => {
@@ -102,9 +109,13 @@ function foldersOf(root: string, page: { id: string; dir: string }): string[] {
   };
   const inPlace = isCaptureDir(page.dir) && statSync(join(root, page.dir), { throwIfNoEntry: false }) !== undefined;
   if (inPlace && holdsPage(page.dir)) return [page.dir];
+  const writing = beingWritten(root);
   const found = listCaptureFolders(root).filter(holdsPage);
   const suspect = unreadable.find(({ dir }) => !found.length || dir === page.dir || dir.endsWith(`-${page.id}`));
-  if (suspect) throw new Error(`${suspect.dir} cannot be checked (${firstLine(suspect.err)}): not deleted`, { cause: suspect.err });
+  if (suspect && [writing, beingWritten(root)].some((dirs) => dirs.has(suspect.dir))) {
+    throw new Error(`${suspect.dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
+  }
+  if (suspect) throw new Error(`${uncheckable(suspect.dir, suspect.err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
   return found;
 }
 
@@ -143,35 +154,69 @@ function markDeleted(run: Index["run"], root: string, name: string, id: string):
   }
 }
 
-function refuseIfTaken(root: string, dir: string): void {
-  if (existsSync(join(root, dir))) throw new Error(`${dir} is in the way`);
+function freePlace(root: string, home: string): string {
+  let place = home;
+  for (let n = 2; existsSync(join(root, place)); n++) place = `${dirname(home)}/moved-${n}-${basename(home)}`;
+  return place;
 }
 
-function refuseIfAnother(root: string, name: string, id: string): void {
-  let held: string;
+function moveHome(db: Database.Database, root: string, name: string, meta: PageMeta): string {
+  const home = captureFolder(meta);
+  const others = [listedDir(db, meta.id), home].filter((dir) => dir !== null && dir !== name) as string[];
+  if (others.some((dir) => holdsListed(root, { id: meta.id, dir }))) return MOVE_OUT;
+  const place = freePlace(root, home);
+  const month = dirname(place);
+  return existsSync(join(root, month)) ? `move it to ${place}` : `make the folder ${month} and move it to ${place}`;
+}
+
+const hasArchive = (root: string, dir: string): boolean => existsSync(join(root, dir, ARCHIVE_FILE));
+
+const keepWhole = (root: string, dir: string, other: string): string => (hasArchive(root, dir) && !hasArchive(root, other) ? `move ${other} out of the library` : MOVE_OUT);
+
+const skipAdvice = (root: string, { dir, usedBy }: Skipped): string => (usedBy ? keepWhole(root, dir, usedBy) : REPAIR);
+
+function metaOrNull(root: string, dir: string): PageMeta | null {
   try {
-    held = readMeta(root, name).id;
+    return readMeta(root, dir);
   } catch {
-    return;
+    return null;
   }
-  if (held !== id) throw new Error(`${name} holds page ${held}`);
+}
+
+function refuseIfTaken(db: Database.Database, root: string, dir: string, name: string, id: string): void {
+  if (!existsSync(join(root, dir))) return;
+  const meta = metaOrNull(root, dir);
+  const advice = meta && meta.id !== id ? moveHome(db, root, dir, meta) : keepWhole(root, dir, name);
+  throw new Error(`${dir} is in the way; ${advice}, ${REINDEX_AGAIN}`);
+}
+
+function refuseIfAnother(db: Database.Database, root: string, name: string, id: string, meta = metaOrNull(root, name)): void {
+  if (meta && meta.id !== id) throw new Error(`${name} holds page ${meta.id}; ${moveHome(db, root, name, meta)}, ${REINDEX_AGAIN}`);
+}
+
+function readToSettle<T>(dir: string, read: () => T): T {
+  try {
+    return read();
+  } catch (err) {
+    throw new Error(`${uncheckable(dir, err)}; ${REPAIR}, ${REINDEX_AGAIN}`, { cause: err });
+  }
 }
 
 function listAgain(db: Database.Database, root: string, name: string, id: string): void {
   if (listedDir(db, id)) return;
-  refuseIfAnother(root, name, id);
-  const entry = readCaptureFolder(root, name);
+  refuseIfAnother(db, root, name, id);
+  const entry = readToSettle(name, () => readCaptureFolder(root, name));
   if (listedTwin(db, root, entry.meta)) return renameSync(join(root, name), join(root, name.replace("deleting", "deleted")));
   const dir = captureFolder(entry.meta);
-  refuseIfTaken(root, dir);
+  refuseIfTaken(db, root, dir, name, id);
   indexEntry(db, { ...entry, dir });
 }
 
 function putBack(db: Database.Database, root: string, name: string, id: string): void {
   const dir = listedDir(db, id);
   if (!dir) return;
-  refuseIfAnother(root, name, id);
-  refuseIfTaken(root, dir);
+  refuseIfAnother(db, root, name, id);
+  refuseIfTaken(db, root, dir, name, id);
   mkdirSync(dirname(join(root, dir)), { recursive: true });
   renameSync(join(root, name), join(root, dir));
 }
@@ -347,8 +392,9 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
   const dir = markedFolder(root, name, id);
   const running = isRunning(pid);
   if (dir && existsSync(join(root, dir, META_FILE))) {
-    const meta = readMeta(root, dir);
-    if (meta.id !== id) throw new Error(`${dir} holds page ${meta.id}`);
+    const meta = readToSettle(dir, () => readMeta(root, dir));
+    refuseIfAnother(db, root, dir, id, meta);
+    readToSettle(dir, () => readCaptureFolder(root, dir));
     listSaved(db, root, dir, meta, name, running ? "running" : "gone");
   } else if (running) return;
   eraseMark(root, name);
@@ -435,17 +481,17 @@ function settleUnlessBusy(db: Database.Database, root: string): void {
   }
 }
 
-function leftBehind(root: string, id: string): string[] {
+function leftBehind(db: Database.Database, root: string, id: string): string[] {
   return listMarked(root, "deleting").flatMap(({ name, id: named }) => {
-    let held: string;
+    let meta: PageMeta;
     try {
-      held = readMeta(root, name).id;
+      meta = readMeta(root, name);
     } catch (err) {
       if (named !== id) return [];
-      throw new Error(`${name} cannot be checked (${firstLine(err)}): not deleted`, { cause: err });
+      throw new Error(`${uncheckable(name, err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: err });
     }
-    if (named !== id && held !== id) return [];
-    if (named !== held) throw new Error(`${name} holds page ${held}: not deleted`);
+    if (named !== id && meta.id !== id) return [];
+    if (named !== meta.id) throw new Error(`${name} holds page ${meta.id}: not deleted; ${moveHome(db, root, name, meta)}, delete the page again, then run pa reindex`);
     return [name];
   });
 }
@@ -456,8 +502,8 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
   db.exec("BEGIN IMMEDIATE");
   try {
     const page = findPage(db, id);
-    const holders = [...foldersOf(root, page), ...leftBehind(root, id)];
-    if (holders.length > 1) throw new Error(`more than one folder holds page ${id} (${holders.join(", ")}): not deleted`);
+    const holders = [...foldersOf(root, page), ...leftBehind(db, root, id)];
+    if (holders.length > 1) throw new Error(`more than one folder holds page ${id} (${holders.join(", ")}): not deleted; move all but one out of the library, ${DELETE_AGAIN}`);
     const [holder] = holders;
     if (holder) {
       renameSync(join(root, holder), join(root, trash));
@@ -646,7 +692,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
         const writing = beingWritten(root);
         const skipped = scanned
           .filter((found) => !writing.has(found.dir) && !isGoneOrListed(db, root, found))
-          .map(({ dir, reason }) => ({ dir, reason }));
+          .map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}, ${REINDEX_AGAIN}` }));
         const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
         return { indexed, skipped: [...deletes, ...saves, ...skipped] };
       }),

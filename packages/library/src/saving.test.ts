@@ -766,7 +766,7 @@ describe("a save cut off while its files were being written", () => {
     const copy = `2026/05/a-copy-${saved.id}`;
     cpSync(join(root, saved.dir), join(root, copy), { recursive: true });
     unlist(saved);
-    expect(lib.reindex().skipped).toContainEqual({ dir: saved.dir, reason: `id ${saved.id} is already used by ${copy}` });
+    expect(lib.reindex().skipped).toContainEqual({ dir: saved.dir, reason: `id ${saved.id} is already used by ${copy}; move it out of the library, then run pa reindex again` });
     expect(lib.get(saved.id).dir).toBe(saved.dir);
   });
 
