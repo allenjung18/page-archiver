@@ -96,7 +96,12 @@ describe("settle", () => {
   const decode = vi.fn(async () => undefined);
   function stubDocument(own: object): void {
     const proto = Object.defineProperties({ images: [{ decode }] }, Object.getOwnPropertyDescriptors(own));
-    vi.stubGlobal("document", Object.create(proto));
+    const document = new Proxy(Object.create(proto) as object, {
+      get: (_target, name) => {
+        throw new Error(`plain read of document.${String(name)}, which a page element of that name can shadow`);
+      },
+    });
+    vi.stubGlobal("document", document);
     vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 16));
   }
 
