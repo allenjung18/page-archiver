@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import fs, { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -558,6 +558,17 @@ describe("tags", () => {
     lib.reindex();
     expect(lib.list({ tags: ["to-read"] }).map((p) => p.id)).toEqual([page.id]);
     expect(lib.tag(page.id, [], [" to-read "]).tags).toEqual(["kelp"]);
+  });
+
+  it("has the new meta.json on the disk before it replaces the old one", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const inode = () => statSync(lib.pathOf(page, META_FILE)).ino;
+    const old = inode();
+    const flushed: Array<{ file: number; listed: number }> = [];
+    const sync = vi.spyOn(fs, "fsyncSync").mockImplementation((fd) => void flushed.push({ file: fs.fstatSync(fd).ino, listed: inode() }));
+    lib.tag(page.id, ["kelp"]);
+    sync.mockRestore();
+    expect(flushed).toEqual([{ file: inode(), listed: old }]);
   });
 
   it("keeps the tags another process adds while it waits to write", () => {

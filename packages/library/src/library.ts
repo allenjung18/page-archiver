@@ -71,10 +71,12 @@ export interface Library {
   close(): void;
 }
 
+const writeFlushed = (path: string, text: string): void => writeFileSync(path, Buffer.from(text), { flush: true });
+
 function writeAtomic(path: string, text: string): void {
   const temp = `${path}.tmp-${process.pid}`;
   try {
-    writeFileSync(temp, text, { encoding: "utf8", flush: true });
+    writeFlushed(temp, text);
     renameSync(temp, path);
   } catch (err) {
     rmSync(temp, { force: true });
