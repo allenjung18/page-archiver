@@ -240,12 +240,13 @@ export async function writeCapture(dir: string, archive: Archive): Promise<NonNu
   await mkdir(dir, { recursive: true });
   for (const name of [META_FILE, ...CAPTURE_FILES.filter((f) => f !== META_FILE)]) await rm(join(dir, name), { force: true });
   const files: NonNullable<Archive["files"]> = { archive: join(dir, ARCHIVE_FILE), meta: join(dir, META_FILE) };
-  await writeFile(files.archive, archive.html, "utf8");
-  if (archive.reader) await writeFile((files.reader = join(dir, READER_FILE)), archive.reader.html, "utf8");
-  if (archive.mhtml !== undefined) await writeFile((files.mhtml = join(dir, MHTML_FILE)), archive.mhtml, "utf8");
-  if (archive.png) await writeFile((files.png = join(dir, PNG_FILE)), archive.png);
-  if (archive.pdf) await writeFile((files.pdf = join(dir, PDF_FILE)), archive.pdf);
-  await writeFile(files.meta, serializeMeta(archive.meta), "utf8");
+  const put = (file: string, data: string | Buffer) => writeFile(file, data, { encoding: "utf8", flush: true });
+  await put(files.archive, archive.html);
+  if (archive.reader) await put((files.reader = join(dir, READER_FILE)), archive.reader.html);
+  if (archive.mhtml !== undefined) await put((files.mhtml = join(dir, MHTML_FILE)), archive.mhtml);
+  if (archive.png) await put((files.png = join(dir, PNG_FILE)), archive.png);
+  if (archive.pdf) await put((files.pdf = join(dir, PDF_FILE)), archive.pdf);
+  await put(files.meta, serializeMeta(archive.meta));
   return files;
 }
 

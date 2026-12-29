@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
 import { buildFrame, fetchForPage, writeCapture, type BuildContext } from "./capture.ts";
 import { serializeDocument } from "./dom.ts";
@@ -155,6 +156,32 @@ describe("writeCapture", () => {
       await expect(writeCapture(dir, { ...archive, ...broken })).rejects.toThrow();
       expect(existsSync(join(dir, "meta.json"))).toBe(false);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("puts every file on the disk before it is done, meta.json last", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
+    const archive = importHtml("<!doctype html><title>Kelp</title><p>The shelf is where the urchins gather.</p>", { url: "https://blog.example/kelp" });
+    const probe = await open(join(dir, "probe"), "w");
+    const handle = Object.getPrototypeOf(probe) as typeof probe;
+    await probe.close();
+    const flushed: Array<{ ino: number; size: number }> = [];
+    const sync = handle.sync;
+    const spy = vi.spyOn(handle, "sync").mockImplementation(async function (this: typeof probe) {
+      const { ino, size } = await this.stat();
+      flushed.push({ ino, size });
+      return sync.call(this);
+    });
+    try {
+      const files = await writeCapture(dir, { ...archive, reader: { html: "reader" } as never, mhtml: "mhtml", png: Buffer.from("png"), pdf: Buffer.from("pdf") });
+      const written = [files.archive, files.reader!, files.mhtml!, files.png!, files.pdf!, files.meta].map((file) => {
+        const { ino, size } = statSync(file);
+        return { ino, size };
+      });
+      expect(flushed).toEqual(written);
+    } finally {
+      spy.mockRestore();
       rmSync(dir, { recursive: true, force: true });
     }
   });
