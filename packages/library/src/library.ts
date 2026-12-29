@@ -381,8 +381,9 @@ function beingWritten(root: string): Set<string | null> {
   );
 }
 
-function isGoneOrListed(db: Database.Database, root: string, dir: string): boolean {
-  return !existsSync(join(root, dir)) || db.prepare("SELECT 1 FROM pages WHERE dir = ?").get(dir) !== undefined;
+function isGoneOrListed(db: Database.Database, root: string, { dir, usedBy }: Skipped): boolean {
+  if (!existsSync(join(root, dir))) return true;
+  return usedBy === undefined && db.prepare("SELECT 1 FROM pages WHERE dir = ?").get(dir) !== undefined;
 }
 
 function oldestFirst(root: string, marks: Mark[]): Mark[] {
@@ -643,7 +644,9 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
         const scanned = rebuildIndex(db, root).skipped;
         const saves = settleSaves(db, root);
         const writing = beingWritten(root);
-        const skipped = scanned.filter(({ dir }) => !writing.has(dir) && !isGoneOrListed(db, root, dir));
+        const skipped = scanned
+          .filter((found) => !writing.has(found.dir) && !isGoneOrListed(db, root, found))
+          .map(({ dir, reason }) => ({ dir, reason }));
         const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
         return { indexed, skipped: [...deletes, ...saves, ...skipped] };
       }),

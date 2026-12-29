@@ -761,6 +761,15 @@ describe("a save cut off while its files were being written", () => {
     expect(lib.reindex()).toEqual({ indexed, skipped: [] });
   });
 
+  it("is still reported as a second folder of its page when a reindex lists it from its mark", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const copy = `2026/05/a-copy-${saved.id}`;
+    cpSync(join(root, saved.dir), join(root, copy), { recursive: true });
+    unlist(saved);
+    expect(lib.reindex().skipped).toContainEqual({ dir: saved.dir, reason: `id ${saved.id} is already used by ${copy}` });
+    expect(lib.get(saved.id).dir).toBe(saved.dir);
+  });
+
   it("is not reported by a reindex when its mark is still being written too", () => {
     writeFileSync(join(root, unfinished.dir, META_FILE), '{"id": "0ha');
     mark({ ...unfinished, dir: "" }, process.pid);

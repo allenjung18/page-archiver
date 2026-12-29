@@ -43,6 +43,7 @@ export interface FolderEntry {
 export interface Skipped {
   dir: string;
   reason: string;
+  usedBy?: string;
 }
 
 const isDir = (p: string): boolean => {
@@ -122,7 +123,7 @@ export function scanLibrary(root: string): { entries: FolderEntry[]; skipped: Sk
     }
     const other = seen.get(entry.meta.id);
     if (other) {
-      skipped.push({ dir, reason: `id ${entry.meta.id} is already used by ${other}` });
+      skipped.push({ dir, reason: `id ${entry.meta.id} is already used by ${other}`, usedBy: other });
       continue;
     }
     seen.set(entry.meta.id, dir);
