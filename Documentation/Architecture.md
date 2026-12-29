@@ -487,7 +487,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 ## The server (`packages/server/src/`)
 
 A running server's `close` refuses new requests (503), waits up to `CLOSE_WAIT_MS` for those that are
-running to finish and be answered, then cuts the connections and closes the library it opened.
+running to finish and be answered, then cuts the connections and closes the library it opened. It
+returns how many saves and re-captures were still running then (`cutOff`), and `pa serve` prints that number unless it is 0.
 Its captures run with `keepOnSignal`, or Playwright would close the browser, and on SIGINT end the
 process, as soon as the signal comes. `pa serve` exits when `close` is done, or at a second signal (one
 within `SAME_STOP_MS` of the first is the same stop, sent on by a launcher such as `npx`), and

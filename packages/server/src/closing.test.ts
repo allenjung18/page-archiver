@@ -16,15 +16,17 @@ let server: RunningServer;
 let captureStarted: Promise<void>;
 let finishCapture: () => void;
 let warnings: string[];
+let onCapture: () => void;
 
 async function start(closeWaitMs?: number): Promise<void> {
   warnings = [];
   let started: () => void;
   captureStarted = new Promise((resolve) => (started = resolve));
+  onCapture = () => started();
   const finished = new Promise<void>((resolve) => (finishCapture = resolve));
   lib = openLibrary(join(tmp, "lib"), {
     capture: async (url) => {
-      started();
+      onCapture();
       await finished;
       return { ...importHtml(HTML, { url }), warnings };
     },
@@ -48,6 +50,7 @@ const post = (body: object, signal?: AbortSignal) =>
     body: JSON.stringify(body),
     ...(signal ? { signal } : {}),
   });
+const recapture = (id: string) => fetch(`${server.url}api/pages/${id}/recapture`, { method: "POST", headers: { Authorization: `Bearer ${server.token}` } });
 const settled = (promise: Promise<unknown>, ms: number) => Promise.race([promise.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, ms, false))]);
 
 it("a save that is running when the server stops is listed and answered first", async () => {
@@ -60,7 +63,7 @@ it("a save that is running when the server stops is listed and answered first", 
   const res = await answer;
   expect(res.status).toBe(201);
   expect(((await res.json()) as { page: { url: string } }).page.url).toBe(PAGE);
-  await closed;
+  expect(await closed).toEqual({ cutOff: 0 });
   expect(lib.list()).toHaveLength(1);
 });
 
@@ -101,9 +104,38 @@ it("a save that outlasts the wait does not keep the server from stopping", async
   await start(50);
   const answer = expect(post({ url: PAGE })).rejects.toThrow();
   await captureStarted;
-  await server.close();
+  expect(await server.close()).toEqual({ cutOff: 1 });
   await answer;
   expect(lib.list()).toEqual([]);
+});
+
+it("every save and re-capture that outlasts the wait is counted, and one that ended before is not", async () => {
+  await start(50);
+  const old = (await lib.importHtml(HTML, { url: PAGE })).page;
+  expect((await post({ url: PAGE, html: HTML })).status).toBe(201);
+  const answers = [expect(post({ url: PAGE })).rejects.toThrow()];
+  await captureStarted;
+  const second = new Promise<void>((resolve) => (onCapture = resolve));
+  answers.push(expect(recapture(old.id)).rejects.toThrow());
+  await second;
+  expect(await server.close()).toEqual({ cutOff: 2 });
+  await Promise.all(answers);
+});
+
+it("a listed save whose client has not read the answer when the wait ends is not counted", async () => {
+  await start(50);
+  warnings = ["slow ".repeat(4_000_000)];
+  const sending = request(`${server.url}api/save`, { method: "POST", headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" } });
+  const answered = new Promise<IncomingMessage>((resolve) => sending.on("response", resolve));
+  sending.end(JSON.stringify({ url: PAGE }));
+  await captureStarted;
+  finishCapture();
+  const res = await answered;
+  const broken = new Promise((resolve) => res.once("error", resolve));
+  expect(await server.close()).toEqual({ cutOff: 0 });
+  res.resume();
+  expect(await broken).toBeInstanceOf(Error);
+  expect(lib.list()).toHaveLength(1);
 });
 
 it("a slow client gets the whole answer to a save that was running", async () => {

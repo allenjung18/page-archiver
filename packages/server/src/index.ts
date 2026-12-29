@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { serve, type HttpBindings, type ServerType } from "@hono/node-server";
 import { openLibrary, type Library } from "@page-archiver/library";
+import type { Context } from "hono";
 import { createApp } from "./api.ts";
 
 export { createApp, DEFAULT_UI_DIR, segments, UI_CSP, type AppOptions, type Hit, type Segment } from "./api.ts";
@@ -24,7 +25,7 @@ export interface RunningServer {
   port: number;
   token: string;
   library: Library;
-  close(): Promise<void>;
+  close(): Promise<{ cutOff: number }>;
 }
 
 export function newToken(): string {
@@ -59,7 +60,8 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
   if (!/^[0-9a-f]{32,}$/.test(token)) throw new Error("the token must be at least 32 hex characters");
   const library = typeof opts.library === "string" ? openLibrary(opts.library) : opts.library;
   const hosts = new Set<string>();
-  const app = createApp({ library, token, hosts, uiDir: opts.uiDir });
+  const saving = new Set<Context>();
+  const app = createApp({ library, token, hosts, uiDir: opts.uiDir, saving });
   const requests = trackRequests((request) => app.fetch(request));
   const want = opts.port ?? DEFAULT_PORT;
   let server: ServerType | undefined;
@@ -85,10 +87,12 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
     async close() {
       const closed = new Promise<Error | undefined>((resolve) => listening.close(resolve));
       await requests.finish(opts.closeWaitMs ?? CLOSE_WAIT_MS);
+      const cutOff = saving.size;
       if ("closeAllConnections" in listening) listening.closeAllConnections();
       const err = await closed;
       if (owned) library.close();
       if (err) throw err;
+      return { cutOff };
     },
   };
 }

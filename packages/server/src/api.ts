@@ -37,6 +37,7 @@ export interface AppOptions {
   token: string;
   hosts: ReadonlySet<string>;
   uiDir?: string | undefined;
+  saving?: Set<Context> | undefined;
 }
 
 export function segments(snippet: string): Segment[] {
@@ -143,6 +144,12 @@ export function createApp(opts: AppOptions): Hono {
     await next();
   };
 
+  const countSave: MiddlewareHandler = async (c, next) => {
+    opts.saving?.add(c);
+    await next();
+    opts.saving?.delete(c);
+  };
+
   app.get("/api/pages", (c) => c.json(lib.list(filtersOf(c))));
 
   app.get("/api/search", (c) => {
@@ -159,7 +166,7 @@ export function createApp(opts: AppOptions): Hono {
     return c.json({ page, versions: lib.versions(page.url) });
   });
 
-  app.post("/api/save", write, async (c) => {
+  app.post("/api/save", write, countSave, async (c) => {
     const body = await jsonBody(c);
     const url = httpUrl(body["url"], ownUrl());
     const tags = stringList(body["tags"], "tags");
@@ -173,7 +180,7 @@ export function createApp(opts: AppOptions): Hono {
     return c.json({ page, warnings: archive.warnings }, 201);
   });
 
-  app.post("/api/pages/:id/recapture", write, async (c) => {
+  app.post("/api/pages/:id/recapture", write, countSave, async (c) => {
     const old = pageOf(lib, c.req.param("id"));
     const { page, archive } = await lib.save(httpUrl(old.url, ownUrl()), { server: ownUrl(), keepOnSignal: true });
     return c.json({ page, warnings: summarizeWarnings(archive.warnings) }, 201);

@@ -265,7 +265,7 @@ your own time zone; the date written inside a reader copy is the UTC day. Links 
 do not open inside a saved copy: clicking one loads the copy again, with a note, and one meant
 for a new tab or the whole window does nothing. Links within the page work when the site wrote
 them as `#…`. Ctrl-C stops the server; it first waits up to 10 seconds for a save that is
-running (Ctrl-C again stops it at once).
+running (Ctrl-C again stops it at once), and says how many saves it cut off, if any.
 
 Archived pages are untrusted HTML, so they are never put into the app's own page: each is
 served by its own route, `/archive/<id>/original` or `/archive/<id>/reader`, under

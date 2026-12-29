@@ -76,7 +76,7 @@ async function serveWhileSaving() {
   });
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   const library = test.info().outputPath("lib");
-  const child = spawn(process.execPath, [PA, "serve", "--port", "0", "--no-open", "--library", library], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, [PA, "serve", "--port", "0", "--no-open", "--library", library], { stdio: ["ignore", "pipe", "pipe"] });
   cleanUp.push(() => {
     child.kill("SIGKILL");
     site.closeAllConnections();
@@ -84,7 +84,9 @@ async function serveWhileSaving() {
   });
   let stdout = "";
   child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
-  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  let stderr = "";
+  child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+  const exited = new Promise<number | null>((resolve) => child.once("close", (code) => resolve(code)));
   await expect.poll(() => stdout, { timeout: 15_000 }).toMatch(/write token: [0-9a-f]{48}/);
   const base = / at (http:\/\/\S+\/)/.exec(stdout)![1]!;
   const answer = fetch(`${base}api/save`, {
@@ -99,6 +101,7 @@ async function serveWhileSaving() {
     exited,
     signal: (name: NodeJS.Signals) => child.kill(name),
     release: () => release(),
+    stderr: () => stderr,
     library,
     browsersLeft: () => browser.trim().split("\n").filter((pid) => isAlive(Number(pid))),
   };
@@ -120,6 +123,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     serving.release();
     expect(await serving.answer).toBe(201);
     expect(await serving.exited).toBe(0);
+    expect(serving.stderr()).toBe("");
     expect((await run(process.execPath, [PA, "list", "--library", serving.library])).stdout).toContain("Slow");
     expect(serving.browsersLeft()).toEqual([]);
   });
@@ -154,6 +158,7 @@ test("pa serve stops 10 seconds after the signal when a save does not end, and t
   serving.signal("SIGTERM");
   expect(await serving.exited).toBe(0);
   expect(Date.now() - asked).toBeLessThan(15_000);
+  expect(serving.stderr()).toBe("pa: saves cut off because they were still running after 10 seconds: 1\n");
   await expect.poll(serving.browsersLeft).toEqual([]);
 });
 

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { capture, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
 import { openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
-import { DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
+import { CLOSE_WAIT_MS, DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
 import { parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError, type LibraryArgs, type SaveArgs, type ServeArgs } from "./args.ts";
 
 const USAGE = `usage: pa <command> [args]
@@ -203,7 +203,8 @@ async function serve(args: ServeArgs): Promise<number> {
     };
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
   });
-  await server.close();
+  const { cutOff } = await server.close();
+  if (cutOff) console.error(`pa: saves cut off because they were still running after ${CLOSE_WAIT_MS / 1000} seconds: ${cutOff}`);
   return process.exit(0);
 }
 
