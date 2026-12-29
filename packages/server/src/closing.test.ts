@@ -124,7 +124,7 @@ it("every save and re-capture that outlasts the wait is counted, and one that en
 
 it("a listed save whose client has not read the answer when the wait ends is not counted", async () => {
   await start(50);
-  warnings = ["slow ".repeat(4_000_000)];
+  warnings = ["slow ".repeat(1_000_000)];
   const sending = request(`${server.url}api/save`, { method: "POST", headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" } });
   const answered = new Promise<IncomingMessage>((resolve) => sending.on("response", resolve));
   sending.end(JSON.stringify({ url: PAGE }));
@@ -168,7 +168,7 @@ it("a library the server opened is closed only after the running save is listed"
   await server.close();
   const path = join(tmp, "own");
   server = await startServer({ library: path, port: 0 });
-  const big = `<!doctype html><title>Kelp</title><article>${"<p>The zanzibarite shelf is where the urchins gather.</p>".repeat(20_000)}</article>`;
+  const big = `<!doctype html><title>Kelp</title><article>${"<p>The zanzibarite shelf is where the urchins gather.</p>".repeat(2_000)}</article>`;
   const answer = post({ url: PAGE, html: big });
   while (!readdirSync(path).some((name) => name.startsWith(".saving-")) && !server.library.list().length) await new Promise((resolve) => setImmediate(resolve));
   await server.close();

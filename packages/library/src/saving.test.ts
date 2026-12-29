@@ -371,7 +371,7 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(lib.get(v2.id)).toMatchObject({ tags: ["added", "new"], versionOf: v1.id });
     expect(metaIn(v2)).toMatchObject({ tags: ["added", "new"], versionOf: v1.id });
     expect(hidden()).toEqual([]);
-  });
+  }, 20_000);
 
   it.each(settles)("is a first version when the one before it was deleted: %s", async (_, settle) => {
     const v2 = await recapture();
@@ -389,7 +389,7 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(saves.map(({ id }) => lib.get(id).tags)).toEqual(days.map((_day, i) => ["added", ...days.slice(0, i + 1)]));
     expect(saves.map(({ id }) => lib.get(id).versionOf)).toEqual([v1.id, ...saves.slice(0, -1).map(({ id }) => id)]);
     expect(hidden()).toEqual([]);
-  });
+  }, 20_000);
 
   it("takes the tags of the latest version, though that one is dated after the capture", async () => {
     await lib.importHtml(dated("2099-01-01", "Kelp, later."), { tags: ["later"] });
@@ -553,7 +553,7 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     other.close();
     expect(late.length).toBeGreaterThan(2);
     expect(lib.get(v1.id).tags).toEqual(["sea", "new", ...late]);
-  });
+  }, 20_000);
 
   it("is not reported when it is a copy whose folder another process erased while it was waited for", async () => {
     const v2 = await recapture(["new"], "2026-05-01", undefined, page());

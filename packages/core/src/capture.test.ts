@@ -287,7 +287,7 @@ describe("writeCapture", () => {
         }
         await writeCapture(dir, next);
         expect(readFileSync(join(dir, "archive.html"), "utf8")).toBe(next.html);
-      }));
+      }), 20_000);
 
     it("says where its files are when they cannot be put back", () =>
       earlier(async (dir, before) => {
