@@ -107,7 +107,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   `~/Archive/pages`. Four `pa save` of one URL at once each save one version, 1 to 4 (Review.md,
   row 55).
 - **`reader-ui.spec.ts`**: `pa serve` over a test library (search, filters, Original/Reader,
-  tags, delete, re-capture, and re-capture of a page that now answers 500 or cannot be reached,
+  tags, versions, delete, re-capture, late and failed replies, days in two time zones, and re-capture of a page that now answers 500 or cannot be reached,
   against a loopback page the test controls), the archive route's CSP header byte for byte, and a planted script
   that must not run. Always `--no-open` with `PA_NO_OPEN=1`.
 - **`extension.spec.ts`**: the built extension in a throwaway profile (`extension.ts`): the

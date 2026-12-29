@@ -38,13 +38,23 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data;
 }
 
+function localDay(day: string, last: boolean): string {
+  const at = new Date(`${day}T00:00:00`);
+  if (Number.isNaN(at.getTime())) return day;
+  if (last) {
+    at.setDate(at.getDate() + 1);
+    at.setMilliseconds(-1);
+  }
+  return at.toISOString();
+}
+
 function params(query: Query): URLSearchParams {
   const p = new URLSearchParams();
   if (query.q.trim()) p.set("q", query.q.trim());
   if (query.site) p.set("site", query.site);
   if (query.tag) p.set("tag", query.tag);
-  if (query.since) p.set("since", query.since);
-  if (query.until) p.set("until", query.until);
+  if (query.since) p.set("since", localDay(query.since, false));
+  if (query.until) p.set("until", localDay(query.until, true));
   if (query.all) p.set("all", "1");
   return p;
 }

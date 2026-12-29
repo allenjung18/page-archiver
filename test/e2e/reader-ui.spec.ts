@@ -1,10 +1,10 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import { expect, test, type ConsoleMessage, type Page, type Route } from "@playwright/test";
 import type { PageRecord } from "@page-archiver/library";
 import { fixtureUrl } from "./env.ts";
 
@@ -125,6 +125,7 @@ test("search shows highlighted snippets, and site, tag and date filters narrow t
   await page.getByRole("searchbox", { name: "Search" }).fill("--");
   await expect(page.getByRole("alert")).toContainText("nothing to search for");
   await expect(results(page)).toHaveCount(0);
+  await expect(page.getByTestId("no-results")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Search" }).fill("");
   await expect(results(page)).toHaveCount(6);
 
@@ -329,3 +330,302 @@ test("re-capture of a page that now answers 500 saves it with the warning; one t
     origin.closeAllConnections();
   }
 });
+
+const NIGHT_TRAIN = "Notes from a Night Train";
+const MOSS = "Starting a Moss Garden in a Shady Corner";
+
+const row = (page: Page, title: string) => results(page).filter({ hasText: title });
+const heading = (page: Page) => page.getByRole("heading", { level: 2 });
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const filter = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
+
+async function open(page: Page, title: string): Promise<void> {
+  await row(page, title).click();
+  await expect(heading(page)).toHaveText(title);
+}
+
+async function hold(page: Page, url: RegExp): Promise<{ count: () => number; release: (reply?: (route: Route) => Promise<void>) => Promise<void> }> {
+  const held: Route[] = [];
+  await page.route(url, (route) => {
+    held.push(route);
+  });
+  return {
+    count: () => held.length,
+    release: async (reply = (route) => route.continue()) => {
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      const answered = page.waitForResponse(url);
+      await reply(held[0]!);
+      await (await answered).finished();
+    },
+  };
+}
+
+async function importPage(lib: string, name: string, p: { url: string; title: string; savedAt: string; site?: string }): Promise<void> {
+  const path = test.info().outputPath(name);
+  const site = p.site ? `<meta property="og:site_name" content="${p.site}">` : "";
+  writeFileSync(
+    path,
+    `<!DOCTYPE html><html lang="en"><!--\n Page saved with SingleFile\n url: ${p.url}\n saved date: ${p.savedAt}\n--><head><meta charset="utf-8"><title>${p.title}</title>${site}</head><body><article><h1>${p.title}</h1><p>${"The ferry leaves when the tide allows it. ".repeat(20)}</p></article></body></html>`,
+  );
+  await pa(lib, "import", path);
+}
+
+const listed = async (lib: string, ...args: string[]) => JSON.parse(await pa(lib, "list", "--json", ...args)) as PageRecord[];
+
+for (const job of ["tag", "re-capture", "delete"] as const) {
+  test(`a late ${job} reply leaves the page opened since alone`, async ({ page }) => {
+    const s = await start();
+    const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+    await openApp(page, s);
+    await open(page, SOURDOUGH);
+    const reply = await hold(page, new RegExp(`/api/pages/${p.id}(/tags|/recapture)?$`));
+    await page.getByLabel("New tag").fill("meant-for-sourdough");
+    if (job === "tag") await button(page, "Add").click();
+    if (job === "re-capture") await button(page, "Re-capture").click();
+    if (job === "delete") {
+      await button(page, "Delete").click();
+      await button(page, "Yes, delete").click();
+    }
+    await expect(page.locator(".busy")).toBeVisible();
+
+    await open(page, NIGHT_TRAIN);
+    await expect(page.locator(".busy")).toHaveCount(0);
+    await expect(button(page, "Re-capture")).toBeEnabled();
+    await expect(page.getByLabel("New tag")).toHaveValue("");
+
+    const refreshed = page.waitForResponse(/\/api\/pages\?/);
+    await reply.release(job === "re-capture" ? (route) => route.fulfill({ status: 201, json: { page: p, warnings: [] } }) : undefined);
+    await (await refreshed).finished();
+    if (job === "tag") await expect(row(page, SOURDOUGH)).toContainText("meant-for-sourdough");
+    if (job === "delete") await expect(row(page, SOURDOUGH)).toHaveCount(0);
+    await expect(heading(page)).toHaveText(NIGHT_TRAIN);
+    await expect(row(page, NIGHT_TRAIN)).toHaveAttribute("aria-current", "true");
+  });
+}
+
+test("while a page is re-captured nothing else can start on it, also after leaving it and coming back", async ({ page }) => {
+  const s = await start();
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  const captures = await hold(page, /\/recapture$/);
+  await page.getByLabel("New tag").fill("later");
+  await button(page, "Re-capture").click();
+  const locked = async () => {
+    await expect(page.locator(".busy")).toHaveText("Capturing…");
+    for (const name of ["Re-capture", "Add", "Remove tag baking"]) await expect(button(page, name), name).toBeDisabled();
+  };
+  await locked();
+  await open(page, NIGHT_TRAIN);
+  await open(page, SOURDOUGH);
+  await locked();
+  await captures.release((route) => route.fulfill({ status: 201, json: { page: { ...p, id: s.pages.find((x) => x.title === MOSS)!.id }, warnings: [] } }));
+  await expect(heading(page), "the page still open moves to its new version").toHaveText(MOSS);
+  expect(captures.count()).toBe(1);
+  await open(page, SOURDOUGH);
+  await expect(button(page, "Re-capture")).toBeEnabled();
+});
+
+test("a job that fails late names its page, and the error goes when another page is opened", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  const captures = await hold(page, /\/recapture$/);
+  await button(page, "Re-capture").click();
+  await open(page, NIGHT_TRAIN);
+  await captures.release((route) => route.fulfill({ status: 500, json: { error: "the site hung up" } }));
+  await expect(page.getByRole("alert")).toHaveText(`${SOURDOUGH}: the site hung up`);
+  await expect(heading(page)).toHaveText(NIGHT_TRAIN);
+  await open(page, MOSS);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("the delete confirmation does not carry to another page, and Cancel keeps the page", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await button(page, "Delete").click();
+  await expect(page.getByText("Delete this capture?")).toBeVisible();
+  await open(page, NIGHT_TRAIN);
+  await expect(page.getByText("Delete this capture?")).toHaveCount(0);
+  await button(page, "Delete").click();
+  await button(page, "Cancel").click();
+  await expect(page.getByText("Delete this capture?")).toHaveCount(0);
+  await expect(button(page, "Delete")).toBeVisible();
+  for (const p of s.pages) expect(existsSync(join(s.lib, p.dir)), p.title).toBe(true);
+});
+
+test("a list that cannot be loaded says so and can be tried again, and a failed refresh keeps the list", async ({ page }) => {
+  const s = await start();
+  const locked = (route: Route) => route.fulfill({ status: 500, json: { error: "database is locked" } });
+  await page.route(/\/api\/pages\?/, locked);
+  await page.goto(s.url);
+  await expect(page.getByRole("alert")).toContainText("database is locked");
+  await expect(page.getByTestId("no-results")).toHaveCount(0);
+  await expect(page.locator(".sidebar")).not.toContainText("Loading…");
+  await page.unroute(/\/api\/pages\?/, locked);
+  await button(page, "Try again").click();
+  await expect(results(page)).toHaveCount(6);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await open(page, NIGHT_TRAIN);
+  await page.route(/\/api\/pages\?/, locked);
+  await page.getByLabel("New tag").fill("trains");
+  await button(page, "Add").click();
+  await expect(page.getByRole("alert")).toContainText("database is locked");
+  await expect(results(page)).toHaveCount(6);
+});
+
+test("filters that cannot be loaded say so and can be tried again", async ({ page }) => {
+  const s = await start();
+  await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 500, json: { error: "no filters today" } }), { times: 1 });
+  await openApp(page, s);
+  await expect(page.getByRole("alert")).toContainText("no filters today");
+  await button(page, "Try again").click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
+});
+
+test("a filter whose last page is gone still shows its value, and can be cleared", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await filter(page, "Tag").selectOption("baking");
+  await expect(results(page)).toHaveCount(1);
+  await open(page, SOURDOUGH);
+  await button(page, "Remove tag baking").click();
+  await expect(page.getByTestId("no-results")).toHaveText("Nothing matches.");
+  await expect(filter(page, "Tag").locator("option:checked")).toHaveText("baking");
+  await filter(page, "Tag").selectOption("");
+  await expect(results(page)).toHaveCount(6);
+
+  await filter(page, "Site").selectOption("Green Margins");
+  await open(page, MOSS);
+  await button(page, "Delete").click();
+  await button(page, "Yes, delete").click();
+  await expect(page.getByTestId("no-results")).toHaveText("Nothing matches.");
+  await expect(filter(page, "Site").locator("option:checked")).toHaveText("Green Margins");
+  await filter(page, "Site").selectOption("");
+  await expect(results(page)).toHaveCount(5);
+});
+
+test("a link clicked in an archived page brings the copy back and says that links do not open there", async ({ page }) => {
+  const s = await start();
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  for (const file of ["archive.html", "reader.html"]) {
+    const path = join(s.lib, p.dir, file);
+    writeFileSync(path, readFileSync(path, "utf8").replace("</body>", `<p id="part">part</p><a id="inside" href="#part">inside</a> <a id="outside" href="https://example.invalid/next">outside</a></body>`));
+  }
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  const frame = page.frameLocator("main iframe");
+  const note = page.getByText("Links do not open inside a saved copy");
+  await frame.locator("#inside").click();
+  await page.waitForTimeout(300);
+  await expect(note).toHaveCount(0);
+  for (const view of ["Original", "Reader"]) {
+    await button(page, view).click();
+    await expect(note).toHaveCount(0);
+    for (let i = 0; i < 2; i++) {
+      await frame.locator("#outside").click();
+      await expect(note).toBeVisible();
+      await expect(frame.locator("#outside")).toBeVisible();
+    }
+  }
+});
+
+test("pressing the view button again reloads the copy", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await expect(page.frameLocator("main iframe").getByText("wobbleloaf", { exact: false })).toBeVisible();
+  const again = page.waitForRequest(/\/archive\/[^/]+\/original$/);
+  await button(page, "Original").click();
+  await again;
+});
+
+test("a page that cannot be loaded says so, can be tried again, and leaves no error behind", async ({ page }) => {
+  const s = await start();
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  await openApp(page, s);
+  const path = new RegExp(`/api/pages/${p.id}$`);
+  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "no page with that id" } }), { times: 1 });
+  await row(page, SOURDOUGH).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("no page with that id");
+  await expect(page.getByRole("main")).not.toContainText("Loading…");
+  await page.getByRole("main").getByRole("button", { name: "Try again" }).click();
+  await expect(heading(page)).toHaveText(SOURDOUGH);
+
+  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "no page with that id" } }));
+  await open(page, NIGHT_TRAIN);
+  await row(page, SOURDOUGH).click();
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await open(page, NIGHT_TRAIN);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("every version is listed as captures, an older one opens from its button, and a page with no reader copy cannot switch to it", async ({ page }) => {
+  const lib = test.info().outputPath("library");
+  const url = "https://ferry.example/times";
+  await importPage(lib, "v1.html", { url, title: "Ferry Times", savedAt: "2026-03-01T12:00:00Z" });
+  await importPage(lib, "v2.html", { url, title: "Ferry Times, Revised", savedAt: "2026-04-01T12:00:00Z" });
+  await importPage(lib, "other.html", { url: "https://pier.example/", title: "Pier Notes", savedAt: "2026-02-01T12:00:00Z" });
+  const v1 = (await listed(lib, "--all")).find((x) => x.title === "Ferry Times")!;
+  rmSync(join(lib, v1.dir, "reader.html"));
+  await pa(lib, "reindex");
+  server = await serve(lib, await listed(lib));
+  await openApp(page, server);
+  await expect(page.getByTestId("count")).toHaveText("2 pages");
+  await page.getByLabel("Every version").check();
+  await expect(page.getByTestId("count")).toHaveText("3 captures");
+  await page.getByLabel("Every version").uncheck();
+  await expect(page.getByTestId("count")).toHaveText("2 pages");
+
+  await open(page, "Pier Notes");
+  await button(page, "Reader").click();
+  await open(page, "Ferry Times, Revised");
+  await expect(button(page, "Reader"), "the chosen view stays from page to page").toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "v2 (2026-04-01)")).toBeDisabled();
+  await button(page, "v1 (2026-03-01)").click();
+  await expect(heading(page)).toHaveText("Ferry Times");
+  await expect(viewer(page)).toHaveAttribute("src", `/archive/${v1.id}/original`);
+  await expect(button(page, "Reader")).toBeDisabled();
+});
+
+test("a site's count is the number of pages it lists", async ({ page }) => {
+  const lib = test.info().outputPath("library");
+  await importPage(lib, "named.html", { url: "https://h.example/a", title: "Named", savedAt: "2026-03-01T12:00:00Z", site: "The H" });
+  await importPage(lib, "unnamed.html", { url: "https://h.example/b", title: "Unnamed", savedAt: "2026-03-02T12:00:00Z" });
+  server = await serve(lib, await listed(lib));
+  await openApp(page, server);
+  await expect(filter(page, "Site").locator("option")).toHaveText(["All sites", "h.example (2)", "The H (1)"]);
+  await filter(page, "Site").selectOption("The H");
+  await expect(page.getByTestId("count")).toHaveText("1 page");
+  await filter(page, "Site").selectOption("h.example");
+  await expect(page.getByTestId("count")).toHaveText("2 pages");
+});
+
+for (const [timezoneId, savedAt, other] of [
+  ["America/Los_Angeles", "2026-12-29T01:00:00Z", "2026-12-29"],
+  ["Asia/Tokyo", "2026-12-27T20:00:00Z", "2026-12-27"],
+] as const) {
+  test.describe(timezoneId, () => {
+    test.use({ timezoneId });
+    test("days in the list and in From and To are the reader's own", async ({ page }) => {
+      const lib = test.info().outputPath("library");
+      await importPage(lib, "evening.html", { url: "https://ferry.example/late", title: "Late Ferry", savedAt });
+      server = await serve(lib, await listed(lib));
+      await openApp(page, server);
+      await expect(results(page).locator(".meta")).toHaveText("ferry.example · 2026-12-28");
+      const from = page.getByLabel("From", { exact: true });
+      const to = page.getByLabel("To", { exact: true });
+      await from.fill("2026-12-28");
+      await to.fill("2026-12-28");
+      await expect(page.getByTestId("count")).toHaveText("1 page");
+      await from.fill(other);
+      await to.fill(other);
+      await expect(page.getByTestId("no-results")).toHaveText("Nothing matches.");
+      await from.fill("12345-01-01");
+      await expect(page.getByRole("alert")).toContainText("takes a day as YYYY-MM-DD: 12345-01-01");
+    });
+  });
+}

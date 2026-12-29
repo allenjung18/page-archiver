@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
-import type { Facets, Hit, PageRecord, Query, VersionRef } from "./api.ts";
+import type { Facet, Facets, Hit, PageRecord, Query, VersionRef } from "./api.ts";
 
 type View = "original" | "reader";
 
 const EMPTY: Query = { q: "", site: "", tag: "", since: "", until: "", all: false };
 
 function day(iso: string): string {
-  return iso.slice(0, 10);
+  const d = new Date(iso);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 }
 
 function hostOf(url: string): string {
@@ -26,6 +27,30 @@ function Snippet({ hit }: { hit: Hit }) {
   );
 }
 
+function FacetOptions({ facets, value }: { facets: Facet[]; value: string }) {
+  return (
+    <>
+      {value && !facets.some((f) => f.name === value) && <option value={value}>{value}</option>}
+      {facets.map((f) => (
+        <option key={f.name} value={f.name}>
+          {f.name} ({f.count})
+        </option>
+      ))}
+    </>
+  );
+}
+
+function Failure({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <p className="error" role="alert">
+      {message}{" "}
+      <button type="button" onClick={onRetry}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
 function Filters({ query, facets, onChange }: { query: Query; facets: Facets; onChange: (q: Query) => void }) {
   const set = <K extends keyof Query>(k: K, v: Query[K]) => onChange({ ...query, [k]: v });
   return (
@@ -34,22 +59,14 @@ function Filters({ query, facets, onChange }: { query: Query; facets: Facets; on
         Site
         <select aria-label="Site" value={query.site} onChange={(e) => set("site", e.target.value)}>
           <option value="">All sites</option>
-          {facets.sites.map((s) => (
-            <option key={s.name} value={s.name}>
-              {s.name} ({s.count})
-            </option>
-          ))}
+          <FacetOptions facets={facets.sites} value={query.site} />
         </select>
       </label>
       <label>
         Tag
         <select aria-label="Tag" value={query.tag} onChange={(e) => set("tag", e.target.value)}>
           <option value="">All tags</option>
-          {facets.tags.map((t) => (
-            <option key={t.name} value={t.name}>
-              {t.name} ({t.count})
-            </option>
-          ))}
+          <FacetOptions facets={facets.tags} value={query.tag} />
         </select>
       </label>
       <label>
@@ -92,68 +109,89 @@ function ResultItem({ page, selected, onOpen }: { page: PageRecord | Hit; select
   );
 }
 
-interface ViewerProps {
-  id: string;
-  onDeleted: () => void;
-  onChanged: (id: string) => void;
-  onError: (message: string) => void;
+function Copy({ src, title }: { src: string; title: string }) {
+  const [attempt, setAttempt] = useState(0);
+  const loaded = useRef(false);
+  const onLoad = () => {
+    if (loaded.current) setAttempt((n) => n + 1);
+    loaded.current = !loaded.current;
+  };
+  return (
+    <>
+      {attempt > 0 && (
+        <p className="hint copy-note" role="status">
+          Links do not open inside a saved copy. The page's own address is above.
+        </p>
+      )}
+      <iframe key={attempt} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />
+    </>
+  );
 }
 
-function Viewer({ id, onDeleted, onChanged, onError }: ViewerProps) {
+type Job = () => Promise<string | null>;
+
+interface ViewerProps {
+  id: string;
+  generation: number;
+  view: View;
+  busy: string | undefined;
+  onView: (view: View) => void;
+  onOpen: (id: string) => void;
+  onRetry: () => void;
+  onJob: (page: PageRecord, label: string, job: Job) => void;
+}
+
+function Viewer({ id, generation, view, busy, onView, onOpen, onRetry, onJob }: ViewerProps) {
   const [data, setData] = useState<{ page: PageRecord; versions: VersionRef[] } | null>(null);
-  const [view, setView] = useState<View>("original");
+  const [failure, setFailure] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const [newTag, setNewTag] = useState("");
+  const [presses, setPresses] = useState(0);
 
   useEffect(() => {
     let live = true;
-    setConfirming(false);
+    setFailure(null);
     api
       .page(id)
       .then((d) => {
         if (!live) return;
         setData(d);
-        if (!d.page.hasReader) setView("original");
+        if (!d.page.hasReader) onView("original");
       })
-      .catch((e: Error) => live && onError(e.message));
+      .catch((e: Error) => live && setFailure(e.message));
     return () => {
       live = false;
     };
-  }, [id, onError]);
+  }, [id, generation, onView]);
 
-  if (!data || data.page.id !== id) return <section className="viewer empty">Loading…</section>;
+  if (failure !== null) {
+    return (
+      <section className="viewer empty">
+        <Failure message={failure} onRetry={onRetry} />
+      </section>
+    );
+  }
+  if (!data) return <section className="viewer empty">Loading…</section>;
   const { page, versions } = data;
 
-  const run = async (label: string, job: () => Promise<void>) => {
-    setBusy(label);
-    try {
-      await job();
-    } catch (e) {
-      onError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
+  const show = (v: View) => {
+    onView(v);
+    setPresses((n) => n + 1);
   };
+
+  const changeTags = (add: string[], remove: string[]) =>
+    onJob(page, "Tagging…", async () => {
+      const p = await api.tag(page.id, add, remove);
+      setData({ page: p, versions });
+      if (add.length) setNewTag("");
+      return p.id;
+    });
 
   const addTag = (e: FormEvent) => {
     e.preventDefault();
     const t = newTag.trim();
-    if (!t) return;
-    void run("Tagging…", async () => {
-      const p = await api.tag(page.id, [t]);
-      setData({ page: p, versions });
-      setNewTag("");
-      onChanged(p.id);
-    });
+    if (t) changeTags([t], []);
   };
-
-  const removeTag = (t: string) =>
-    run("Tagging…", async () => {
-      const p = await api.tag(page.id, [], [t]);
-      setData({ page: p, versions });
-      onChanged(p.id);
-    });
 
   return (
     <section className="viewer" aria-label="Page">
@@ -171,7 +209,7 @@ function Viewer({ id, onDeleted, onChanged, onError }: ViewerProps) {
             <p className="versions">
               Versions:{" "}
               {versions.map((v) => (
-                <button key={v.id} type="button" className="link" disabled={v.id === page.id} onClick={() => onChanged(v.id)}>
+                <button key={v.id} type="button" className="link" disabled={v.id === page.id} onClick={() => onOpen(v.id)}>
                   v{v.version} ({day(v.capturedAt)})
                 </button>
               ))}
@@ -180,14 +218,14 @@ function Viewer({ id, onDeleted, onChanged, onError }: ViewerProps) {
         </div>
         <div className="toolbar">
           <div className="toggle" role="group" aria-label="Copy to show">
-            <button type="button" aria-pressed={view === "original"} onClick={() => setView("original")}>
+            <button type="button" aria-pressed={view === "original"} onClick={() => show("original")}>
               Original
             </button>
-            <button type="button" aria-pressed={view === "reader"} disabled={!page.hasReader} title={page.hasReader ? undefined : "This capture has no reader copy"} onClick={() => setView("reader")}>
+            <button type="button" aria-pressed={view === "reader"} disabled={!page.hasReader} title={page.hasReader ? undefined : "This capture has no reader copy"} onClick={() => show("reader")}>
               Reader
             </button>
           </div>
-          <button type="button" disabled={busy !== null} onClick={() => run("Capturing…", async () => onChanged((await api.recapture(page.id)).page.id))}>
+          <button type="button" disabled={busy !== undefined} onClick={() => onJob(page, "Capturing…", async () => (await api.recapture(page.id)).page.id)}>
             Re-capture
           </button>
           {confirming ? (
@@ -196,11 +234,11 @@ function Viewer({ id, onDeleted, onChanged, onError }: ViewerProps) {
               <button
                 type="button"
                 className="danger"
-                disabled={busy !== null}
+                disabled={busy !== undefined}
                 onClick={() =>
-                  run("Deleting…", async () => {
+                  onJob(page, "Deleting…", async () => {
                     await api.remove(page.id);
-                    onDeleted();
+                    return null;
                   })
                 }
               >
@@ -225,47 +263,71 @@ function Viewer({ id, onDeleted, onChanged, onError }: ViewerProps) {
           {page.tags.map((t) => (
             <span key={t} className="tag">
               {t}
-              <button type="button" aria-label={`Remove tag ${t}`} onClick={() => void removeTag(t)}>
+              <button type="button" aria-label={`Remove tag ${t}`} disabled={busy !== undefined} onClick={() => changeTags([], [t])}>
                 ×
               </button>
             </span>
           ))}
           <form onSubmit={addTag}>
             <input aria-label="New tag" placeholder="add a tag" value={newTag} onChange={(e) => setNewTag(e.target.value)} />
-            <button type="submit">Add</button>
+            <button type="submit" disabled={busy !== undefined}>
+              Add
+            </button>
           </form>
         </div>
       </header>
-      <iframe key={`${page.id}/${view}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} sandbox="" referrerPolicy="no-referrer" />
+      <Copy key={`${view}/${presses}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} />
     </section>
   );
 }
 
 export function App() {
   const [query, setQuery] = useState<Query>(EMPTY);
-  const [results, setResults] = useState<Array<PageRecord | Hit> | null>(null);
+  const [results, setResults] = useState<{ query: Query; pages: Array<PageRecord | Hit> } | null>(null);
   const [facets, setFacets] = useState<Facets>({ sites: [], tags: [] });
   const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<View>("original");
+  const [jobs, setJobs] = useState<Record<string, string | undefined>>({});
+  const [jobError, setJobError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [facetsError, setFacetsError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
-  const onError = useCallback((m: string) => setError(m), []);
+
+  const open = (id: string) => {
+    setSelected(id);
+    setJobError(null);
+  };
+
+  const runJob = async (page: PageRecord, label: string, job: Job) => {
+    setJobError(null);
+    setJobs((j) => ({ ...j, [page.id]: label }));
+    try {
+      const next = await job();
+      setSelected((current) => (current === page.id ? next : current));
+      refresh();
+    } catch (e) {
+      setJobError(`${page.title || page.url}: ${(e as Error).message}`);
+    } finally {
+      setJobs((j) => ({ ...j, [page.id]: undefined }));
+    }
+  };
 
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
       api
         .find(query)
-        .then((r) => {
+        .then((pages) => {
           if (!live) return;
-          setResults(r);
-          setError(null);
+          setResults({ query, pages });
+          setListError(null);
         })
         .catch((e: Error) => {
           if (!live) return;
-          setResults([]);
-          setError(e.message);
+          setResults((r) => (r?.query === query ? r : null));
+          setListError(e.message);
         });
     }, query.q ? 150 : 0);
     return () => {
@@ -275,8 +337,21 @@ export function App() {
   }, [query, generation]);
 
   useEffect(() => {
-    api.facets().then(setFacets, (e: Error) => setError(e.message));
+    let live = true;
+    api
+      .facets()
+      .then((f) => {
+        if (!live) return;
+        setFacets(f);
+        setFacetsError(null);
+      })
+      .catch((e: Error) => live && setFacetsError(e.message));
+    return () => {
+      live = false;
+    };
   }, [generation]);
+
+  const loadError = listError ?? facetsError;
 
   return (
     <div className="app">
@@ -286,25 +361,27 @@ export function App() {
           <input type="search" aria-label="Search" placeholder="Search titles and text" value={query.q} onChange={(e) => setQuery({ ...query, q: e.target.value })} />
         </form>
         <Filters query={query} facets={facets} onChange={setQuery} />
-        {error && (
+        {jobError && (
           <p className="error" role="alert">
-            {error}
+            {jobError}
           </p>
         )}
+        {loadError && <Failure message={loadError} onRetry={refresh} />}
         {results === null ? (
-          <p className="hint">Loading…</p>
-        ) : results.length === 0 ? (
+          !listError && <p className="hint">Loading…</p>
+        ) : results.pages.length === 0 ? (
           <p className="hint" data-testid="no-results">
-            {query.q || query.site || query.tag || query.since || query.until ? "Nothing matches." : "No pages yet. Save one with pa save <url>."}
+            {results.query.q || results.query.site || results.query.tag || results.query.since || results.query.until ? "Nothing matches." : "No pages yet. Save one with pa save <url>."}
           </p>
         ) : (
           <>
             <p className="count" data-testid="count">
-              {results.length} {results.length === 1 ? "page" : "pages"}
+              {results.pages.length} {results.query.all ? "capture" : "page"}
+              {results.pages.length === 1 ? "" : "s"}
             </p>
             <ul className="results" aria-label="Pages">
-              {results.map((p) => (
-                <ResultItem key={p.id} page={p} selected={p.id === selected} onOpen={() => setSelected(p.id)} />
+              {results.pages.map((p) => (
+                <ResultItem key={p.id} page={p} selected={p.id === selected} onOpen={() => open(p.id)} />
               ))}
             </ul>
           </>
@@ -312,18 +389,7 @@ export function App() {
       </aside>
       <main>
         {selected ? (
-          <Viewer
-            id={selected}
-            onError={onError}
-            onDeleted={() => {
-              setSelected(null);
-              refresh();
-            }}
-            onChanged={(id) => {
-              setSelected(id);
-              refresh();
-            }}
-          />
+          <Viewer key={selected} id={selected} generation={generation} view={view} busy={jobs[selected]} onView={setView} onOpen={open} onRetry={refresh} onJob={(page, label, job) => void runJob(page, label, job)} />
         ) : (
           <section className="viewer empty">Choose a page to read it.</section>
         )}

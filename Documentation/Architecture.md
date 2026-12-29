@@ -388,7 +388,9 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   no word on each side is a `QueryError` (dropped, it would search for what it was meant to
   exclude), and words mode has no `-word` exclusion. With `raw`, any `SQLITE_ERROR` the `MATCH`
   raises is a `QueryError` (the query is its only user input). `searchPages` and `listPages` take
-  `Filters` (site, tag, since, until, all, limit); `findPage` takes an id or a unique prefix.
+  `Filters` (site, tag, since, until, all, limit; since and until are a UTC day or an instant);
+  `findPage` takes an id or a unique prefix. `listFacets` counts under a site what its filter
+  lists, so a page with a name counts under its host too when the host is listed.
 - **Versions** (`versions.ts`): captures of one URL (`urlKey`: the fragment ignored) are its
   versions, numbered from the captures' URLs and times every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
@@ -427,7 +429,9 @@ answers `127.1:<port>` at a port below 1000 or above 59999 with 400 ("Invalid ho
 served under `UI_CSP`. Archives are served by `archiveResponse` (`serve-archive.ts`) with
 `ARCHIVE_HEADERS` (`ARCHIVE_CSP`, `nosniff`, `no-referrer`, `no-store`) at
 `/archive/<id>/original|reader` (`VIEWS`), and the UI shows them only in an
-`<iframe sandbox="">` (`App`, `ui/src/App.tsx`).
+`<iframe sandbox="">` (`Copy`, `ui/src/App.tsx`), loaded again when a clicked link has taken the
+frame away. `App` keeps the running job of each page, so a reply that comes after another page
+was opened refreshes the list and leaves the open page alone.
 
 ## The extension (`packages/extension/src/`)
 

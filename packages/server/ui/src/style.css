@@ -122,6 +122,11 @@ input[type="search"] {
   font-size: 13px;
 }
 
+.copy-note {
+  margin: 0;
+  padding: 6px 16px;
+}
+
 .results {
   list-style: none;
   margin: 0;

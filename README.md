@@ -175,6 +175,7 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   shows a snippet with the matched words in `[brackets]`; the title weighs most, then
   byline and site, then the text. Exit status 1 when nothing matches.
 - `--site` matches the site's name or the URL's host, either without regard to case.
+- `--since` and `--until` take UTC days, both included.
 - An `<id>` can be any unique prefix of 4 characters or more.
 - `tag` writes the tags into the page's `meta.json` first, so they survive a reindex.
 - `open` opens the archive (or `--reader`, the reader copy) in the default browser;
@@ -207,7 +208,9 @@ does not). It prints a write token at start. The page lists the library newest f
 search (hits highlighted in a snippet), narrow by site, tag and capture date, or show every
 version. Choosing a page shows it with an **Original / Reader** toggle, its tags (add and
 remove), **Re-capture** (saves the URL again as the page's next version) and **Delete**
-(removes that capture's folder, after a confirmation). Ctrl-C stops the server.
+(removes that capture's folder, after a confirmation). Its dates, and From and To, are days in
+your own time zone. Links inside a saved copy do not open: clicking one brings the copy back
+with a note. Ctrl-C stops the server.
 
 Archived pages are untrusted HTML, so they are never put into the app's own page: each is
 served by its own route, `/archive/<id>/original` or `/archive/<id>/reader`, under
@@ -225,7 +228,8 @@ policy itself allows no script).
 
 The API (JSON) under `/api`: `GET pages`, `GET search?q=`, `GET facets`, `GET pages/<id>`
 take the list filters as query parameters (`site`, `tag`, `since`, `until`, `all=1`,
-`limit`; `all=true` works as `all=1`). `GET /assets/<file>` serves the UI's bundle,
+`limit`; `all=true` works as `all=1`; `since` and `until` also take an instant written
+`YYYY-MM-DDTHH:MM:SS.sssZ`). `GET /assets/<file>` serves the UI's bundle,
 and `/archive/<id>/<view>` answers HEAD as well as GET. The writes, `POST save` (`{"url", "tags"}` captures the URL;
 `{"url", "html", "tags"}` adds an archive made elsewhere, the extension's, sanitized again,
 and answers 409 when those bytes are in the library already), `POST pages/<id>/recapture`,
