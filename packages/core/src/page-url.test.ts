@@ -141,11 +141,13 @@ describe("dropCssCredentials", () => {
     ["@import '//bob:s3cret@a.test/i.css';", "@import '//a.test/i.css';"],
     [`p{background:image-set("//bob:s3cret@a.test/i.png" 1x)}`, `p{background:image-set("//a.test/i.png" 1x)}`],
     ["a{b:url(//b.test)}@import'//bob:s3cret@a.test/i.css'", "a{b:url(//b.test)}@import'//a.test/i.css'"],
+    [`p{background:url(" //bob:s3cret@a.test/i.png")}`, `p{background:url(" //a.test/i.png")}`],
+    [`p:after{content:url("//bob:s3cret@a.test/i.png")}`, `p:after{content:url("//a.test/i.png")}`],
   ])("takes them out of %j", (text, clean) => {
     expect(css(text)).toBe(clean);
   });
 
-  it.each(["p{background:url(//bob@other.test/i.png)}", "p{background:url(ssh://git@a.test/i.png)}", "/* //TODO(bob@a.test) */", "p{background:url(/x//bob@a.test/i.png)}", "p{background:url(data:text/plain,//bob@a.test)}"])("leaves %s alone", (text) => {
+  it.each(["p{background:url(//bob@other.test/i.png)}", "p{background:url(ssh://git@a.test/i.png)}", "/* //TODO(bob@a.test) */", "p{background:url(/x//bob@a.test/i.png)}", "p{background:url(data:text/plain,//bob@a.test)}", `p:after{content:"//bob@a.test"}`, "p:after{content: 'by' '//bob@a.test'}", "a{b:url(//b.test)}p{c:me@a.test;d:e}", "@import'//b.test';p:after{content:'me@a.test'}", `@import"//b.test";p:after{content:"me@a.test"}`])("leaves %s alone", (text) => {
     expect(css(text)).toBe(text);
   });
 });

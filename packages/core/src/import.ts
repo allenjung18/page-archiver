@@ -70,6 +70,8 @@ export interface ImportOptions {
   source?: string | undefined;
 }
 
+const CSS_ATTRIBUTE = /^(style|fill|stroke|filter|mask|clip-path|cursor|marker(-\w+)?)$/;
+
 export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const header = readSavedHeader(html);
   const url = opts.url ?? header?.url ?? null;
@@ -82,16 +84,21 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const clean = (text: string) => dropCredentials(unsafe ? text.replaceAll(unsafe, () => parsed.href) : text, hosts);
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
-  const doc = parseDocument(html);
-  rewriteText(
-    doc,
-    (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
-    (value, name) => {
-      const link = dropLinkCredentials(value, parsed.href, hosts);
-      if (name === "srcset") return dropSrcsetCredentials(link, hosts);
-      return name === "style" || /url\(/i.test(link) ? dropCssCredentials(link, hosts) : link;
-    },
-  );
+  const cleanDocument = (markup: string) => {
+    const page = parseDocument(markup);
+    rewriteText(
+      page,
+      (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
+      (value, name) => {
+        if (name === "srcdoc") return serializeDocument(cleanDocument(value));
+        const link = dropLinkCredentials(value, parsed.href, hosts);
+        if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
+        return CSS_ATTRIBUTE.test(name) ? dropCssCredentials(link, hosts) : link;
+      },
+    );
+    return page;
+  };
+  const doc = cleanDocument(html);
   const removed = sanitizeDocument(doc);
   const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
   let stamped: string[];
