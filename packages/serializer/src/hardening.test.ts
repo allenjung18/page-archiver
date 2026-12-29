@@ -279,42 +279,67 @@ describe("form state", () => {
   });
 
   describe.each(["the page", "a shadow tree"])("on a page that replaces how elements of %s are looked up", (where) => {
-    const labelled = () => {
+    const labelled = (text: string) => {
       document.body.innerHTML = `<div id="host"></div>`;
       const host = document.getElementById("host")!;
       const root = where === "the page" ? document : host.attachShadow({ mode: "open" });
       const label = document.createElement("span");
       label.id = "a";
-      label.textContent = "Password";
+      label.textContent = text;
       const field = document.createElement("input");
       field.setAttribute("aria-labelledby", "a");
       (field as unknown as HTMLInputElement).value = "typed-secret";
       (root === document ? host : root).append(label, field);
-      const first = Object.getPrototypeOf(root) as object;
-      let last = first;
-      for (let p: object | null = first; p; p = Object.getPrototypeOf(p) as object | null) if (Object.hasOwn(p, "getElementById")) last = p;
-      return { first, last };
+      const front = Object.getPrototypeOf(root) as object;
+      let own = front;
+      while (!Object.hasOwn(own, "getElementById")) own = Object.getPrototypeOf(own) as object;
+      expect(own).not.toBe(front);
+      return { front, own, base: Object.prototype, label };
     };
-    const replace = (on: object, name: string) => {
+    const stray = document.createElement("span");
+    stray.id = "a";
+    const nothing = () => null;
+    const throws = () => {
+      throw new Error("page lookup");
+    };
+    const replace = (on: object, name: string, value: unknown) => {
       const was = Object.getOwnPropertyDescriptor(on, name);
-      Object.defineProperty(on, name, { value: () => null, configurable: true, writable: true });
+      Object.defineProperty(on, name, { value, configurable: true, writable: true });
       onTestFinished(() => void (was ? Object.defineProperty(on, name, was) : Reflect.deleteProperty(on, name)));
     };
+    type Replaced = ["front" | "own" | "base", "getElementById" | "querySelector", unknown][];
 
-    it.each([
-      ["getElementById in front of the browser's", { first: ["getElementById"], last: [] }],
-      ["the browser's getElementById", { first: [], last: ["getElementById"] }],
-      ["the browser's getElementById, and querySelector in front of the browser's", { first: ["querySelector"], last: ["getElementById"] }],
-      ["the browser's querySelector, and getElementById in front of the browser's", { first: ["getElementById"], last: ["querySelector"] }],
-    ])("withholds and masks a field labelled by aria-labelledby: %s", (_what, names) => {
-      const { first, last } = labelled();
-      expect(first).not.toBe(last);
-      for (const name of names.first) replace(first, name);
-      for (const name of names.last) replace(last, name);
+    it.each<[string, Replaced]>([
+      ["getElementById in front of the browser's", [["front", "getElementById", nothing], ["own", "querySelector", nothing]]],
+      ["the browser's getElementById", [["own", "getElementById", nothing], ["front", "querySelector", nothing]]],
+      ["both, behind the browser's", [["base", "getElementById", nothing], ["base", "querySelector", nothing]]],
+      ["getElementById with one that throws", [["own", "getElementById", throws]]],
+      ["getElementById with one that answers with no element", [["own", "getElementById", () => ({})]]],
+      ["getElementById with one that answers with another element", [["own", "getElementById", () => document.head]]],
+      ["getElementById with one that answers from another tree", [["own", "getElementById", () => stray]]],
+      ["querySelector with one that throws", [["own", "querySelector", throws]]],
+    ])("withholds and masks a field its label marks as secret: %s", (_what, replaced) => {
+      const protos = labelled("Password");
+      for (const [at, name, value] of replaced) replace(protos[at], name, value);
       expect(snapshot().html).not.toContain("typed-secret");
       const mask = hideSecretFields();
       mask.show();
       expect(mask.count).toBe(1);
+    });
+
+    it("still writes an ordinary field when querySelector throws and the label is missing", () => {
+      const { own, label } = labelled("City");
+      replace(own, "querySelector", throws);
+      expect(snapshot().html).toContain("typed-secret");
+      label.remove();
+      expect(snapshot().html).toContain("typed-secret");
+    });
+
+    it("writes nothing when every lookup fails", () => {
+      const { own } = labelled("Password");
+      replace(own, "getElementById", throws);
+      replace(own, "querySelector", throws);
+      expect(() => snapshot()).toThrow("page lookup");
     });
   });
 
@@ -532,7 +557,7 @@ describe("scroll position", () => {
   it.each([
     ["a box at its start", () => document.getElementById("box")!],
     ["the root element", () => document.documentElement],
-    ["the body", () => document.body],
+    ["the body", () => document.head],
   ])("has no plan for %s", (what, pick) => {
     document.body.innerHTML = `<div id="box"><p id="target"></p></div>`;
     placed("target", { left: 0, top: 5 });

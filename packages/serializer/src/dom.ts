@@ -2,8 +2,25 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
   return Reflect.get(Object.getPrototypeOf(doc), name, doc) as Document[K];
 }
 
-export function lastMethod<K extends "getElementById" | "querySelector">(root: Document | ShadowRoot, name: K): (Document | ShadowRoot)[K] {
-  let last: object = root;
-  for (let p: object | null = Object.getPrototypeOf(root); p; p = Object.getPrototypeOf(p)) if (Object.hasOwn(p, name)) last = p;
-  return (last as Document | ShadowRoot)[name];
+export function elementById(root: Document | ShadowRoot, id: string): Element | null {
+  const lookups = [
+    ["getElementById", id],
+    ["querySelector", `[id="${id.replace(/["\\]/g, "\\$&")}"]`],
+  ] as const;
+  let answered = false;
+  let failure: unknown;
+  for (const [name, key] of lookups) {
+    for (let p = Object.getPrototypeOf(root) as object | null; p; p = Object.getPrototypeOf(p) as object | null) {
+      if (!Object.hasOwn(p, name)) continue;
+      try {
+        const el = (p as Document)[name].call(root as Document, key) as Element | null;
+        if (el && el.getAttribute("id") === id && el.getRootNode() === root) return el;
+        answered = true;
+      } catch (err) {
+        failure = err;
+      }
+    }
+  }
+  if (!answered) throw failure;
+  return null;
 }
