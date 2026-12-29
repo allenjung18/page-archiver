@@ -117,8 +117,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    images are already inlined). An extra that fails is a warning (`attempt`).
 9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, flushes each to the
    disk before the next and renames `meta.json` into place once it is whole, so a folder with a
-   `meta.json` is complete; or `outFile` gets the archive alone. When the folder holds a `meta.json`
-   already, `replaceCapture` writes the new files to a `.page-archiver-…` folder inside it, then
+   `meta.json` is complete; or `outFile` gets the archive alone. When the folder holds a capture's
+   file already, `replaceCapture` writes the new files to a `.page-archiver-…` folder inside it, then
    moves the earlier files into that one's `earlier` (`meta.json` first) and the new ones out of it
    (`meta.json` last); an error undoes the moves in reverse, so the earlier capture stays.
 

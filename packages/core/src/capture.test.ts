@@ -246,6 +246,16 @@ describe("writeCapture", () => {
         expect(contents(dir)).toEqual(before);
       }));
 
+    it("keeps what a killed save left of it when the next one fails", () =>
+      earlier(async (dir) => {
+        rmSync(join(dir, "meta.json"));
+        const before = contents(dir);
+        await expect(writeCapture(dir, { ...page("Urchin"), pdf: 1 as never })).rejects.toThrow();
+        expect(contents(dir)).toEqual(before);
+        await writeCapture(dir, page("Urchin"));
+        expect(readdirSync(dir).sort()).toEqual(["archive.html", "meta.json", "notes.txt"]);
+      }));
+
     it("puts it back whichever move fails, and shows a meta.json only beside its own files", () =>
       earlier(async (dir, before) => {
         const rename = vi.mocked(promises.rename);
@@ -283,7 +293,7 @@ describe("writeCapture", () => {
         });
         try {
           const message = await writeCapture(dir, page("Urchin")).then(() => "", (err: Error) => err.message);
-          const kept = /its files are in (.+)$/.exec(message)?.[1];
+          const kept = /its files are in (.+) and (.+)$/.exec(message)?.[1];
           expect(readFileSync(join(kept!, "meta.json"), "utf8")).toBe(before["meta.json"]);
           expect(readFileSync(join(kept!, "archive.html"), "utf8")).toBe(before["archive.html"]);
         } finally {

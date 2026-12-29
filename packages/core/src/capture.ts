@@ -245,9 +245,7 @@ type CaptureFiles = NonNullable<Archive["files"]>;
 export async function writeCapture(dir: string, archive: Archive): Promise<CaptureFiles> {
   await mkdir(dir, { recursive: true });
   const earlier = META_FIRST.filter((name) => lstatSync(join(dir, name), { throwIfNoEntry: false }));
-  if (earlier.includes(META_FILE)) return replaceCapture(dir, archive, earlier);
-  for (const name of META_FIRST) await rm(join(dir, name), { force: true });
-  return writeFiles(dir, archive);
+  return earlier.length ? replaceCapture(dir, archive, earlier) : writeFiles(dir, archive);
 }
 
 async function replaceCapture(dir: string, archive: Archive, earlier: string[]): Promise<CaptureFiles> {
@@ -273,7 +271,7 @@ async function replaceCapture(dir: string, archive: Archive, earlier: string[]):
     try {
       for (const [from, to] of moved.reverse()) await rename(to, from);
     } catch (left) {
-      throw new Error(`${firstLine(err)}; the earlier capture could not be put back (${firstLine(left)}): its files are in ${old}`, { cause: err });
+      throw new Error(`${firstLine(err)}; the earlier capture could not be put back (${firstLine(left)}): its files are in ${old} and ${dir}`, { cause: err });
     }
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
     throw err;
