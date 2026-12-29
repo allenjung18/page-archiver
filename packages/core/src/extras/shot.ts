@@ -19,6 +19,7 @@ interface SecretMask {
 
 export const UNHIDDEN = "a secret field could not be hidden";
 export const UNCLEARED = "the value of a secret field could not be taken out";
+export const UNANSWERED = "a frame that did not answer may hold one";
 export const STALLED = "the page stopped answering";
 export const MASK_DEADLINE_MS = 5000;
 export const SHOT_DEADLINES = 12;
@@ -39,7 +40,8 @@ async function withMasks<T>(page: Page, script: string, failure: string, shoot: 
   const masks = new Map<Frame, JSHandle<SecretMask>>();
   const made: JSHandle<SecretMask>[] = [];
   let over = false;
-  const intime = <V>(work: Promise<V>, why = failure, ms = deadlineMs): Promise<V> => {
+  const unanswered = `${failure} (${UNANSWERED})`;
+  const intime = <V>(work: Promise<V>, why = unanswered, ms = deadlineMs): Promise<V> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Overdue(why)), ms)));
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
@@ -57,7 +59,7 @@ async function withMasks<T>(page: Page, script: string, failure: string, shoot: 
           }
           return mask.evaluate((m) => m.count);
         });
-        return await intime(making, failure, end - Date.now());
+        return await intime(making, unanswered, end - Date.now());
       } catch (err) {
         if (frame.isDetached()) return 0;
         if (!again || err instanceof Overdue || !RELOADED.test(String(err))) throw err;

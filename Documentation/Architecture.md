@@ -51,8 +51,9 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    first visible button of `DEFAULT_DISMISS_SELECTORS` in every frame (each consent manager's
    *reject* button is listed before its *accept* button). A child frame that does not answer
    (`answers.ts`), such as a `loading="lazy"` one far down the page or one whose server never
-   replies, is waited for `FRAME_DEADLINE_MS` (5 s) once in a capture, all the frames at the same
-   time, and passed over in this step and the next two until it does answer. Then a scroll to the bottom in
+   replies, is waited for `FRAME_DEADLINE_MS` (5 s), all the frames at the same time, and then
+   passed over at once in this step and the next two until it does answer; the MHTML copy, the
+   screenshot and the PDF (step 8) each wait for it again and are dropped. Then a scroll to the bottom in
    viewport steps (at most `MAX_SCROLL_STEPS`, 60), idle again, back to the top,
    `document.fonts.ready` (at most `FONTS_CAP_MS`, 5 s: a web font that starts loading after
    `load` and never answers would otherwise hold the capture open), and every image decoded
@@ -71,7 +72,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `MAX_FRAME_DEPTH` (5); Playwright reaches cross-origin frames from Node. Each frame gives a
    `Snapshot` (`packages/serializer/src/snapshot.ts`): the frozen HTML, `baseUrl`, `url`,
    `title`, a `manifest` of element resource URLs, the page's `fonts` with their load status,
-   and `warnings`. A child frame that does not answer in time gives none and is left empty.
+   and `warnings`. A child frame that does not answer, or whose
+   snapshot takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
    a miss (or an unusable recording that can be fetched again) is fetched through
    `page.context().request` with the page's cookies (`fetchForPage`, the `fallback` in
@@ -92,8 +94,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    never loaded) is left empty: its `src` is removed, and its own `srcdoc`, which is sanitized
    but never inlined, is set aside into `data-page-archiver-unfetched-srcdoc`, so its images and
    sheets are not fetched from the live site when the file is opened from disk. One too deep,
-   that failed or that stopped answering is warned for by `snapshotFrames` (`; left empty`); an unmarked one (not located,
-   never loaded) is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one.
+   that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
+   (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings`, `stamp` and
    `finalizeStamp` (`stamp.ts`).
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
@@ -115,7 +117,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    marker, those styles and its slot guard, masks again a frame whose page was replaced, and
    looks for secret fields in frames that arrived meanwhile; a field found unhidden, or
    a frame that does not answer within `MASK_DEADLINE_MS`, drops the picture with a
-   warning (`UNHIDDEN`). Switching to the print styles has the same limit and the picture
+   warning (`UNHIDDEN`, with `UNANSWERED` when a frame did not answer). Switching to the print styles has the same limit and the picture
    itself `SHOT_DEADLINES` times as long (the screenshot ends sooner, at Playwright's own
    30 seconds); past either, the picture is dropped with `STALLED`. Switching back has the
    limit too and is given up without a warning. `withSecretsCleared` shares those frames, checks and

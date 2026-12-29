@@ -33,7 +33,7 @@ const AFTER_CLICK_MS = 400;
 
 export async function dismissConsent(page: Page, selectors: readonly string[] = DEFAULT_DISMISS_SELECTORS): Promise<string[]> {
   const clicked: string[] = [];
-  for (const frame of await answeringFrames(page)) {
+  for await (const frame of answeringFrames(page)) {
     for (const selector of selectors) {
       try {
         const target = frame.locator(selector).first();

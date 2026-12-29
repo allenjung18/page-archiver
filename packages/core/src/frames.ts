@@ -1,5 +1,5 @@
 import type { Snapshot } from "@page-archiver/serializer";
-import { answers, FRAME_DEADLINE_MS } from "./answers.ts";
+import { answers, FRAME_DEADLINE_MS, inTime, SNAPSHOT_DEADLINE_MS } from "./answers.ts";
 
 export const MAX_FRAME_DEPTH = 5;
 
@@ -44,7 +44,8 @@ export async function snapshotFrames<F extends FrameLike>(
       opts.warn(`frame ${child.url()}: could not be located (${firstLine(err)}); left empty`);
     }
   }
-  const capture: FrameCapture = { snap: await snap(frame), url: frame.url(), depth, children: new Map() };
+  const capture: FrameCapture = { snap: await (depth ? inTime(snap(frame), SNAPSHOT_DEADLINE_MS) : snap(frame)), url: frame.url(), depth, children: new Map() };
+  await Promise.all(marked.map(({ child }) => answers(child)));
   for (const { id, child } of marked) {
     if (depth + 1 > maxDepth) {
       opts.warn(`frame ${child.url()}: nested deeper than ${maxDepth} frames; left empty`);

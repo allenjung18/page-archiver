@@ -39,8 +39,25 @@ describe("answeringFrames", () => {
     const main = { evaluate: never };
     const ok = { evaluate: async () => 0 };
     const page = { mainFrame: () => main, frames: () => [main, { evaluate: never }, ok, { evaluate: never }] } as unknown as Page;
-    const done = answeringFrames(page);
+    const kept: unknown[] = [];
+    const done = (async () => {
+      for await (const frame of answeringFrames(page)) kept.push(frame);
+    })();
     await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
-    expect(await done).toEqual([main, ok]);
+    await done;
+    expect(kept).toEqual([main, ok]);
+  });
+
+  it("passes over a frame that stopped answering while another was at work", async () => {
+    let busy = false;
+    const first = { evaluate: async () => 0 };
+    const second = { evaluate: () => (busy ? never() : Promise.resolve(0)) };
+    const page = { mainFrame: () => null, frames: () => [first, second] } as unknown as Page;
+    const frames = answeringFrames(page);
+    expect((await frames.next()).value).toBe(first);
+    busy = true;
+    const next = frames.next();
+    await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
+    expect((await next).done).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
-import { FRAME_DEADLINE_MS } from "./answers.ts";
+import { FRAME_DEADLINE_MS, SNAPSHOT_DEADLINE_MS } from "./answers.ts";
 import { FRAME_ATTRIBUTE, snapshotFrames, type FrameLike } from "./frames.ts";
 
 interface Fake extends FrameLike {
@@ -111,12 +111,27 @@ describe("snapshotFrames", () => {
     const busy = frame("busy", [frame("inner")], { silent: true });
     const unloaded = frame("unloaded", [], { silent: true, url: "" });
     const done = snapshotFrames(frame("top", [busy, unloaded, frame("ok")]), snap, { warn: (m) => warnings.push(m) });
-    await vi.advanceTimersByTimeAsync(2 * FRAME_DEADLINE_MS);
+    await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
     const tree = await done;
     expect(warnings).toEqual(["frame http://f.test/busy: did not answer within 5 s; left empty"]);
     expect([...tree.children.entries()].map(([id, c]) => [id, c?.snap.title ?? null])).toEqual([
       ["f1", null],
       ["f3", "ok"],
     ]);
+  });
+
+  it("gives up on a frame that stops answering in its snapshot, but never on the page", async () => {
+    vi.useFakeTimers();
+    const warnings: string[] = [];
+    const slow = (f: Fake) => {
+      if (f.name === "stuck") return new Promise<Snapshot>(() => undefined);
+      return f.name === "top" ? new Promise<Snapshot>((resolve) => setTimeout(() => resolve(snap(f)), 2 * SNAPSHOT_DEADLINE_MS)) : snap(f);
+    };
+    const done = snapshotFrames(frame("top", [frame("stuck"), frame("ok")]), slow, { warn: (m) => warnings.push(m) });
+    await vi.advanceTimersByTimeAsync(3 * SNAPSHOT_DEADLINE_MS);
+    const tree = await done;
+    expect(warnings).toEqual(["frame http://f.test/stuck: could not be captured (no answer within 60 s); left empty"]);
+    expect(tree.children.get("f1")).toBeNull();
+    expect(tree.children.get("f2")!.snap.title).toBe("ok");
   });
 });

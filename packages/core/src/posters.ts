@@ -18,7 +18,7 @@ async function videosReady(frame: Frame): Promise<number> {
 
 export async function capturePosterFrames(page: Page, warn: (message: string) => void): Promise<number> {
   let done = 0;
-  for (const frame of await answeringFrames(page)) {
+  for await (const frame of answeringFrames(page)) {
     if (frame.isDetached()) continue;
     let count: number;
     try {

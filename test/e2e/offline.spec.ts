@@ -8,7 +8,7 @@ import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, parseMhtml, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
 import { capturePosterFrames } from "../../packages/core/src/posters.ts";
-import { printPdf, screenshotPng, STALLED, UNCLEARED, UNHIDDEN, withSecretsCleared, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
+import { printPdf, screenshotPng, STALLED, UNANSWERED, UNCLEARED, UNHIDDEN, withSecretsCleared, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
 import { diffScreenshots } from "./compare.ts";
 import { ASSETS_ORIGIN, fixtureUrl, VIEWPORT } from "./env.ts";
@@ -406,14 +406,16 @@ test("a frame that is not loaded or never answers is left empty, and the rest of
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const { port } = server.address() as AddressInfo;
-    const archive = await capture(`http://127.0.0.1:${port}/`, { browser, idleCapMs: 1000, extras: { mhtml: true } });
+    const archive = await capture(`http://127.0.0.1:${port}/`, { browser, idleCapMs: 1000, extras: { mhtml: true, png: true, pdf: true } });
     expect(archive.html).toContain("Top text");
     expect(archive.html, "a frame that loads once the page is scrolled to it").toContain("Far text");
     expect(archive.stats.frames).toBe(1);
     expect(archive.warnings).toContain("iframe /hidden: not loaded by the page; left empty");
     expect(archive.warnings).toContain("iframe /never: not loaded by the page; left empty");
-    expect(archive.warnings, "no copy is kept when a frame could not be cleared").toContain(`no MHTML copy: ${UNCLEARED}`);
-    expect(archive.mhtml).toBeUndefined();
+    expect(archive.html).not.toContain("2580");
+    const dropped = [`no MHTML copy: ${UNCLEARED}`, `no screenshot: ${UNHIDDEN}`, `no PDF: ${UNHIDDEN}`].map((w) => `${w} (${UNANSWERED})`);
+    expect(archive.warnings, "nothing is kept that a frame's secret field could show in").toEqual(expect.arrayContaining(dropped));
+    expect([archive.mhtml, archive.png, archive.pdf]).toEqual([undefined, undefined, undefined]);
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
