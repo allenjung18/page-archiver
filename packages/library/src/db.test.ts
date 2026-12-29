@@ -568,6 +568,17 @@ describe("an index that cannot be used", () => {
     expect(setAside()).toEqual([]);
   });
 
+  it("is left alone when a later version keeps its text in a table that is not FTS5, even one that fails a read", () => {
+    const index = openIndex(lib.root);
+    try {
+      damage("DROP TABLE pages_fts; CREATE VIRTUAL TABLE pages_fts USING fts4 (note, content=nowhere); PRAGMA user_version = 99");
+      expect(() => index.run((db) => db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get())).toThrow(/SQL logic error/);
+    } finally {
+      index.close();
+    }
+    expect(setAside()).toEqual([]);
+  });
+
   it("is set aside and rebuilt by an open library when its header breaks", () => {
     breakHeader(dbPath());
     expect(lib.list()).toHaveLength(2);
