@@ -381,7 +381,7 @@ describe("tags", () => {
   });
 });
 
-const leftovers = () => readdirSync(lib.root).filter((n) => n.startsWith(".deleting"));
+const leftovers = () => readdirSync(lib.root).filter((n) => n.startsWith(".delet"));
 const idIn = (dir: string) => (JSON.parse(readFileSync(join(dir, META_FILE), "utf8")) as PageMeta).id;
 
 function reopen(opts?: Parameters<typeof openLibrary>[1]): void {
@@ -475,6 +475,14 @@ describe("remove", () => {
       },
     ],
     [
+      "its folder was renamed and its meta.json cannot be read",
+      (own: string) => {
+        const renamed = join(lib.root, "2026/05/renamed");
+        renameSync(own, renamed);
+        writeFileSync(join(renamed, META_FILE), "{ not json");
+      },
+    ],
+    [
       "two other folders hold its id",
       (own: string) => {
         cpSync(own, join(lib.root, "2026/05/copy"), { recursive: true });
@@ -513,6 +521,56 @@ describe("remove", () => {
     expect(existsSync(lib.pathOf(page))).toBe(false);
   });
 
+  it("deletes a page that another process put back while it was being deleted", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const exec = lib.db.exec.bind(lib.db);
+    let commits = 0;
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT" && ++commits === 1) openLibrary(lib.root).close();
+      return lib.db;
+    };
+    expect(lib.remove(page.id).id).toBe(page.id);
+    expect(commits).toBe(2);
+    expect(existsSync(lib.pathOf(page, ""))).toBe(false);
+    expect(leftovers()).toEqual([]);
+    expect(lib.list()).toHaveLength(2);
+  });
+
+  it("puts the files back before it lets another process write", () => {
+    reopen({ busyTimeoutMs: 100 });
+    const page = lib.search("zanzibarite")[0]!;
+    const exec = lib.db.exec.bind(lib.db);
+    const back: boolean[] = [];
+    lib.db.exec = (sql) => {
+      if (sql === "ROLLBACK") back.push(existsSync(lib.pathOf(page)));
+      return exec(sql);
+    };
+    const other = new Database(join(lib.root, DB_FILE));
+    try {
+      other.exec("BEGIN; SELECT * FROM pages");
+      expect(() => lib.remove(page.id)).toThrow(/database is locked/);
+    } finally {
+      other.close();
+    }
+    expect(back).toEqual([true]);
+  });
+
+  it("names both faults and the folder when the files cannot be put back", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const exec = lib.db.exec.bind(lib.db);
+    lib.db.exec = (sql) => {
+      if (sql !== "COMMIT") return exec(sql);
+      mkdirSync(lib.pathOf(page, "in the way"), { recursive: true });
+      throw new Error("disk full");
+    };
+    expect(() => lib.remove(page.id)).toThrow(/^disk full; the files of .* are still in \.deleting-.*pa reindex/);
+    lib.db.exec = exec;
+    expect(lib.get(page.id).id).toBe(page.id);
+    rmSync(lib.pathOf(page, ""), { recursive: true });
+    expect(lib.reindex()).toMatchObject({ indexed: 3, skipped: [] });
+  });
+
   it.each([
     ["moved", 0o555],
     ["looked into", 0o444],
@@ -535,7 +593,7 @@ describe("remove", () => {
     mkdirSync(stuck);
     writeFileSync(join(stuck, "file"), "x");
     chmodSync(stuck, 0o555);
-    expect(() => lib.remove(page.id)).toThrow(/left the library, but its files are still in \.deleting-.*pa reindex/);
+    expect(() => lib.remove(page.id)).toThrow(/left the library, but its files are still in \.deleted-.*pa reindex/);
     const [left] = leftovers();
     try {
       expect(lib.reindex()).toMatchObject({ indexed: 2, skipped: [{ dir: left }] });
@@ -561,20 +619,76 @@ describe("a delete that was killed", () => {
     expect(leftovers()).toEqual([]);
   });
 
-  it.each(Object.entries(settle))("after the page left the index is finished by %s", (_, run) => {
+  it.each(Object.entries(settle))("once the page was marked deleted is finished by %s", (_, run) => {
     const page = lib.search("zanzibarite")[0]!;
-    kill(page);
+    renameSync(lib.pathOf(page, ""), join(lib.root, `.deleted-${page.id}-99999`));
     removeIndexed(lib.db, page.id);
     run();
     expect(leftovers()).toEqual([]);
     expect(lib.list()).toHaveLength(2);
   });
 
-  it("leaves no second copy behind when the page is in its folder again", () => {
+  it.each([
+    ["has lost the page", () => reopen()],
+    ["has lost the page, by a reindex", () => void lib.reindex()],
+    [
+      "is of another schema version",
+      () => {
+        lib.db.pragma("user_version = 1");
+        reopen();
+      },
+    ],
+    [
+      "is gone",
+      () => {
+        rmSync(join(lib.root, DB_FILE));
+        reopen();
+      },
+    ],
+  ])("is undone, not finished, when the index %s", (_, run) => {
     const page = lib.search("zanzibarite")[0]!;
-    cpSync(lib.pathOf(page, ""), join(lib.root, `.deleting-${page.id}-99999`), { recursive: true });
-    lib.reindex();
+    kill(page);
+    removeIndexed(lib.db, page.id);
+    run();
     expect(leftovers()).toEqual([]);
+    expect(lib.search("zanzibarite").map((p) => p.dir)).toEqual([page.dir]);
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("keeps the files, and says so, while another folder is in their place", () => {
+    const [kelp, bell] = [lib.search("zanzibarite")[0]!, lib.search("ledger")[0]!];
+    kill(kelp);
+    renameSync(lib.pathOf(bell, ""), lib.pathOf(kelp, ""));
+    const left = [`.deleting-${kelp.id}-99999`];
+    for (let i = 0; i < 2; i++) {
+      expect(lib.reindex()).toMatchObject({ skipped: [{ dir: left[0], reason: expect.stringContaining(`${kelp.dir} is in the way`) }] });
+      expect(lib.list()).toHaveLength(2);
+      reopen();
+      expect(leftovers()).toEqual(left);
+    }
+    expect(idIn(lib.pathOf(kelp, ""))).toBe(bell.id);
+    renameSync(lib.pathOf(kelp, ""), lib.pathOf(bell, ""));
+    reopen();
+    expect(leftovers()).toEqual([]);
+    expect(lib.search("zanzibarite").map((p) => p.id)).toEqual([kelp.id]);
+  });
+
+  it("is undone though a copy of the page stands in another folder", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    cpSync(lib.pathOf(page, ""), join(lib.root, "2026/05/copy"), { recursive: true });
+    kill(page);
+    reopen();
+    expect(leftovers()).toEqual([]);
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("is undone inside the library, though the index names a place outside it", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    kill(page);
+    lib.db.prepare("UPDATE pages SET dir = '../outside' WHERE id = ?").run(page.id);
+    reopen();
+    expect(existsSync(join(lib.root, "../outside"))).toBe(false);
+    expect(lib.get(page.id).dir).toBe(page.dir);
     expect(existsSync(lib.pathOf(page))).toBe(true);
   });
 

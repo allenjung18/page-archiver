@@ -395,11 +395,16 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`); `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
-  by `meta.json` that the folder is the page asked for (a renamed one is looked up by its id; one it
-  cannot check is refused), then, in one write transaction, renames it to `.deleting-<id>-<time>`,
-  which the scan never reads, and drops its rows; only then are the files erased. If the
-  transaction fails, the folder is renamed back. A `.deleting-*` folder left by a killed delete is
-  settled at the next open or reindex: put back if the page is still in the index, erased if not.
+  by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
+  none holds it and some folder cannot be read, the delete is refused; if none holds it and all can
+  be read, only the rows go. In one write transaction it renames the folder to
+  `.deleting-<id>-<time>`, which the scan never reads, and drops its rows. If that fails, the folder
+  is renamed back before the lock is freed. Once it is committed, the folder is renamed to
+  `.deleted-<id>-<time>` and erased. Only a `.deleted-*` folder is ever erased: the index can be
+  rebuilt at any time, so a page missing from it proves nothing. What a killed delete left is settled
+  by the next open (unless another process is writing) or reindex: `.deleted-*` is erased,
+  `.deleting-*` is put back and indexed. One that cannot be put back is kept, and each reindex
+  reports it.
 
 ## The server (`packages/server/src/`)
 

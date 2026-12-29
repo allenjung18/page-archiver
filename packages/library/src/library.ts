@@ -72,48 +72,70 @@ function writeAtomic(path: string, text: string): void {
 const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
 
 function folderOf(root: string, page: { id: string; dir: string }): string | null {
+  const unreadable: Array<{ dir: string; err: unknown }> = [];
   const holdsPage = (dir: string): boolean => {
     try {
       return readMeta(root, dir).id === page.id;
     } catch (err) {
-      if (dir !== page.dir && !dir.endsWith(`-${page.id}`)) return false;
-      throw new Error(`${dir} cannot be checked (${firstLine(err)}): not deleted`, { cause: err });
+      unreadable.push({ dir, err });
+      return false;
     }
   };
-  if (isCaptureDir(page.dir) && statSync(join(root, page.dir), { throwIfNoEntry: false }) && holdsPage(page.dir)) return page.dir;
+  const inPlace = isCaptureDir(page.dir) && statSync(join(root, page.dir), { throwIfNoEntry: false }) !== undefined;
+  if (inPlace && holdsPage(page.dir)) return page.dir;
   const found = listCaptureFolders(root).filter(holdsPage);
+  const suspect = unreadable.find(({ dir }) => !found.length || dir === page.dir || dir.endsWith(`-${page.id}`));
+  if (suspect) throw new Error(`${suspect.dir} cannot be checked (${firstLine(suspect.err)}): not deleted`, { cause: suspect.err });
   if (found.length > 1) throw new Error(`more than one folder holds page ${page.id} (${found.join(", ")}): not deleted`);
   return found[0] ?? null;
 }
 
-function listDeleting(root: string): Array<{ name: string; id: string }> {
+function listMarked(root: string, mark: "deleting" | "deleted"): Array<{ name: string; id: string }> {
   return readdirSync(root).flatMap((name) => {
-    const id = /^\.deleting-([0-9a-z]{12})-\d+$/.exec(name)?.[1];
-    return id ? [{ name, id }] : [];
+    const [, found, id] = /^\.(deleting|deleted)-([0-9a-z]{12})-\d+$/.exec(name) ?? [];
+    return id && found === mark ? [{ name, id }] : [];
   });
 }
 
+const eraseMarked = (root: string, name: string): void => rmSync(join(root, name), { recursive: true, force: true });
+
+function markDeleted(root: string, name: string): boolean {
+  try {
+    renameSync(join(root, name), join(root, name.replace("deleting", "deleted")));
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw err;
+  }
+}
+
+function putBack(db: Database.Database, root: string, name: string, id: string): void {
+  const row = db.prepare("SELECT dir FROM pages WHERE id = ?").get(id) as { dir: string } | undefined;
+  const listed = row && isCaptureDir(row.dir) ? row.dir : null;
+  const dir = listed ?? captureFolder(readCaptureMeta(root, name));
+  const place = join(root, dir);
+  if (existsSync(place)) throw new Error(`${dir} is in the way`);
+  mkdirSync(dirname(place), { recursive: true });
+  renameSync(join(root, name), place);
+  if (!listed) indexEntry(db, readCaptureFolder(root, dir));
+}
+
 function settleDeletes(db: Database.Database, root: string): Skipped[] {
-  if (!listDeleting(root).length) return [];
-  const settle = db.transaction(() => {
-    const failed: Skipped[] = [];
-    for (const { name, id } of listDeleting(root)) {
-      const files = join(root, name);
-      try {
-        const page = db.prepare("SELECT id, dir FROM pages WHERE id = ?").get(id) as { id: string; dir: string } | undefined;
-        if (page && !folderOf(root, page)) {
-          mkdirSync(dirname(join(root, page.dir)), { recursive: true });
-          renameSync(files, join(root, page.dir));
-        } else {
-          rmSync(files, { recursive: true, force: true });
-        }
-      } catch (err) {
-        failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
-      }
+  if (![...listMarked(root, "deleting"), ...listMarked(root, "deleted")].length) return [];
+  const failed: Skipped[] = [];
+  const attempt = (name: string, run: () => void) => {
+    try {
+      run();
+    } catch (err) {
+      failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
     }
-    return failed;
+  };
+  const settle = db.transaction(() => {
+    for (const { name, id } of listMarked(root, "deleting")) attempt(name, () => putBack(db, root, name, id));
+    for (const { name } of listMarked(root, "deleted")) attempt(name, () => eraseMarked(root, name));
   });
-  return settle.immediate();
+  settle.immediate();
+  return failed;
 }
 
 function settleDeletesUnlessBusy(db: Database.Database, root: string): void {
@@ -128,29 +150,40 @@ function settleDeletesUnlessBusy(db: Database.Database, root: string): void {
   }
 }
 
-function removePage(db: Database.Database, root: string, id: string): PageRecord {
-  const trash = join(root, `.deleting-${id}-${Date.now()}`);
+function unlistPage(db: Database.Database, root: string, id: string): { page: PageRecord; trash: string | null } {
+  const trash = `.deleting-${id}-${Date.now()}`;
   let movedFrom: string | null = null;
-  const unlist = db.transaction(() => {
+  db.exec("BEGIN IMMEDIATE");
+  try {
     const page = findPage(db, id);
     const dir = folderOf(root, page);
     if (dir) {
-      renameSync(join(root, dir), trash);
-      movedFrom = join(root, dir);
+      renameSync(join(root, dir), join(root, trash));
+      movedFrom = dir;
     }
     removeIndexed(db, id);
-    return page;
-  });
-  let page: PageRecord;
-  try {
-    page = unlist.immediate();
+    db.exec("COMMIT");
+    return { page, trash: dir && trash };
   } catch (err) {
-    if (movedFrom) renameSync(trash, movedFrom);
+    try {
+      if (movedFrom) renameSync(join(root, trash), join(root, movedFrom));
+    } catch (undo) {
+      throw new Error(`${firstLine(err)}; the files of ${id} are still in ${trash} (${firstLine(undo)}): pa reindex puts them back`, { cause: err });
+    } finally {
+      if (db.inTransaction) db.exec("ROLLBACK");
+    }
     throw err;
   }
-  for (const { name } of listDeleting(root).filter((d) => d.id === id)) {
+}
+
+function removePage(db: Database.Database, root: string, id: string): PageRecord {
+  const { page, trash } = unlistPage(db, root, id);
+  if (trash && !markDeleted(root, trash)) return removePage(db, root, id);
+  const ofPage = (mark: "deleting" | "deleted") => listMarked(root, mark).filter((d) => d.id === id);
+  for (const { name } of ofPage("deleting")) markDeleted(root, name);
+  for (const { name } of ofPage("deleted")) {
     try {
-      rmSync(join(root, name), { recursive: true, force: true });
+      eraseMarked(root, name);
     } catch (err) {
       throw new Error(`${id} left the library, but its files are still in ${name} (${firstLine(err)}): pa reindex erases them`, { cause: err });
     }
