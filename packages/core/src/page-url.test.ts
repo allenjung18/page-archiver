@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropCredentials, dropLinkCredentials, pageUrl, refuseEnd, RefusedUrlError } from "./page-url.ts";
+import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, pageUrl, refuseEnd, RefusedUrlError } from "./page-url.ts";
 
 const SERVER = "http://127.0.0.1:47320/";
 
@@ -103,11 +103,49 @@ describe("dropLinkCredentials", () => {
     ["HTTP:bob:s3cret@a.test/k", "HTTP:a.test/k"],
     ["https://bob@a.test/ is my page", "https://a.test/ is my page"],
     ["https://a.test/1.png 1x, https://bob:s3cret@a.test/2.png 2x", "https://a.test/1.png 1x, https://a.test/2.png 2x"],
+    ["ht\ntps://bob:s3cret@a.test/k", "ht\ntps://a.test/k"],
+    ["\u0001h\tt\rtp\ns\t:/\n/bob:s3\ncret@a.test/k", "\u0001h\tt\rtp\ns\t:/\n/a.test/k"],
+    ["http\n:\t//bob:s3cret@a.test/k", "http\n:\t//a.test/k"],
   ])("reads %j as a browser does", (value, clean) => {
     expect(link(value)).toBe(clean);
   });
 
-  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "ftp:bob@a.test/r", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test"])("leaves %s alone", (value) => {
+  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "ftp:bob@a.test/r", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test", "ht\ntps://bob@other.test/", "s\nsh://git@a.test/r.git"])("leaves %s alone", (value) => {
     expect(link(value)).toBe(value);
+  });
+});
+
+describe("dropSrcsetCredentials", () => {
+  const srcset = (value: string) => dropSrcsetCredentials(value, new Set(["a.test"]));
+
+  it.each([
+    ["//bob:s3cret@a.test/1.png", "//a.test/1.png"],
+    ["/1.png 1x, //bob:s3,cret@a.test/2.png 2x", "/1.png 1x, //a.test/2.png 2x"],
+    ["/1.png 1.5x,//bob:s3cret@a.test/2.png 2x,\n\\\\s3cret@a.test/3.png 3x", "/1.png 1.5x,//a.test/2.png 2x,\n\\\\a.test/3.png 3x"],
+    ["//b.test/1.png 1x, //bob:s3cret@a.test/2.png 2x", "//b.test/1.png 1x, //a.test/2.png 2x"],
+  ])("takes them out of each candidate of %j", (value, clean) => {
+    expect(srcset(value)).toBe(clean);
+  });
+
+  it.each(["//bob@other.test/1.png 1x", "/x//bob@a.test/1.png 1x", "/x,//bob@a.test/1.png 1x", "//b.test/@bob 1x", "1@2x.png 2x", "ssh://git@a.test/1.png"])("leaves %s alone", (value) => {
+    expect(srcset(value)).toBe(value);
+  });
+});
+
+describe("dropCssCredentials", () => {
+  const css = (text: string) => dropCssCredentials(text, new Set(["a.test"]));
+
+  it.each([
+    ["p{background:url(//bob:s3cret@a.test/i.png)}", "p{background:url(//a.test/i.png)}"],
+    [`p{background:URL( "//bob:s3)cret@a.test/i.png")}`, `p{background:URL( "//a.test/i.png")}`],
+    ["@import '//bob:s3cret@a.test/i.css';", "@import '//a.test/i.css';"],
+    [`p{background:image-set("//bob:s3cret@a.test/i.png" 1x)}`, `p{background:image-set("//a.test/i.png" 1x)}`],
+    ["a{b:url(//b.test)}@import'//bob:s3cret@a.test/i.css'", "a{b:url(//b.test)}@import'//a.test/i.css'"],
+  ])("takes them out of %j", (text, clean) => {
+    expect(css(text)).toBe(clean);
+  });
+
+  it.each(["p{background:url(//bob@other.test/i.png)}", "p{background:url(ssh://git@a.test/i.png)}", "/* //TODO(bob@a.test) */", "p{background:url(/x//bob@a.test/i.png)}", "p{background:url(data:text/plain,//bob@a.test)}"])("leaves %s alone", (text) => {
+    expect(css(text)).toBe(text);
   });
 });

@@ -37,13 +37,13 @@ export function allElements(root: ParentNode): Element[] {
   return out;
 }
 
-export function rewriteText(root: ParentNode, rewrite: (text: string) => string, rewriteAttribute: (value: string) => string): void {
+export function rewriteText(root: ParentNode, rewrite: (text: string, parent: string | null) => string, rewriteAttribute: (value: string, name: string) => string): void {
   const stack: T.Node[] = [root];
   while (stack.length) {
     const node = stack.pop()!;
-    if (node.nodeName === "#text") (node as T.TextNode).value = rewrite((node as T.TextNode).value);
-    else if (node.nodeName === "#comment") (node as T.CommentNode).data = rewrite((node as T.CommentNode).data);
-    if (isElement(node)) for (const a of node.attrs) a.value = rewriteAttribute(a.value);
+    if (node.nodeName === "#text") (node as T.TextNode).value = rewrite((node as T.TextNode).value, (node as T.TextNode).parentNode?.nodeName ?? null);
+    else if (node.nodeName === "#comment") (node as T.CommentNode).data = rewrite((node as T.CommentNode).data, null);
+    if (isElement(node)) for (const a of node.attrs) a.value = rewriteAttribute(a.value, a.name);
     if ("childNodes" in node) stack.push(...node.childNodes);
     if ("content" in node) stack.push((node as T.Template).content);
   }

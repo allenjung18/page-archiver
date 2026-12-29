@@ -11,6 +11,11 @@ export function hasCredentials(u: URL): boolean {
 
 const HOST = String.raw`([^\s\\/?#"'<>(),;@&%]+)`;
 const WRITTEN = new RegExp(String.raw`(https?:[\\/]*)[^\s\\/?#"<>]{0,1024}@${HOST}`, "gi");
+const GAP = String.raw`[\t\n\r]*`;
+const LINK = new RegExp(String.raw`^([^\w\\/]*(?:${[..."http"].join(GAP)}${GAP}(?:s${GAP})?:)?[\\/\t\n\r]*)[^\\/?#]*@`, "i");
+const NO_SCHEME = String.raw`[\\/]{2,})[^\s\\/?#"<>]{0,1024}@${HOST}`;
+const SRCSET = new RegExp(String.raw`((?:^|\s)(?:[\d.e+-]+[wxh])?,*${NO_SCHEME}`, "gi");
+const CSS = new RegExp(String.raw`((?:url\(\s*|(?:url\(\s*)?["']\s*)${NO_SCHEME}`, "gi");
 const ENCODED = new RegExp(String.raw`(https?(?::|%3A)(?:/|%2F){2})(?:[^\s\\/?#"<>&%]|%(?!2F|3F|23)[0-9A-F]{2}){0,1024}(?:@|%40)${HOST}`, "gi");
 
 export function hostOf(u: URL): string {
@@ -21,15 +26,24 @@ function hostIn(hosts: ReadonlySet<string>, url: string): boolean {
   return URL.canParse(url) && hosts.has(hostOf(new URL(url)));
 }
 
+const dropFor = (hosts?: ReadonlySet<string>) => (whole: string, start: string, host: string) => (!hosts || hostIn(hosts, `http://${host}`) ? start + host : whole);
+
 export function dropCredentials(text: string, hosts?: ReadonlySet<string>): string {
-  const drop = (whole: string, start: string, host: string) => (!hosts || hostIn(hosts, `http://${host}`) ? start + host : whole);
-  return text.replace(WRITTEN, drop).replace(ENCODED, drop);
+  return text.replace(WRITTEN, dropFor(hosts)).replace(ENCODED, dropFor(hosts));
+}
+
+export function dropSrcsetCredentials(value: string, hosts: ReadonlySet<string>): string {
+  return value.replace(SRCSET, dropFor(hosts));
+}
+
+export function dropCssCredentials(text: string, hosts: ReadonlySet<string>): string {
+  return text.replace(CSS, dropFor(hosts));
 }
 
 export function dropLinkCredentials(value: string, base: string, hosts: ReadonlySet<string>): string {
   if (value.includes("@") && URL.canParse(value, base)) {
     const u = new URL(value, base);
-    if (/^https?:$/.test(u.protocol) && hasCredentials(u) && hostIn(hosts, u.href)) value = value.replace(/^(\s*(?:https?:)?[\\/]*)[^\\/?#]*@/i, "$1");
+    if (/^https?:$/.test(u.protocol) && hasCredentials(u) && hostIn(hosts, u.href)) value = value.replace(LINK, "$1");
   }
   return dropCredentials(value, hosts);
 }

@@ -103,6 +103,18 @@ describe("importHtml", () => {
     }
   });
 
+  it("takes the password out of a URL without a scheme where the page reads one, and leaves text alone", () => {
+    const own = "//bob:s3cret@a.test";
+    const html = (more: string, url: string) =>
+      `<!doctype html><title>T</title><style>p{background:url(${url}/1.png)}</style><img srcset="/0.png 1x, ${url}/2.png 2x"><p style="background:image-set('${url}/3.png' 1x)">Kelp</p><svg><style>@import "${url}/4.css";</style><rect fill="url(${url}/5.svg#g)"/></svg><a href="ht&#10;tps:${url}/6">n</a>${more}`;
+    const text = `<p title="'//bob@a.test'">Write '//bob@a.test' or ssh://git@a.test, url(//bob@a.test)</p>`;
+    const a = importHtml(html(text, own), { url: "https://a.test/k" });
+    expect(JSON.stringify(a)).not.toContain("s3cret");
+    expect(a.html).toContain(text);
+    expect(a.html).toBe(importHtml(html(text, "//a.test"), { url: "https://a.test/k", savedAt: a.capturedAt }).html);
+    expect(importHtml(html("", "//bob:s3cret@b.test"), { url: "https://a.test/k" }).html.match(/s3cret/g)).toHaveLength(6);
+  });
+
   it("takes the URL given when the one in the file cannot be read", () => {
     const html = "<!doctype html><!--\n Page saved with SingleFile\n url: nowhere\n--><title>T</title><p>nowhere else</p>";
     expect(() => importHtml(html)).toThrow(/^not a URL/);

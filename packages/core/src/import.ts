@@ -4,7 +4,7 @@ import { documentLang } from "./capture.ts";
 import { allElements, parseDocument, rewriteText, serializeDocument, textOf } from "./dom.ts";
 import { extractReader, renderReader } from "./extras/reader.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
-import { dropCredentials, dropLinkCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
+import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeDocument } from "./sanitize.ts";
 import { canonicalUrl, finalizeStamp, readStamp, stamp, verifyStamp } from "./stamp.ts";
 
@@ -83,7 +83,15 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
   const doc = parseDocument(html);
-  rewriteText(doc, clean, (value) => dropLinkCredentials(value, parsed.href, hosts));
+  rewriteText(
+    doc,
+    (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
+    (value, name) => {
+      const link = dropLinkCredentials(value, parsed.href, hosts);
+      if (name === "srcset") return dropSrcsetCredentials(link, hosts);
+      return name === "style" || /url\(/i.test(link) ? dropCssCredentials(link, hosts) : link;
+    },
+  );
   const removed = sanitizeDocument(doc);
   const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
   let stamped: string[];
