@@ -107,16 +107,19 @@ export async function settle(page: Page, network: NetworkTracker, opts: SettleOp
   const steps = await page.evaluate(
     async ({ maxSteps }) => {
       const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-      let known = 0;
-      const height = () => (known = (Reflect.get(Document.prototype, "documentElement", document) as Element | null)?.scrollHeight ?? known);
+      const root = () => Reflect.get(Document.prototype, "documentElement", document) as Element;
+      const height = async () => {
+        for (let i = 0; i < 60 && !root(); i++) await frame();
+        return root().scrollHeight;
+      };
       const step = window.innerHeight;
       let n = 0;
-      for (let y = 0; y < height() && n < maxSteps; y += step, n++) {
+      for (let y = 0; y < (await height()) && n < maxSteps; y += step, n++) {
         window.scrollTo(0, y);
         await frame();
         await frame();
       }
-      window.scrollTo(0, height());
+      window.scrollTo(0, await height());
       await frame();
       return n;
     },

@@ -93,11 +93,16 @@ describe("settle", () => {
   const page = { evaluate: (fn: (arg: unknown) => unknown, arg: unknown) => Promise.resolve(fn(arg)) } as unknown as Page;
   const network: NetworkTracker = { inflight: () => 0, waitForIdle: async () => true, dispose: () => undefined };
 
+  const decode = vi.fn(async () => undefined);
+  class FakeImage {
+    decode = decode;
+  }
+
   function stubDocument(own: object): void {
-    vi.stubGlobal("Document", { prototype: Object.assign(Object.create(null), { querySelectorAll: () => [{}] }) });
+    vi.stubGlobal("Document", { prototype: Object.assign(Object.create(null), { querySelectorAll: () => [{}, new FakeImage()] }) });
     Object.defineProperties(Document.prototype, Object.getOwnPropertyDescriptors(own));
     vi.stubGlobal("document", {});
-    vi.stubGlobal("HTMLImageElement", class {});
+    vi.stubGlobal("HTMLImageElement", FakeImage);
     vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 16));
   }
 
@@ -117,12 +122,15 @@ describe("settle", () => {
   });
 
   it("scrolls to the end of a page that replaces its root element on the way, and has none for a moment", async () => {
+    decode.mockClear();
     const scrolled: number[] = [];
+    const reads: number[] = [];
     vi.stubGlobal("window", { innerHeight: 800, scrollTo: (_x: number, y: number) => scrolled.push(y) });
     stubDocument({
       get documentElement() {
         const readAfter = scrolled.length;
-        if (readAfter === 2) return null;
+        reads[readAfter] = (reads[readAfter] ?? 0) + 1;
+        if (readAfter % 2 === 0 && reads[readAfter] < 5) return null;
         return { get scrollHeight() { return scrolled.length > readAfter ? 0 : 4_000; } };
       },
       fonts: { ready: Promise.resolve() },
@@ -131,5 +139,6 @@ describe("settle", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(await done).toEqual([]);
     expect(scrolled).toEqual([0, 800, 1_600, 2_400, 3_200, 4_000, 0]);
+    expect(decode).toHaveBeenCalledOnce();
   });
 });
