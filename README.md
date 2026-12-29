@@ -189,7 +189,7 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 Exit status, for every command: 0 when it did what was asked, 1 when it failed at run time
 (a page that could not be loaded, an `import` where any file failed, a `search` with no hit),
 2 for a usage error (an unknown command, a flag that does not fit, an unknown or ambiguous
-page id, a search query FTS5 refuses). `pa help`, `--help` and `-h` print the usage text.
+page id, a search query FTS5 refuses). A second Ctrl-C ends `pa serve` with 130. `pa help`, `--help` and `-h` print the usage text.
 `pa save` takes at most one of `-o`, `-d` and `--library`; `--tag` and the `--no-*` extras are
 refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `warning:` line
 (a warning is not a failure). `pa serve --library <dir>` serves another library, `--port 0`

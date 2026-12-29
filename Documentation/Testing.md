@@ -96,7 +96,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
 - **`cli.spec.ts`**: `pa save <url> -o <file>` writes the archive; the exit codes (2 for an unknown
   command, an unknown id or a usage error, 1 for a search with no hit, a missing import file, an
   unloadable page or `pa serve` on a port in use, 0 for `pa help`); `pa serve` and `pa open` with no
-  browser opener installed.
+  browser opener installed; `pa serve` with a save running: finished before it stops on SIGINT, SIGTERM and
+  SIGHUP, cut off by a second signal or after 10 seconds; `pa reindex` with a killed save and an older copy put back by hand.
 - **`extras.spec.ts`**: `pa save -d <dir>` writes the archive, the reader copy, MHTML, PNG, PDF
   and a `meta.json` valid against `META_SCHEMA`; the reader and MHTML copies open offline; the PNG
   is as tall as the live page, and `printPdf` keeps a page's backgrounds (read from the PDF's

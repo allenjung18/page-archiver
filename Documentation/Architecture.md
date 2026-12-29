@@ -401,9 +401,9 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   where a killed delete is, after it, and both also before each save or import (`settleAll`); a reindex
   settles saves once the index is rebuilt, so that it knows every older copy (`settleSaves`): a folder with a
   `meta.json`, which is written last, is indexed; without one there is nothing to list, and the file
-  is removed unless its process still runs. If the folder is gone and the page is still listed there (a
-  second copy was being dropped), its rows go. One whose `meta.json` cannot be read or names another
-  page is kept, and each reindex reports it. A save is indexed in one write transaction that first looks for
+  is removed unless its process still runs. One whose `meta.json` cannot be read or names another
+  page is kept, and each reindex reports it unless its process still runs. `pa reindex` opens the library with
+  `settleOnOpen: false`, so that no save is settled before the rebuild. A save is indexed in one write transaction that first looks for
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once. `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
@@ -422,8 +422,9 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   through `Index.run` by its id: a step that meets a damaged or replaced index runs again on the new
   one, after its folder was put back and listed there. What a killed delete left is settled by the
   next open (unless another process is using the index), by an open library that opens the index
-  again, or by reindex: `.deleted-*` is erased, `.deleting-*` is indexed
-  if the index has lost it and then, once that is committed, put back. One that cannot be put back,
+  again, before each save or import, or by reindex: `.deleted-*` is erased, once the row of its page is gone
+  if that page has no folder; `.deleting-*` is indexed if the index has lost it and then, once that is
+  committed, put back, or erased if the same page (URL and `sha256`) was saved again meanwhile. One that cannot be put back,
   or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
   the cause is fixed.
 
@@ -432,7 +433,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 A running server's `close` refuses new requests (503), waits up to `CLOSE_WAIT_MS` for those that are
 running to finish and be answered, then cuts the connections and closes the library it opened.
 Its captures run with `keepOnSignal`, or Playwright would close the browser, and on SIGINT end the
-process, as soon as the signal comes. `pa serve` exits when `close` is done, or at a second signal, and
+process, as soon as the signal comes. `pa serve` exits when `close` is done, or at a second signal (one
+within `SAME_STOP_MS` of the first is the same stop, sent on by a launcher such as `npx`), and
 Playwright then ends a browser that is still open.
 `startServer` (`index.ts`) listens on `DEFAULT_HOST` (`127.0.0.1`) only, on `DEFAULT_PORT`
 (47320) unless told otherwise, with a write token of 24 random bytes in hex (`newToken`).
