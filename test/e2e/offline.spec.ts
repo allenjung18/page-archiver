@@ -5,7 +5,7 @@ import { expect, test, type Browser, type Route } from "@playwright/test";
 import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
-import { screenshotPng, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
+import { screenshotPng, STALLED, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
 import { diffScreenshots } from "./compare.ts";
 import { fixtureUrl, VIEWPORT } from "./env.ts";
@@ -563,6 +563,30 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
     expect(await leaving, "a masked frame still showing its page while the next one never loads").toBe("shot");
     expect(await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count()).toBe(0);
     expect(await media(), "and the print styles are off again").toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a page that stops answering costs the picture, not the capture, whichever step it stops at", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.route("http://busy.test/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<input name=pin value=2580><script>onmessage = () => setTimeout(() => { for (;;) {} }, 0)</script>" }),
+    );
+    await page.goto(fixtureUrl("plain-article"));
+    await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", "<iframe src=http://busy.test/></iframe>"));
+    await page.frameLocator("iframe").locator("input").waitFor();
+    await expect(withSecretsHidden(page, serializerBundle(), () => new Promise<string>(() => undefined), "print", 50), "a picture that is never finished").rejects.toThrow(STALLED);
+    expect(await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count(), "and the fields are as they were").toBe(0);
+    const spin = async () => {
+      await page.evaluate(() => window.frames[0]!.postMessage("spin", "*"));
+      await page.waitForTimeout(700);
+      return "shot";
+    };
+    await expect(withSecretsHidden(page, serializerBundle(), spin, undefined, 500), "a frame that stops answering during the shot").rejects.toThrow(UNHIDDEN);
+    await expect(withSecretsHidden(page, serializerBundle(), async () => "shot", "print", 500), "a frame that had stopped before the PDF").rejects.toThrow(STALLED);
   } finally {
     await context.close();
   }

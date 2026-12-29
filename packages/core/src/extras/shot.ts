@@ -18,16 +18,18 @@ interface SecretMask {
 }
 
 export const UNHIDDEN = "a secret field could not be hidden";
+export const STALLED = "the page stopped answering";
 export const MASK_DEADLINE_MS = 5000;
+export const SHOT_DEADLINES = 12;
 
 export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print", deadlineMs = MASK_DEADLINE_MS): Promise<T> {
   const script = `(() => { ${bundle}\n; return PageArchiverSerializer.hideSecretFields(); })()`;
   const masks = new Map<Frame, JSHandle<SecretMask>>();
   const made: JSHandle<SecretMask>[] = [];
   let over = false;
-  const intime = <V>(work: Promise<V>): Promise<V> => {
+  const intime = <V>(work: Promise<V>, why = UNHIDDEN, ms = deadlineMs): Promise<V> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(UNHIDDEN)), deadlineMs)));
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(why)), ms)));
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
   };
   const show = (mask: JSHandle<SecretMask>) => intime(mask.evaluate((m) => m.show())).catch(() => undefined);
@@ -56,9 +58,9 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
     }
   };
   try {
-    if (media) await page.emulateMedia({ media });
+    if (media) await intime(page.emulateMedia({ media }), STALLED);
     for (const frame of page.frames()) await hide(frame);
-    const shot = await shoot();
+    const shot = await intime(shoot(), STALLED, deadlineMs * SHOT_DEADLINES);
     for (const frame of page.frames()) {
       if (!masks.has(frame) && (await hide(frame)) > 0) throw new Error(UNHIDDEN);
     }
@@ -67,6 +69,6 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
   } finally {
     over = true;
     await Promise.all(made.map(show));
-    if (media) await page.emulateMedia({ media: null });
+    if (media) await intime(page.emulateMedia({ media: null })).catch(() => undefined);
   }
 }
