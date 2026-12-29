@@ -5,10 +5,11 @@ import { expect, test, type Browser, type Route } from "@playwright/test";
 import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
+import { capturePosterFrames } from "../../packages/core/src/posters.ts";
 import { printPdf, screenshotPng, STALLED, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
 import { diffScreenshots } from "./compare.ts";
-import { fixtureUrl, VIEWPORT } from "./env.ts";
+import { ASSETS_ORIGIN, fixtureUrl, VIEWPORT } from "./env.ts";
 import { LIVE_BROKEN, LIVE_DISMISS, screenshotLive } from "./live.ts";
 import { openOffline } from "./offline.ts";
 
@@ -811,6 +812,28 @@ test("a secret field that the page lays bare while the picture is made costs the
     const manual = `<div id="host">${plain}</div><script>const root = host.attachShadow({ mode: "closed", slotAssignment: "manual" }); root.innerHTML = '<style>::slotted(input) { ${NONE} }</style><slot></slot>'; root.querySelector("slot").assign(pin)</script>`;
     await expect(during(manual, "0")(), "a slot no attribute undoes").rejects.toThrow(UNHIDDEN);
     await expect(during(`<meta http-equiv="Content-Security-Policy" content="style-src 'none'">${inSlot}`, "0")(), "a slot guard the page's policy blocks").rejects.toThrow(UNHIDDEN);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a video in a form gets its poster frame and the form its scroll position, whatever the fields are named", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const context = await browser.newContext();
+  try {
+    for (const name of ["parentElement", "getRootNode", "scrollLeft", "scrollTop", "scrollTo"]) {
+      const page = await context.newPage();
+      await page.goto(fixtureUrl("news-article"));
+      await page.setContent(`<form id="box" style="width: 400px; height: 200px; overflow: auto"><input type="hidden" name="${name}">
+        <div style="width: 2000px; height: 900px"></div><video width="320" height="180" muted src="${ASSETS_ORIGIN}/media/still.webm"></video></form>`);
+      const scroll = () => page.evaluate(() => ["scrollLeft", "scrollTop"].map((k) => Reflect.get(Element.prototype, k, document.getElementById("box")) as number));
+      await page.evaluate(() => Element.prototype.scrollTo.call(document.getElementById("box"), 50, 40));
+      const warnings: string[] = [];
+      const made = await Promise.race([capturePosterFrames(page, (m) => warnings.push(m)), new Promise((r) => setTimeout(() => r("hung"), 8_000))]);
+      expect.soft([made, warnings], name).toEqual([1, []]);
+      if (made !== "hung") expect.soft(await scroll(), `${name}: the scroll position`).toEqual([50, 40]);
+      await page.close();
+    }
   } finally {
     await context.close();
   }

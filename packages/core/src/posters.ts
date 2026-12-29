@@ -34,16 +34,17 @@ export async function capturePosterFrames(page: Page, warn: (message: string) =>
         const shows = await video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 || Boolean(v.poster));
         if (!shows) continue;
         const restore = await video.evaluateHandle((v: HTMLVideoElement) => {
+          const read = <K extends keyof Element>(e: Element, name: K) => Reflect.get(v, name, e) as Element[K];
           const saved: [Element, number, number][] = [];
           for (let e: Element | null = v; e; ) {
-            const root = e.getRootNode();
-            e = e.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
-            if (e) saved.push([e, e.scrollLeft, e.scrollTop]);
+            const root: Node = read(e, "getRootNode").call(e);
+            e = read(e, "parentElement") ?? (root instanceof ShadowRoot ? root.host : null);
+            if (e) saved.push([e, read(e, "scrollLeft"), read(e, "scrollTop")]);
           }
           const x = window.scrollX;
           const y = window.scrollY;
           return () => {
-            for (const [e, left, top] of saved) e.scrollTo({ left, top, behavior: "instant" });
+            for (const [e, left, top] of saved) Reflect.apply(read(e, "scrollTo"), e, [{ left, top, behavior: "instant" }]);
             window.scrollTo({ left: x, top: y, behavior: "instant" });
           };
         });
