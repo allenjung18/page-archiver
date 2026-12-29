@@ -1,10 +1,3 @@
-// The oracle: every fixture captured by page-archiver and by SingleFile (single-file-cli, run
-// through npx as a separate program; it is AGPL and is never imported or bundled here), each archive
-// put through the same offline assertion, and their sizes compared. Each test writes one row;
-// table.ts assembles them into test-results/oracle.md after the run. SingleFile's result is
-// recorded, never asserted: it is the reference, not the subject.
-//
-//   npm run oracle
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +11,6 @@ import { LIVE_BROKEN, LIVE_DISMISS, screenshotLive } from "../e2e/live.ts";
 import { openOffline } from "../e2e/offline.ts";
 import { ROWS_DIR, type OracleResult, type OracleRow } from "./table.ts";
 
-/** Pinned: the oracle must not change under the tests. */
 export const SINGLEFILE = "single-file-cli@2.18.0";
 const MAX_DIFF = 0.01;
 const run = promisify(execFile);
@@ -69,7 +61,6 @@ for (const fixture of fixturePages()) {
     try {
       await singleFile(url, sfFile);
       theirs = await judge(browser, sfFile, live);
-      // a SingleFile page that carries script is reported, since the archive CSP refuses it
       if (/<script/i.test(readFileSync(sfFile, "utf8"))) theirs.problems.push("has <script>");
     } catch (err) {
       theirs = { pass: false, bytes: 0, diff: 1, problems: [`did not run: ${(err as Error).message.split("\n")[0]}`] };
@@ -78,7 +69,6 @@ for (const fixture of fixturePages()) {
     mkdirSync(ROWS_DIR, { recursive: true });
     const row: OracleRow = { fixture, ours, singlefile: theirs };
     writeFileSync(join(ROWS_DIR, `${fixture}.json`), JSON.stringify(row));
-    // our own archive must pass; SingleFile's is only recorded
     expect(ours.problems, `page-archiver on ${fixture}`).toEqual([]);
   });
 }

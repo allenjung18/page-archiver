@@ -1,24 +1,3 @@
-// The local HTTP API over one library, and the reader UI it serves.
-//
-//   GET    /api/pages              the newest version of each page (filters: site, tag, since, until, all, limit)
-//   GET    /api/search?q=…         full-text search, the same filters; each hit's snippet as marked segments
-//   GET    /api/facets             the sites and tags to filter by, with counts
-//   GET    /api/pages/:id          one page and the versions of its URL
-//   POST   /api/save               { url, tags? } capture a URL into the library          (token)
-//                                  { url, html, tags? } add a capture made elsewhere: the Chrome
-//                                  extension's archive of the tab it was shown, sanitized again
-//   POST   /api/pages/:id/recapture  capture the page's URL again, as its next version  (token)
-//   POST   /api/pages/:id/tags     { add?, remove? }                                      (token)
-//   DELETE /api/pages/:id          delete one capture                                     (token)
-//   GET|HEAD /archive/:id/original | /archive/:id/reader   the page under ARCHIVE_CSP
-//   GET    /                       the reader UI (the token is written into it)
-//   GET    /assets/:file           the UI bundle
-//
-// Writes need `Authorization: Bearer <token>`, which no archived page and no other site can
-// send: archives run no script, and another origin's request with that header is preflighted
-// and gets no CORS answer. Every request must name exactly the address and port the server
-// bound (`127.0.0.1:<port>`) in its Host header, so a page at a public name that resolves to
-// 127.0.0.1 (`127.0.0.1.nip.io`, DNS rebinding) cannot read the library or the token page.
 import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,10 +6,8 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { AlreadySavedError, QueryError, type Filters, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
-/** Where `vite build` writes the UI: packages/server/dist/ui (the same path from src/ and dist/). */
 export const DEFAULT_UI_DIR = fileURLToPath(new URL("../dist/ui/", import.meta.url));
 
-/** The reader UI's own policy: its scripts and styles, the API, and archives in frames. */
 export const UI_CSP = [
   "default-src 'none'",
   "script-src 'self'",
@@ -43,7 +20,6 @@ export const UI_CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
-/** What the snippet's hits are wrapped in before they are split into segments (never indexed: db.ts). */
 const OPEN = "";
 const CLOSE = "";
 
@@ -56,15 +32,11 @@ export type Hit = Omit<SearchHit, "snippet"> & { snippet: Segment[] };
 
 export interface AppOptions {
   library: Library;
-  /** The write token. */
   token: string;
-  /** The host:port requests must name, exactly: the address and port the server bound, filled
-   *  in once it knows its port. Any other Host, `localhost` included, is refused. */
   hosts: ReadonlySet<string>;
   uiDir?: string | undefined;
 }
 
-/** A snippet with OPEN/CLOSE around each hit, as plain and marked runs of text. */
 export function segments(snippet: string): Segment[] {
   const out: Segment[] = [];
   for (const [i, part] of snippet.split(new RegExp(`[${OPEN}${CLOSE}]`)).entries()) {
@@ -139,12 +111,10 @@ function sameToken(given: string, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** The Hono app: the API, the archive route and the UI, for one library. */
 export function createApp(opts: AppOptions): Hono {
   const { library: lib, token } = opts;
   const uiDir = opts.uiDir ?? DEFAULT_UI_DIR;
   const app = new Hono();
-  // a capture never fetches this server for the page it saves (its UI page carries the token)
   const ownUrl = () => {
     const own = [...opts.hosts][0];
     return own ? `http://${own}/` : undefined;
@@ -199,8 +169,6 @@ export function createApp(opts: AppOptions): Hono {
       const { page, archive } = await lib.save(url, { tags, server: ownUrl() });
       return c.json({ page, warnings: archive.warnings }, 201);
     }
-    // the page as the reader's own browser had it (logins, paywalls): untrusted HTML, which the
-    // import sanitizes again whatever it claims to be
     if (typeof html !== "string" || !html.trim()) throw new HttpError(400, "html must be the archive's text");
     try {
       const { page, archive } = await lib.importHtml(html, { url, tags, source: "the Chrome extension" });
@@ -247,7 +215,6 @@ export function createApp(opts: AppOptions): Hono {
     } catch {
       throw new HttpError(503, "the reader UI is not built: npm run build");
     }
-    // the token is hex, so it needs no escaping
     html = html.replace('<meta name="pa-token" content="">', `<meta name="pa-token" content="${token}">`);
     return c.body(html, 200, { ...uiHeaders, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
   });

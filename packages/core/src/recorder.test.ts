@@ -60,7 +60,6 @@ describe("recorder", () => {
     expect(rec.has("http://a.test/missing.woff")).toBe(false);
     expect(rec.has("http://a.test/start.woff2")).toBe(true);
     expect(rec.has("http://a.test/never")).toBe(false);
-    // saw: any response, an HTTP error too
     expect(rec.saw("http://a.test/missing.woff")).toBe(true);
     expect(rec.saw("http://a.test/start.woff2#y")).toBe(true);
     expect(rec.saw("http://a.test/never")).toBe(false);
@@ -155,7 +154,7 @@ describe("resolver", () => {
     expect((await res.get("http://a.test/miss.png"))?.mime).toBe("image/gif");
     expect(await res.get("http://a.test/404.png")).toBeNull();
     expect(await res.get("http://a.test/down.png")).toBeNull();
-    expect(fetched).toEqual(["http://a.test/miss.png", "http://a.test/down.png"]); // never re-fetches a 404
+    expect(fetched).toEqual(["http://a.test/miss.png", "http://a.test/down.png"]);
     expect(res.warnings).toHaveLength(2);
     expect(res.warnings.join("\n")).toMatch(/404\.png: HTTP 404; set aside/);
     expect(res.warnings.join("\n")).toMatch(/down\.png: fetch failed \(ECONNREFUSED\)/);

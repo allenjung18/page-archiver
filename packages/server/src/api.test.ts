@@ -9,9 +9,7 @@ import { openLibrary, type Library, type PageRecord } from "@page-archiver/libra
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
 import { startServer, type RunningServer } from "./index.ts";
 
-/** Written out in full on purpose: the header must be these bytes, not whatever the constant says. */
 const EXACT_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src about:; form-action 'none'; base-uri 'none'; sandbox allow-scripts";
-/** Written out in full on purpose, like EXACT_CSP: the page that holds the write token. */
 const EXACT_UI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const HOST = "127.0.0.1:47999";
@@ -36,13 +34,11 @@ let lib: Library;
 let app: ReturnType<typeof createApp>;
 let uiDir: string;
 const captured: string[] = [];
-/** The server address each capture was told never to fetch for the page (CaptureOptions.server). */
 const refusedServers: unknown[] = [];
 
 beforeEach(async () => {
   tmp = mkdtempSync(join(tmpdir(), "pa-server-"));
   lib = openLibrary(join(tmp, "lib"), {
-    // a stand-in for Chromium: the capture is the second article's save, at the URL asked for
     capture: async (url, opts) => {
       captured.push(url);
       refusedServers.push((opts as { server?: unknown } | undefined)?.server);
@@ -98,7 +94,6 @@ describe("reading the library", () => {
   });
 
   it("marks the match, not the words around it, in a page whose text holds an icon font's glyph", async () => {
-    // Material Icons draws "error" as U+E000, the character the snippet's marks are made of
     const html = save({ url: "https://icons.example/p", title: "Icon Page", body: '<i class="material-icons">\uE000</i> warning before the plumbago and after it \uE001 too', savedAt: "2026-09-01T00:00:00Z" });
     await lib.importHtml(html);
     const hits = (await (await get("/api/search?q=plumbago")).json()) as Hit[];
@@ -252,7 +247,6 @@ describe("the host check", () => {
     const rebound = await app.request(`${ORIGIN}/api/pages`, { headers: { host: "127.0.0.1.nip.io:47999" } });
     expect(rebound.status).toBe(403);
     expect(await rebound.json()).toEqual({ error: `not this server's host: 127.0.0.1.nip.io:47999; open ${ORIGIN}/` });
-    // the token page too, and with no token in the refusal
     const ui = await app.request(`${ORIGIN}/`, { headers: { host: "127.0.0.1.nip.io:47999" } });
     expect(ui.status).toBe(403);
     expect(await ui.text()).not.toContain(TOKEN);
@@ -298,14 +292,6 @@ describe("segments", () => {
   });
 });
 
-// The Host `127.1:<port>` is refused at every port, but not always by the app. @hono/node-server
-// (2.1.4) vets the Host header before the app sees it: its fast path (`reValidHost`) takes a port
-// only from 1000 to 59999. Outside that it parses the Host with `new URL`, which rewrites `127.1` to
-// `127.0.0.1`, and answers 400 "Invalid host header" for the mismatch, so the app's own 403 never
-// runs. Port 0 lets the OS choose, and macOS chooses from 49152-65535, so a test that wanted 403
-// passed on CI's ubuntu runner and failed on a Mac whose ports had climbed past 60000. So each
-// case below binds a port from its own range, and both paths run on every machine. The low range
-// starts at 50000, clear of the e2e fixture servers (47310, 47311) and `pa serve` (47320).
 const REFUSED = [400, 403];
 const PORT_CASES = [
   { name: "below 60000", from: 50000, to: 59999, shortForm: [403] },
@@ -313,7 +299,6 @@ const PORT_CASES = [
   { name: "any free port (0)", from: 0, to: 0, shortForm: REFUSED },
 ];
 
-/** Starts a server on a free port in from..to (0..0: the OS picks one). */
 async function startInRange(from: number, to: number): Promise<RunningServer> {
   if (to === 0) return startServer({ library: lib, port: 0, uiDir });
   for (let tries = 0; tries < 20; tries++) {
@@ -360,20 +345,16 @@ describe("startServer", () => {
           req.on("error", reject);
           req.end();
         });
-      // only the address and port it bound: a public name resolving to 127.0.0.1 is refused,
-      // and so is every other spelling of this machine
       expect(await status(`127.0.0.1:${server.port}`)).toBe(200);
       expect(await status(`127.0.0.1.nip.io:${server.port}`)).toBe(403);
       expect(await status(`rebound.example:${server.port}`)).toBe(403);
       expect(await status(`localhost:${server.port}`)).toBe(403);
-      // 403 from the app, or 400 from @hono/node-server at a port of 60000 or above (see PORT_CASES)
       expect(shortForm).toContain(await status(`127.1:${server.port}`));
       expect(await status(`127.0.0.1`)).toBe(403);
     } finally {
       await server.close();
     }
     await expect(fetch(`${server.url}api/pages`)).rejects.toThrow();
-    // a library it was handed stays open
     expect(lib.list()).toHaveLength(2);
   });
 });

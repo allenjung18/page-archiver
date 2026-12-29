@@ -16,7 +16,6 @@ import {
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_URI = `data:image/png;base64,${PNG.toString("base64")}`;
 
-/** A file served with its own MIME type (a bare string is CSS, a Buffer a PNG). */
 interface Typed {
   mime: string;
   body: string | Buffer;
@@ -82,7 +81,6 @@ describe("inlineDocument", () => {
     expect(getAttr(byId(doc, "s"), `${UNFETCHED_ATTRIBUTE_PREFIX}href`)).toBe("http://site.test/gone.svg");
     expect(getAttr(byId(doc, "f"), `${UNFETCHED_ATTRIBUTE_PREFIX}href`)).toBe("http://site.test/gone-fe.png");
     expect(getAttr(byId(doc, "d"), "style")).toBe(`background: url("data:,") /* page-archiver unfetched: http://site.test/gone-style.png */ no-repeat`);
-    // the only http(s) URLs left are in the set-aside attributes and comments
     const live = out.replace(new RegExp(`${UNFETCHED_ATTRIBUTE_PREFIX}[a-z]+="[^"]*"`, "g"), "").replace(/\/\*[^]*?\*\//g, "");
     expect(live).not.toMatch(/https?:/);
   });
@@ -174,7 +172,6 @@ describe("inlineDocument", () => {
       const hrefs = byId(doc, id).attrs.filter((a) => a.name === "href");
       expect(hrefs.map((a) => a.value), id).toEqual([PNG_URI, PNG_URI]);
     }
-    // the one that cannot be had is set aside under the URL the browser would have fetched, every href gone
     expect(byId(doc, "g").attrs.filter((a) => a.name === "href")).toEqual([]);
     expect(getAttr(byId(doc, "g"), `${UNFETCHED_ATTRIBUTE_PREFIX}href`)).toBe("http://cdn.test/gone.png");
     const live = out.replace(new RegExp(`${UNFETCHED_ATTRIBUTE_PREFIX}[a-z]+="[^"]*"`, "g"), "");
@@ -212,13 +209,11 @@ describe("inlineDocument", () => {
     expect(getAttr(byId(doc, "s2"), MEDIA_SRC_ATTRIBUTE)).toBe("http://site.test/blog/b.mp4");
     expect(getAttr(byId(doc, "t"), MEDIA_SRC_ATTRIBUTE)).toBe("http://site.test/subs.vtt");
     expect(getAttr(byId(doc, "a"), MEDIA_SRC_ATTRIBUTE)).toBe("blob:http://site.test/0b1c");
-    // a data: source is inside the file already and stays
     expect(getAttr(byId(doc, "d"), "src")).toBe("data:video/webm;base64,AAAA");
     expect(warnings).toEqual([
       "video http://site.test/clip.mp4: media not archived; it has no poster frame",
       "video https://cdn.test/a.webm: media not archived; the poster frame is kept",
       "audio blob:http://site.test/0b1c: media not archived; nothing of it is kept",
-      // the poster could not be had: set aside, like any image
     ]);
     expect(getAttr(byId(doc, "w"), "poster")).toBeNull();
     expect(getAttr(byId(doc, "w"), `${UNFETCHED_ATTRIBUTE_PREFIX}poster`)).toBe("http://site.test/missing-poster.png");
@@ -250,7 +245,6 @@ describe("inlineDocument", () => {
     expect(getAttr(byId(doc, "a"), "style")).toBe("aspect-ratio: 444 / 962");
     expect(getAttr(byId(doc, "b"), "style")).toBe(`width:50%;background:url("${PNG_URI}"); aspect-ratio: 16 / 9`);
     expect(getAttr(byId(doc, "c"), "style")).toBeNull();
-    // no poster frame, no ratio: the box is whatever the page's CSS makes it
     expect(getAttr(byId(doc, "d"), "style")).toBeNull();
     expect(out).not.toContain(VIDEO_RATIO_ATTRIBUTE);
   });
@@ -313,7 +307,6 @@ describe("inlineDocument: <object> and <embed>", () => {
     const doc = parseDocument(`<object id="o" data="/a.png" type="image/png" style="background: url(/bg.png) no-repeat" background="/bg.png"></object>`);
     const { ctx } = ctxFor(slowBg);
     const get = ctx.get.bind(ctx);
-    // the background arrives after the object's own image
     ctx.get = async (url) => (url.endsWith("/bg.png") ? new Promise((r) => setTimeout(() => r(get(url)), 20)) : get(url));
     await inlineDocument(doc, ctx);
     const o = byId(doc, "o");
@@ -377,7 +370,6 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(getAttr(byId(doc, "u2"), "href"), "xlink:href too").toBe(local);
     expect(out).toContain(`<use id="u2" xlink:href="${local}">`);
     expect(out, "no address left that the archive would fetch").not.toContain("cdn.test");
-    // copied once for both, with the gradient and the symbol it uses, renamed; not the unused one
     expect(out.split(`id="${SPRITE_ID_PREFIX}0-a"`)).toHaveLength(2);
     expect(out).toContain(`fill="url(#${SPRITE_ID_PREFIX}0-g)"`);
     expect(out).toContain(`<linearGradient id="${SPRITE_ID_PREFIX}0-g">`);
@@ -385,10 +377,8 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(out).toContain(`<symbol id="${SPRITE_ID_PREFIX}0-dot" viewBox="0 0 2 2">`);
     expect(out).not.toContain("unused");
     expect(getAttr(byId(doc, "g"), "id"), "the page's own ids are untouched").toBe("g");
-    // what the copy refers to is inlined against the sprite's URL, and the sprite is sanitized
     expect(out).toContain(`<image href="${PNG_URI}"`);
     expect(out).not.toMatch(/<script|onload|steal/);
-    // the copies sit in one hidden <svg> at the end of <body>
     const body = allElements(doc).find((e) => e.tagName === "body")!;
     const last = body.childNodes.at(-1)!;
     expect("tagName" in last && last.tagName).toBe("svg");
@@ -404,7 +394,6 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(warnings).toEqual([]);
     expect(out).not.toContain("cdn.test");
     const hrefs = byId(doc, "u").attrs.filter((x) => x.name === "href");
-    // the xlink:href parses to a second "href" attribute; both name the copy
     expect(hrefs.map((a) => a.value)).toEqual([`#${SPRITE_ID_PREFIX}0-dot`, `#${SPRITE_ID_PREFIX}0-dot`]);
   });
 
@@ -481,7 +470,6 @@ describe("inlineDocument: SVG url() attributes that name another file", () => {
     expect(getAttr(byId(doc, "p"), "stroke")).toBe(local(0, "g"));
     expect(getAttr(byId(doc, "here"), "fill"), "an in-page reference is left alone").toBe("url(#own)");
     expect(getAttr(byId(doc, "here"), "filter"), "a data: URL is left alone").toBe("url(data:image/svg+xml,x)");
-    // each copied once, renamed; what a copy refers to comes with it, a reference to a third file too
     for (const id of ["soft", "fade", "half", "arrow", "dots", "g"]) expect(out.split(`id="${SPRITE_ID_PREFIX}0-${id}"`), id).toHaveLength(2);
     expect(out).toContain(`<rect width="10" height="10" fill="${local(0, "g")}">`);
     expect(out).toContain(`filter="${local(1, "glow")}" fill="${local(0, "g")}"`);
@@ -565,8 +553,6 @@ describe("inlineDocument: an SVG cursor attribute", () => {
 
 describe("inlineDocument: CSS that tries to close its <style>", () => {
   it("cannot end the <style> early, from a linked sheet or an inline one", async () => {
-    // postcss escapes `</style` in what it prints; a sheet postcss cannot parse is written back
-    // as it came, so that path is the one this guards
     const parsed = `.a{content:"</style><script>alert(1)</script>"}/* </STYLE><img src=x onerror=y()> */`;
     const unparseable = `}</StYlE><script>alert(2)</script><img src=x onerror=y()>`;
     const { out, warnings } = await run(
@@ -591,7 +577,6 @@ describe("absoluteLink", () => {
 });
 
 describe("inlineDocument: a url() or image-set() whose name is written with CSS escapes", () => {
-  // Chromium decodes escapes in a function's name, in a <style>, a style attribute and an SVG attribute alike
   it("inlines it in a <style>, a style attribute and an SVG cursor, and copies in what an SVG filter names", async () => {
     const { doc, out, warnings } = await run(
       String.raw`<style>.x{background:\75rl(img/a.png)}</style>` +
@@ -620,7 +605,6 @@ describe("inlineDocument: a url() or image-set() whose name is written with CSS 
 
 describe("inlineDocument: an SVG <set> or <animate> that writes into a URL attribute", () => {
   const SPRITE = { mime: "image/svg+xml", body: `<svg><symbol id="a"><use href="#c"><set attributeName="href" to="#d"/></use></symbol><symbol id="b"/><symbol id="c"/><symbol id="d"/><filter id="f"/></svg>` };
-  /** Every value attribute of every animation that still names the network. */
   const live = (out: string) => out.match(/\s(to|from|by|values)="[^"]*(https?:|\/[\w-]+\.(png|svg))[^"]*"/g) ?? [];
 
   it("inlines each image an <image> or <feImage> href animation writes, to, from, by and every one of values", async () => {
@@ -632,11 +616,9 @@ describe("inlineDocument: an SVG <set> or <animate> that writes into a URL attri
       { "http://site.test/a.png": PNG, "http://site.test/b.png": PNG, "http://site.test/c.png": PNG, "http://cdn.test/d.png": PNG, "http://site.test/e.png": PNG },
     );
     expect(getAttr(byId(doc, "s"), "to")).toBe(PNG_URI);
-    // in a values list a data: URI has no ";": Chromium splits the list at every one
     const LIST_URI = "data:image/png,%89PNG%0D%0A%1A%0A";
     expect(getAttr(byId(doc, "m"), "values"), "a fragment, a data: URL and the empty last item are kept").toBe(`${LIST_URI};${LIST_URI};#own;data:,x;`);
     expect(getAttr(byId(doc, "m"), "from")).toBe(PNG_URI);
-    // f.png cannot be had: set aside, as a value that fails without the network
     expect(getAttr(byId(doc, "m"), "by")).toBe("data:,");
     expect(getAttr(byId(doc, "m"), `${UNFETCHED_ATTRIBUTE_PREFIX}by`)).toBe("http://site.test/f.png");
     expect(getAttr(byId(doc, "t"), "to"), "the <feImage> its href names").toBe(PNG_URI);
@@ -654,7 +636,6 @@ describe("inlineDocument: an SVG <set> or <animate> that writes into a URL attri
     expect(getAttr(byId(doc, "m"), "values")).toBe("data:,;#own");
     expect(getAttr(byId(doc, "m"), `${UNFETCHED_ATTRIBUTE_PREFIX}values`)).toBe("http://site.test/icons.svg#zz");
     for (const id of ["a", "b", "c", "d"]) expect(out.split(`id="${SPRITE_ID_PREFIX}0-${id}"`).length - 1, id).toBe(1);
-    // the copy's own animation writes the copy's ids, not the page's
     expect(out).toContain(`<set attributeName="href" to="#${SPRITE_ID_PREFIX}0-d">`);
     expect(live(out)).toEqual([]);
     expect(warnings).toEqual(['animate href http://site.test/icons.svg#zz: the file has no element with id "zz"; set aside']);
@@ -708,7 +689,6 @@ describe("inlineDocument: an SVG <set> or <animate> that writes into a URL attri
 });
 
 describe("inlineDocument: a url() read as the CSS tokenizer reads it", () => {
-  // the end of an attribute closes an open url( or string; a no-break space is part of an unquoted url()
   it("inlines one in a style attribute and an SVG cursor, and copies in what an SVG filter names, as Chromium reads them", async () => {
     const { doc, out, warnings } = await run(
       `<div id="d" style="background: url('/a.png"></div><div id="e" style="background: url(/a.png?x\u00a0y"></div>` +
@@ -767,7 +747,6 @@ describe("inlineDocument: an image-set() string in an SVG mask, and a var() fall
         `<rect id="f" fill="image-set('/paint.png' 1x)" filter="image-set('/paint.png' 1x)"/></svg>`,
       {},
     );
-    // a paint or a filter takes no image: Chromium fetches nothing for it, and neither does the capture
     expect(getAttr(byId(doc, "f"), "fill")).toBe("image-set('/paint.png' 1x)");
     expect(requested).toEqual(["http://site.test/gone.png", "http://site.test/gone.png"]);
     expect(getAttr(byId(doc, "g"), "mask")).toBe(`image-set(url("data:,") 1x)`);

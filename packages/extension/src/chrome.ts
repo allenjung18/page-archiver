@@ -1,6 +1,3 @@
-// The slice of the Chrome extension API this extension uses, typed here instead of pulling in
-// the whole of @types/chrome. save.ts takes these as parameters, so its tests pass fakes.
-
 export interface Tab {
   id?: number;
   url?: string;
@@ -38,7 +35,6 @@ export interface Event<F> {
 
 export interface MessageSender {
   id?: string;
-  /** The sending page's or frame's URL. */
   url?: string;
   tab?: Tab;
 }

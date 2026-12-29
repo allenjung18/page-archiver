@@ -68,10 +68,8 @@ describe("newPageId", () => {
   });
 
   it("drops the bytes at or above 252, so no character is likelier than another", () => {
-    // 252..255 would map to 0..3 a second time (252 % 36 = 0): they must be skipped, not used
     fed.queue.push(Uint8Array.from([252, 253, 254, 255, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
     expect(newPageId()).toBe("0123456789ab");
-    // a draw that is mostly dropped asks for more bytes
     fed.queue.push(Uint8Array.from([255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 35]));
     fed.queue.push(Uint8Array.from([71, 36, 251, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
     expect(newPageId()).toBe("zz0z00000000");

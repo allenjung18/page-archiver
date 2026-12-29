@@ -13,7 +13,7 @@ function stamped(html: string, sourceUrl = "http://site.test/a?x=1&y=2") {
 describe("serializeDocument", () => {
   it("keeps a doctype's public and system ids, so quirks mode survives", () => {
     for (const dt of [
-      `<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">`, // parse5 lower-cases the name
+      `<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">`,
       `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">`,
       `<!DOCTYPE html SYSTEM "about:legacy-compat">`,
     ]) {

@@ -1,12 +1,7 @@
-// The text the search index holds for a capture: the reader copy's article (its header of
-// site, title and byline left out: those are indexed in their own columns), or, for a page with
-// no reader copy, the archive's visible text.
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes as T } from "parse5";
 
-/** Elements whose content is never text a reader sees. */
 const SKIPPED = new Set(["head", "script", "style", "noscript", "svg", "math", "iframe", "object", "embed", "canvas"]);
-/** More than this is not indexed (a page that long is not searched for its last chapter). */
 export const MAX_TEXT = 2 * 1024 * 1024;
 
 function collect(node: T.ParentNode, out: string[]): void {
@@ -15,7 +10,6 @@ function collect(node: T.ParentNode, out: string[]): void {
     else if ("tagName" in child) {
       const el = child as T.Element;
       if (SKIPPED.has(el.tagName)) continue;
-      // a declarative shadow root's content is part of the page
       collect(el.tagName === "template" ? (el as T.Template).content : el, out);
       out.push(" ");
     }
@@ -44,14 +38,12 @@ function textOf(root: T.ParentNode): string {
   return out.join("").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
 }
 
-/** The article text of a reader.html (its .pa-content), else its body's text. */
 export function readerText(html: string): string {
   const doc = parse(html);
   const content = find(doc, (el) => hasClass(el, "pa-content")) ?? find(doc, (el) => el.tagName === "body") ?? doc;
   return textOf(content);
 }
 
-/** The visible text of an archive.html's body. */
 export function archiveText(html: string): string {
   const doc = parse(html);
   return textOf(find(doc, (el) => el.tagName === "body") ?? doc);

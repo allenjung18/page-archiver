@@ -1,36 +1,22 @@
-// Searching and listing the index. A query is words (all must match, a trailing * matches a
-// prefix, "quoted words" match as a phrase, OR between two words matches either); --raw passes
-// FTS5's own syntax through. Results carry a snippet of the matching text with the hits marked,
-// and can be narrowed by site, tag and capture date. Only each page's newest version is shown
-// unless every version is asked for.
 import type Database from "better-sqlite3";
 
 export interface Filters {
-  /** The site's name (og:site_name) or the URL's host, either matched without regard to case. */
   site?: string | undefined;
-  /** Pages carrying every one of these tags. */
   tags?: readonly string[] | undefined;
-  /** Captured on or after this day (YYYY-MM-DD, UTC). */
   since?: string | undefined;
-  /** Captured on or before this day (YYYY-MM-DD, UTC). */
   until?: string | undefined;
-  /** Every version of each page, not only the newest. */
   allVersions?: boolean | undefined;
   limit?: number | undefined;
 }
 
 export interface SearchOptions extends Filters {
-  /** The query is FTS5 syntax, passed through as it is. */
   raw?: boolean | undefined;
-  /** What the snippet puts around each hit. Default [ and ]. */
   mark?: { open: string; close: string } | undefined;
-  /** Words around the hits in the snippet. Default 16. */
   snippetWords?: number | undefined;
 }
 
 export interface PageRecord {
   id: string;
-  /** The capture's folder, relative to the library root. */
   dir: string;
   url: string;
   canonicalUrl: string | null;
@@ -41,9 +27,7 @@ export interface PageRecord {
   lang: string | null;
   capturedAt: string;
   versionOf: string | null;
-  /** This capture's number among its URL's captures, 1 for the first. */
   version: number;
-  /** How many captures of its URL the library holds. */
   versions: number;
   tags: string[];
   bytes: number;
@@ -52,7 +36,6 @@ export interface PageRecord {
 
 export interface SearchHit extends PageRecord {
   snippet: string;
-  /** bm25: lower is better. */
   score: number;
 }
 
@@ -60,7 +43,6 @@ export class QueryError extends Error {}
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Words of a query made into an FTS5 expression that cannot be a syntax error. */
 export function toFtsQuery(query: string): string {
   const parts: string[] = [];
   for (const m of query.matchAll(/"([^"]*)"?|(\S+)/g)) {
@@ -78,8 +60,6 @@ export function toFtsQuery(query: string): string {
     if (!/[\p{L}\p{N}]/u.test(bare)) continue;
     parts.push(`"${bare.replace(/"/g, '""')}"${prefix ? "*" : ""}`);
   }
-  // an operator needs a term on each side: a stray OR or AND is dropped, but a NOT dropped would
-  // search for exactly what it was meant to exclude, so it is refused
   const operator = (p: string | undefined) => p !== undefined && /^(OR|AND|NOT)$/.test(p);
   const strayNot = parts.some((p, i) => p === "NOT" && (!parts.slice(0, i).some((q) => !operator(q)) || operator(parts[i + 1]) || i === parts.length - 1));
   if (strayNot) throw new QueryError(`NOT needs a word on each side: ${query}`);
@@ -127,7 +107,6 @@ function limitOf(filters: Filters): number {
   return n;
 }
 
-/** The library's pages, newest capture first. */
 export function listPages(db: Database.Database, filters: Filters = {}): PageRecord[] {
   const w = where(filters, "v");
   const rows = db
@@ -136,7 +115,6 @@ export function listPages(db: Database.Database, filters: Filters = {}): PageRec
   return rows.map(toRecord);
 }
 
-/** The pages matching query, best match first. */
 export function searchPages(db: Database.Database, query: string, opts: SearchOptions = {}): SearchHit[] {
   const match = opts.raw ? query : toFtsQuery(query);
   const mark = opts.mark ?? { open: "[", close: "]" };
@@ -154,16 +132,12 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
   try {
     rows = db.prepare(sql).all(mark.open, mark.close, match, ...w.params, limitOf(opts)) as typeof rows;
   } catch (err) {
-    // the query is the only user input in the statement: with --raw, any SQL error it raises (a
-    // syntax error, an unterminated string, "unknown special query") is the query's; a busy or
-    // corrupt database is not
     if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`);
     throw err;
   }
   return rows.map(toRecord);
 }
 
-/** The page with this id, or with this unique id prefix (4 characters or more). */
 export function findPage(db: Database.Database, idOrPrefix: string): PageRecord {
   const key = idOrPrefix.trim().toLowerCase();
   if (!/^[0-9a-z]{4,12}$/.test(key)) throw new QueryError(`not a page id: ${idOrPrefix}`);
@@ -185,7 +159,6 @@ export interface Facets {
   tags: Facet[];
 }
 
-/** The sites (og:site_name, else the host) and tags of each page's newest version, most used first. */
 export function listFacets(db: Database.Database): Facets {
   const sites = db
     .prepare(

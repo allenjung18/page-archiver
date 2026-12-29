@@ -1,24 +1,9 @@
-// Poster frames. Video and audio files are not archived (inline/html.ts sets their sources
-// aside), so an archived <video> shows its poster or nothing. Before the snapshot, each visible
-// video in every frame is screenshotted as the page shows it (the picture a playing video was on,
-// or the poster a paused one showed), and the PNG is set on the live element as
-// POSTER_FRAME_ATTRIBUTE, with the video's own aspect ratio as VIDEO_RATIO_ATTRIBUTE; the
-// snapshot copies both, and inline/html.ts makes them the poster and the box's aspect-ratio. A
-// screenshot of the element, not a canvas drawImage(), so a cross-origin video, which taints a
-// canvas, works as well.
 import type { Frame, Page } from "playwright";
 import { POSTER_FRAME_ATTRIBUTE, VIDEO_RATIO_ATTRIBUTE } from "./inline/html.ts";
 
-/** At most this many videos per page get a poster frame. */
 export const MAX_POSTER_FRAMES = 20;
-/** How long the videos of a frame may take to show their first picture. */
 export const VIDEO_READY_MS = 3_000;
 
-/**
- * Waits (capped) until every video that is loading has a picture; returns how many videos the frame
- * has. Counted through the same locator that picks them one by one below, which reaches into open
- * shadow roots (a video inside a player component); querySelectorAll would not.
- */
 async function videosReady(frame: Frame): Promise<number> {
   return frame.locator("video").evaluateAll(async (videos: HTMLVideoElement[], capMs: number) => {
     const loading = videos.filter((v) => v.readyState < 2 && v.preload !== "none" && (v.currentSrc || v.src));
@@ -30,11 +15,6 @@ async function videosReady(frame: Frame): Promise<number> {
   }, VIDEO_READY_MS);
 }
 
-/**
- * Sets POSTER_FRAME_ATTRIBUTE on every visible <video> of every frame (at most MAX_POSTER_FRAMES).
- * Returns how many videos got one. A video that cannot be screenshotted is a warning, never a
- * failed capture.
- */
 export async function capturePosterFrames(page: Page, warn: (message: string) => void): Promise<number> {
   let done = 0;
   for (const frame of page.frames()) {
@@ -43,7 +23,7 @@ export async function capturePosterFrames(page: Page, warn: (message: string) =>
     try {
       count = await videosReady(frame);
     } catch {
-      continue; // a frame that navigated away or went with its parent
+      continue;
     }
     for (let i = 0; i < count && done < MAX_POSTER_FRAMES; i++) {
       const video = frame.locator("video").nth(i);
@@ -53,8 +33,6 @@ export async function capturePosterFrames(page: Page, warn: (message: string) =>
         if (!box || box.width < 2 || box.height < 2) continue;
         const shows = await video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 || Boolean(v.poster));
         if (!shows) continue;
-        // a screenshot scrolls its element into view, the window and every box around it (a
-        // carousel on its video slide): put them all back, or the snapshot freezes them there
         const restore = await video.evaluateHandle((v: HTMLVideoElement) => {
           const saved: [Element, number, number][] = [];
           for (let e: Element | null = v; e; ) {

@@ -1,5 +1,3 @@
-// Small helpers over parse5's default tree: the archive is assembled as a parse5 document in
-// Node, never in a browser DOM.
 import { defaultTreeAdapter as ta, html as html5, parse, parseFragment, serialize, type DefaultTreeAdapterTypes as T } from "parse5";
 
 export type Document = T.Document;
@@ -8,10 +6,6 @@ export type ParentNode = T.ParentNode;
 export type ChildNode = T.ChildNode;
 
 export const parseDocument = (source: string): Document => parse(source);
-/**
- * Serializes doc. parse5 writes every doctype as `<!DOCTYPE name>`, which would switch a
- * quirks-mode page into standards mode; the public and system ids are written back here.
- */
 export function serializeDocument(doc: Document | T.DocumentFragment): string {
   const html = serialize(doc);
   const dt = doc.childNodes.find((n): n is T.DocumentType => n.nodeName === "#documentType");
@@ -29,10 +23,6 @@ export function isElement(node: T.Node): node is Element {
   return "tagName" in node;
 }
 
-/**
- * Every element under root in document order, template contents included. Collected up front,
- * so callers may remove or replace elements while iterating.
- */
 export function allElements(root: ParentNode): Element[] {
   const out: Element[] = [];
   const stack: T.Node[] = [...root.childNodes].reverse();
@@ -65,7 +55,6 @@ export function removeAttr(el: Element, name: string): void {
   el.attrs = el.attrs.filter((a) => a.name !== name);
 }
 
-/** The space-separated tokens of an attribute, lower case (rel, for example). */
 export function tokens(el: Element, name: string): string[] {
   return (getAttr(el, name) ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 }
@@ -97,7 +86,6 @@ export function createElement(tagName: string, attrs: Record<string, string> = {
 
 export const SVG_NAMESPACE = html5.NS.SVG;
 
-/** A deep copy of el (elements and text; comments are left out), not yet in any tree. */
 export function cloneElement(el: Element): Element {
   const copy = ta.createElement(el.tagName, el.namespaceURI, el.attrs.map((a) => ({ ...a })));
   for (const child of el.childNodes) {
@@ -116,11 +104,6 @@ export function setText(el: Element, text: string): void {
   ta.insertText(el, text);
 }
 
-/**
- * Sets a <style> element's CSS. parse5 writes style text raw, so a `</style` inside the CSS (in a
- * string or a comment) would end the element and let the rest parse as HTML, a <script> included.
- * `<\/style` is the same text to CSS (an escaped solidus) and cannot close the element.
- */
 export function setStyleText(el: Element, css: string): void {
   setText(el, css.replace(/<\/(style)/gi, "<\\/$1"));
 }

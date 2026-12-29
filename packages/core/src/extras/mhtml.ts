@@ -1,12 +1,7 @@
-// The MHTML copy: Chromium's own single-file format (CDP Page.captureSnapshot) of the live page,
-// a second, independent archive that Chromium opens directly. parseMhtml() reads one back into
-// its MIME parts, which is how the tests check the file is well formed.
 import type { Page } from "playwright";
 
-/** The file name of the MHTML copy inside a capture's folder. */
 export const MHTML_FILE = "archive.mhtml";
 
-/** The live page as MHTML, from Chromium's DevTools protocol. */
 export async function captureMhtml(page: Page): Promise<string> {
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -18,13 +13,9 @@ export async function captureMhtml(page: Page): Promise<string> {
 }
 
 export interface MhtmlPart {
-  /** Header names lower-cased. */
   headers: Record<string, string>;
-  /** The part's media type without parameters, lower-cased (e.g. "text/html"). */
   type: string;
-  /** Content-Location: the URL the part stands for. */
   location: string | null;
-  /** The decoded body. */
   body: Buffer;
 }
 
@@ -36,7 +27,6 @@ export interface Mhtml {
 
 export class MhtmlError extends Error {}
 
-/** Headers of a MIME header block (folded lines unfolded), names lower-cased. */
 function parseHeaders(block: string): Record<string, string> {
   const out: Record<string, string> = {};
   let last: string | null = null;
@@ -54,13 +44,11 @@ function parseHeaders(block: string): Record<string, string> {
   return out;
 }
 
-/** A parameter of a structured header value, e.g. boundary of a Content-Type. */
 function param(value: string, name: string): string | null {
   const m = new RegExp(`;\\s*${name}\\s*=\\s*(?:"([^"]*)"|([^;\\s]+))`, "i").exec(value);
   return m ? (m[1] ?? m[2] ?? null) : null;
 }
 
-/** Splits a header block from its body at the first empty line. */
 function splitHead(text: string): [string, string] {
   const m = /\r?\n\r?\n/.exec(text);
   if (!m) throw new MhtmlError("no empty line after the headers");
@@ -105,11 +93,6 @@ function decodeBody(body: string, encoding: string): Buffer {
   }
 }
 
-/**
- * Parses an MHTML file (a multipart/related MIME message) into its parts. Throws MhtmlError
- * on anything malformed: no multipart Content-Type or boundary, a missing closing delimiter, a
- * part without a Content-Type, or a body that does not decode.
- */
 export function parseMhtml(text: string): Mhtml {
   const [headBlock, rest] = splitHead(text);
   const headers = parseHeaders(headBlock);

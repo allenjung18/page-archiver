@@ -1,5 +1,3 @@
-// What the extension bundle gets for `node:crypto`: createHash("sha256") over UTF-8 text, which
-// is all core's stamp asks of it. Anything else throws, so a new use is noticed, not mis-hashed.
 import { hex, sha256 } from "../sha256.ts";
 
 export function createHash(algorithm: string) {

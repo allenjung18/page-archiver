@@ -1,14 +1,7 @@
-// What the reader had done to the page, written into the frozen clone as attributes, because the
-// clone copies attributes and not the live properties a script or the user changed: typed values,
-// checked boxes, chosen options, open <details>, and the scroll position of scrolled boxes.
-
-/** Input types whose value is never written into an archive. */
 const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
-/** Input types whose value attribute is their label, not something typed. */
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
 
-/** Copies the live control's state onto its clone. Elements that are not form controls are untouched. */
 export function freezeFormState(live: Element, clone: Element): void {
   switch (live.localName) {
     case "input": {
@@ -37,25 +30,13 @@ function toggle(el: Element, name: string, on: boolean): void {
   else el.removeAttribute(name);
 }
 
-/** A scrolled box and the descendant the archive scrolls it to. */
 export interface ScrollPlan {
-  /** padding-left and padding-top for the box's scroll-padding, in CSS px. */
   padding: { left: number; top: number };
-  /** The descendant marked as the box's initial scroll target. */
   target: Element;
 }
 
-/** Descendants examined when looking for a scroll target. */
 const MAX_TARGET_CANDIDATES = 4000;
 
-/**
- * A frozen page has no script to scroll a box back to where it was, but CSS can: a descendant with
- * `scroll-initial-target: nearest` is scrolled to when the page opens, aligned to the box's start
- * edge plus its scroll-padding. Picking a descendant at or after the scroll position and setting
- * scroll-padding to the distance between them lands the box exactly where it was. Returns null for a
- * box that is not scrolled, or one with no usable descendant (browsers without
- * scroll-initial-target open the box unscrolled either way).
- */
 export function planScroll(box: Element): ScrollPlan | null {
   if (box.scrollTop <= 0 && box.scrollLeft <= 0) return null;
   const doc = box.ownerDocument;
@@ -68,7 +49,6 @@ export function planScroll(box: Element): ScrollPlan | null {
   const walk = doc.createTreeWalker(box, NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       if (++seen > MAX_TARGET_CANDIDATES) return NodeFilter.FILTER_REJECT;
-      // inside a nested scroll box, the nested box would take the target for itself
       const parent = (node as Element).parentElement;
       if (parent && parent !== box && scrolls(parent)) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
@@ -77,7 +57,6 @@ export function planScroll(box: Element): ScrollPlan | null {
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const r = (n as Element).getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
-    // how far the element's start edges are from the box's scrolled-to start edges
     const dy = r.top - origin.top - box.clientTop;
     const dx = r.left - origin.left - box.clientLeft;
     if (dy < 0 || dx < 0) continue;

@@ -1,4 +1,3 @@
-// Reads test/smoke-urls.txt: one real page per line, `label | url | expected text | miss: reason`.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -7,20 +6,15 @@ export const SMOKE_LIST = fileURLToPath(new URL("../smoke-urls.txt", import.meta
 export interface SmokePage {
   label: string;
   url: string;
-  /** Text the archive must contain: proof it holds the page and not a bot wall or an error page. */
   expect: string;
-  /** Set when the page is known not to save cleanly: why. */
   miss?: string;
-  /** 1-based line in the list, for error messages. */
   line: number;
 }
 
-/** Lower case, every run of white space one space: how the expected text is matched. */
 export function normalizeText(s: string): string {
   return s.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/** Parses the list's text. Throws on a malformed line, a URL that is not http(s), or a repeated label. */
 export function parseSmokeList(text: string): SmokePage[] {
   const pages: SmokePage[] = [];
   const labels = new Set<string>();

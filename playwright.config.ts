@@ -19,7 +19,6 @@ export default defineConfig({
     command: "node fixtures/server.ts",
     env: { PAGES_PORT: String(PAGES_PORT), ASSETS_PORT: String(ASSETS_PORT) },
     url: `${PAGES_ORIGIN}/healthz`,
-    // never reuse: a server left by another checkout would serve that checkout's fixtures
     reuseExistingServer: false,
     timeout: 15_000,
   },

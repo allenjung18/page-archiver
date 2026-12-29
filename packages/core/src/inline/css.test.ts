@@ -5,7 +5,6 @@ import { customPropertyStrings, hasCssRefs, inlineCss, inlineCustomPropertyStrin
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_URI = `data:image/png;base64,${PNG.toString("base64")}`;
 
-/** A context serving a fixed map of URL -> CSS text or PNG bytes, recording what was asked. */
 function site(files: Record<string, string | Buffer>) {
   const asked: string[] = [];
   const warnings: string[] = [];
@@ -96,9 +95,7 @@ describe("inlineCss", () => {
     expect(out).not.toMatch(/@import/);
     expect(out).toContain(`.a{background:url("${PNG_URI}")}`);
     expect(out).toContain(`.b{background:url("${PNG_URI}")}`);
-    // c.png is not on the site: set aside, its URL resolved against c's own sheet
     expect(out).toMatch(/@media screen\s*\{\s*\.c\{background:url\("data:,"\) \/\* page-archiver unfetched: http:\/\/cdn\.test\/img\/c\.png \*\/\}/);
-    // order is the cascade order: c (via b), b, a, then the page's own rule
     const at = (s: string) => out.indexOf(s);
     expect(at(".c{")).toBeLessThan(at(".b{"));
     expect(at(".b{")).toBeLessThan(at(".a{"));
@@ -229,7 +226,6 @@ describe("CSS that does not parse", () => {
   });
 
   it("sets aside an @import whose name is written with CSS escapes, as Chromium reads it", async () => {
-    // postcss cannot parse "@\69mport" (an at-rule with no name); Chromium reads it as @import
     const { ctx, asked } = site({ "http://s.test/css/b.css": `.b{}`, "http://s.test/css/a.png": PNG });
     const out = await inlineCss(
       String.raw`@\69mport "gone.css";@\69 mport url(b.css) print;@IMPOR\54 "c.css";@\69mportant "d.css";.x{background:url(a.png)}`,
@@ -246,7 +242,6 @@ describe("CSS that does not parse", () => {
 
 describe("an @import whose name is written with CSS escapes", () => {
   it("is inlined as any @import when postcss reads it as another at-rule", async () => {
-    // postcss stops an at-rule name at a backslash: "@i\6dport" is an at-rule "i" with params "\6dport …"
     const { ctx, asked } = site({ "http://s.test/css/b.css": `.b{}`, "http://s.test/css/c.css": `.c{}` });
     const out = await inlineCss(String.raw`@i\6dport "b.css";@im\port url(c.css) print;@m\65 dia print{.y{z:1}}.x{y:1}`, "http://s.test/css/site.css", ctx);
     expect(out, "the hex escape").toContain(`.b{}`);
@@ -288,7 +283,6 @@ describe("image-set() string arguments", () => {
 });
 
 describe("a url() or image-set() whose name is written with CSS escapes", () => {
-  // Chromium decodes escapes in a function's name: "\75rl(" is a url(, "image-s\65t(" an image-set(
   it("inlines a url() named with hex escapes, an escape ended by a space, or an escaped plain letter", async () => {
     const { ctx, asked } = site({ "http://s.test/a.png": PNG });
     const text = String.raw`\75rl(a.png) u\72l("a.png") \55 RL( 'a.png' ) \75 \72 \6c (a.png) \url(a.png)`;
@@ -336,7 +330,6 @@ describe("a url() or image-set() whose name is written with CSS escapes", () => 
 });
 
 describe("url() and strings read as the CSS tokenizer reads them", () => {
-  // Chromium reads a url() and a string as CSS Syntax's tokenizer does; each shape here is one it fetches
   const BS = "\\";
   const URL_A = `url("${PNG_URI}")`;
 
@@ -373,7 +366,6 @@ describe("url() and strings read as the CSS tokenizer reads them", () => {
       expect(await inlineUrls(`url('a.png${BS}${nl}')`, "http://s.test/", ctx), JSON.stringify(nl)).toBe(URL_A);
     }
     expect(await inlineUrls(`image-set("a${BS}\n.png" 1x)`, "http://s.test/", ctx)).toBe(`image-set(${URL_A} 1x)`);
-    // a hex escape's one whitespace may be the newline: "\31\n" is "1", and the string goes on
     expect(resolveCssUrl(`a${BS}31\n.png`, "http://s.test/")).toBe("http://s.test/a1.png");
     const out = await inlineCss(`@import "css/b${BS}\n.css";.x{background:url("a${BS}\n.png") no-repeat}`, "http://s.test/site.css", ctx);
     expect(out).toBe(`.b{background:${URL_A}}.x{background:${URL_A} no-repeat}`);
@@ -383,18 +375,15 @@ describe("url() and strings read as the CSS tokenizer reads them", () => {
 
   it("leaves a string a newline breaks, and an unquoted url() a backslash-newline breaks, alone: they fetch nothing", async () => {
     const { ctx, asked } = site({ "http://s.test/a.png": PNG });
-    // one at a time: the quote a bad string leaves behind (`.png")`) opens a string of its own, as it does in Chromium
     for (const text of [`url("a\n.png")`, `url('a\n.png')`, `url(a${BS}\n.png)`, `image-set("a\n.png" 1x)`]) {
       expect(await inlineUrls(text, "http://s.test/", ctx), text).toBe(text);
     }
-    // a bad url's remnants run to its ")": a quote or "(" in them opens nothing, and the url() after it is read
     const text = `url(a b.png) url(a"b.png) url(a(b.png) url(a${BS}\n"b.png)`;
     expect(await inlineUrls(`${text} url("a.png"`, "http://s.test/", ctx)).toBe(`${text} ${URL_A}`);
     expect(asked).toEqual(["http://s.test/a.png"]);
   });
 
   it("reads past comments, strings and a bad url's remnants, so a quote or a url( in one hides nothing after it", async () => {
-    // the end of the text closes a string: a "url(" in a comment or a string must not start one that swallows the rest
     const { ctx, asked } = site({ "http://s.test/a.png": PNG, "http://s.test/b.png": PNG });
     for (const lead of [`/* url("note */ `, `content:"url('";`, `--x:"url(";`, `background:url(it's.png);`, `background:url(x"y);`]) {
       expect(await inlineUrls(`${lead}background:url(a.png)`, "http://s.test/", ctx), lead).toBe(`${lead}background:${URL_A}`);
@@ -413,7 +402,6 @@ describe("url() and strings read as the CSS tokenizer reads them", () => {
       expect(await inlineUrls(`${text} no-repeat`, "http://s.test/", ctx), text).toBe(`${URL_A} no-repeat`);
     }
     expect(await inlineUrls(`url("a.png"/* left open`, "http://s.test/", ctx), "a comment the end of the text closes").toBe(URL_A);
-    // in a url token, "/*" is part of the value, not a comment: the quote after it makes a bad url
     expect(await inlineUrls(`url(/**/"a.png")`, "http://s.test/", ctx)).toBe(`url(/**/"a.png")`);
     expect(parseImport(`/* c */ url("b.css"/**/) /* d */ print`)).toMatchObject({ url: "b.css", media: "print" });
     expect(await inlineCss(`@import url("b.css"/**/);.x{background:url("a.png"/**/)}`, "http://s.test/", ctx)).toBe(`.b{}.x{background:${URL_A}}`);
@@ -427,13 +415,11 @@ describe("url() and strings read as the CSS tokenizer reads them", () => {
     );
     expect(asked).toEqual(["http://s.test/a.png?x%C2%A0y", "http://s.test/%E3%80%80a.png", "http://s.test/a.png%C2%A0", "http://s.test/a.png%C2%A0"]);
     expect(resolveCssUrl("\u00a0#x", "http://s.test/"), "a no-break space before a # is not a fragment").toBe("http://s.test/%C2%A0#x");
-    // nor between the name and the string: a no-break space there makes the quote a bad url
     expect(await inlineUrls(`url(\u00a0"a.png")`, "http://s.test/", ctx)).toBe(`url(\u00a0"a.png")`);
   });
 });
 
 describe("a custom property's string, which var() can bring into an image-set()", () => {
-  // Chromium fetches `--u:"a.png"; background-image: image-set(var(--u) 1x)` as it does a url()
   const FETCHED = (urls: string[]) => (url: string) => urls.includes(url);
 
   it("inlines a string the browser fetched, in a sheet's custom property and on :root used elsewhere", async () => {
@@ -450,7 +436,6 @@ describe("a custom property's string, which var() can bring into an image-set()"
     expect(await inlineCustomPropertyStrings(`--u:'a.png';background-image:image-set(var(--u) 1x)`, "http://s.test/", ctx, "list")).toBe(
       `--u:"${PNG_URI}";background-image:image-set(var(--u) 1x)`,
     );
-    // escapes in the name, a comment before the colon, the end of the text closing the string
     expect(await inlineCustomPropertyStrings(String.raw`color:red; \2d-u /* c */ : "a.png`, "http://s.test/", ctx, "list")).toBe(String.raw`color:red; \2d-u /* c */ : "${PNG_URI}"`);
     const broken = await inlineCss(`.a{--v:"a.png";background:image-set(var(--v) 1x)}.b{color:red`, "http://s.test/", ctx);
     expect(broken).toBe(`.a{--v:"${PNG_URI}";background:image-set(var(--v) 1x)}.b{color:red`);
@@ -476,7 +461,6 @@ describe("a custom property's string, which var() can bring into an image-set()"
     const { ctx } = site({});
     ctx.fetched = FETCHED(["http://s.test/gone.png"]);
     expect(await inlineCss(`.x{--v:"gone.png"}`, "http://s.test/", ctx)).toBe(`.x{--v:"data:" /* page-archiver unfetched: http://s.test/gone.png */}`);
-    // a 404 live: the browser asked for it, and it is not a fetch that succeeded
     ctx.requested = FETCHED(["http://s.test/gone.png", "http://s.test/404.png"]);
     expect(await inlineCustomPropertyStrings(`--u:'404.png';--k:'kept.png'`, "http://s.test/", ctx, "list")).toBe(
       `--u:"data:" /* page-archiver unfetched: http://s.test/404.png */;--k:'kept.png'`,
@@ -491,8 +475,6 @@ describe("a custom property's string, which var() can bring into an image-set()"
     expect(await inlineCustomPropertyStrings(`--bs-breadcrumb-divider:'/'`, "http://s.test/", ctx, "list")).toBe(`--bs-breadcrumb-divider:'/'`);
   });
 
-  // must-fix 39: a server that declares the wrong type for an image. Chromium decodes a raster
-  // image by its bytes whatever the type says, so the page drew it, and the archive must too.
   const servedAs = (mime: string, bytes: Buffer, url = "http://s.test/a.png") => {
     const { ctx, asked } = site({});
     ctx.get = async (u) => {
@@ -530,7 +512,6 @@ describe("a custom property's string, which var() can bring into an image-set()"
     expect(at(`content:"a";--x:"b" 'c';font-family:"d";--y:{ "e"; "f" };--z:"g"`, "list")).toEqual(["b", "c", "e", "f", "g"]);
     expect(at(`.a{content:"a"}.b{--x:"b"}@media print{.c{--y:"c";background:"d"}}`, "list")).toEqual(["b", "c"]);
     expect(at(`url("a.png") image-set("b.png" 1x) "c" fn("d") /* "e" */`, "value")).toEqual(["c", "d"]);
-    // a string a newline ends is a bad string, which fetches nothing
     expect(at(`--x:"a\n;--y:"b"`, "list")).toEqual(["b"]);
   });
 
@@ -544,8 +525,6 @@ describe("a custom property's string, which var() can bring into an image-set()"
 });
 
 describe("a string a substitution function in an image-set() can make one of its images", () => {
-  // Chromium fetches `image-set(var(--nope, "a.png") 1x)` (var()'s fallback), an if() branch, a custom
-  // function's argument or its result: none is an image as written, only once the value is computed
   const FETCHED = (urls: string[]) => (url: string) => urls.includes(url);
 
   it("inlines one in a var() fallback (nested too), an if() branch and a custom function's argument the browser fetched", async () => {
@@ -602,7 +581,6 @@ describe("a string a substitution function in an image-set() can make one of its
     expect(await inlineCss(`@function --img(--d: "b.png"){result:"a.png";@media (width>1px){result:"c.png"}}.s6{background:image-set(--img() 1x)}`, "http://s.test/", ctx)).toBe(
       `@function --img(--d: "${PNG_URI}"){result:"${PNG_URI}";@media (width>1px){result:"${PNG_URI}"}}.s6{background:image-set(--img() 1x)}`,
     );
-    // a sheet that does not parse: the blocks are found by their at-rule's name
     expect(await inlineCss(String.raw`@f\75nction --img(--d: 'b.png'){result:"a.png"}.r{result:"a.png"}.b{color:rgb(1`, "http://s.test/", ctx)).toBe(
       String.raw`@f\75nction --img(--d: "${PNG_URI}"){result:"${PNG_URI}"}.r{result:"a.png"}.b{color:rgb(1`,
     );
@@ -612,16 +590,15 @@ describe("a string a substitution function in an image-set() can make one of its
     const { ctx } = site({ "http://s.test/a.png": PNG });
     ctx.fetched = FETCHED(["http://s.test/a.png"]);
     for (const css of [
-      String.raw`@p\72operty --px{syntax:"*";inherits:false;initial-value:"a.png"}`, // postcss names it "p"
+      String.raw`@p\72operty --px{syntax:"*";inherits:false;initial-value:"a.png"}`,
       String.raw`@property --pw{syntax:"*";inherits:false;initial-v\61lue:"a.png"}`,
-      String.raw`@\70roperty --pv{syntax:"*";inherits:false;initial-value:"a.png"}`, // postcss cannot parse it
-      `@property --py{syntax:"*";inherits:false;initial-value:"a.png"}.z{background:url(a.png`, // nor this
+      String.raw`@\70roperty --pv{syntax:"*";inherits:false;initial-value:"a.png"}`,
+      `@property --py{syntax:"*";inherits:false;initial-value:"a.png"}.z{background:url(a.png`,
     ]) {
       const out = await inlineCss(css, "http://s.test/", ctx);
       expect(out, css).toContain(`:"${PNG_URI}"}`);
       expect(out, `${css}: the syntax descriptor is not a URL`).toContain(`syntax:"*"`);
     }
-    // an initial-value outside an @property is no such thing
     const css = `@media print{.a{initial-value:"a.png"}}.b{color:rgb(1`;
     expect(await inlineCss(css, "http://s.test/", ctx)).toBe(css);
   });

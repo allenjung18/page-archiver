@@ -1,8 +1,3 @@
-// `pa import`: an HTML file saved by another tool (SingleFile, mostly) made into a capture like
-// one of ours: sanitized (no scripts, no script hooks), stamped, with a reader copy and meta.json.
-// Nothing is fetched; what the file holds is what the archive holds. A file page-archiver made
-// itself (the Chrome extension's capture, or its downloaded archive.html) keeps its own stamp's
-// URL, capture time and warnings: it is a capture, not an import.
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { documentLang } from "./capture.ts";
@@ -12,32 +7,24 @@ import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
 import { sanitizeDocument } from "./sanitize.ts";
 import { canonicalUrl, finalizeStamp, readStamp, stamp, verifyStamp } from "./stamp.ts";
 
-/** What SingleFile writes into the comment at the top of every save. */
 export interface SingleFileHeader {
   url: string | null;
   savedAt: Date | null;
 }
 
-/** Where a saved file says it came from: SingleFile's header comment, or page-archiver's own stamp. */
 export interface SavedHeader extends SingleFileHeader {
   tool: "singlefile" | "page-archiver";
-  /** The warnings page-archiver stamped into the file (none for SingleFile). */
   warnings: string[];
 }
 
 const HEADER_MARK = /saved with SingleFile/i;
 
-/**
- * A date a capture may be filed under, or null: valid, and in the years 1000 to 9999 (a library
- * folder is named by a four-digit year, and an ISO time past 9999 is written "+010000-...").
- */
 export function captureDate(d: Date | null): Date | null {
   if (!d || Number.isNaN(d.getTime())) return null;
   const year = d.getUTCFullYear();
   return year >= 1000 && year <= 9999 ? d : null;
 }
 
-/** The url and saved date from a SingleFile save's header comment; null when it has none. */
 export function readSingleFileHeader(html: string): SingleFileHeader | null {
   for (const m of html.slice(0, 64 * 1024).matchAll(/<!--([\s\S]*?)-->/g)) {
     const body = m[1]!;
@@ -49,7 +36,6 @@ export function readSingleFileHeader(html: string): SingleFileHeader | null {
   return null;
 }
 
-/** The stamp page-archiver wrote into one of its own archives; null when the file has none. */
 export function readOwnStamp(html: string): SavedHeader | null {
   const s = readStamp(html.slice(0, 256 * 1024));
   if (!s["source-url"] || !s["captured-at"]) return null;
@@ -64,11 +50,6 @@ export function readOwnStamp(html: string): SavedHeader | null {
   return { tool: "page-archiver", url: s["source-url"], savedAt: captureDate(at), warnings };
 }
 
-/**
- * The saved file's header. page-archiver's own stamp wins when its hash still matches the file
- * (an archive exactly as page-archiver wrote it, even of a page that quotes SingleFile's comment);
- * else SingleFile's comment (a SingleFile save, perhaps of one of our archives); else our stamp.
- */
 export function readSavedHeader(html: string): SavedHeader | null {
   const own = readOwnStamp(html);
   if (own && verifyStamp(html)) return own;
@@ -78,24 +59,15 @@ export function readSavedHeader(html: string): SavedHeader | null {
 }
 
 export interface ImportOptions {
-  /** The page's address; required when the file does not name one. */
   url?: string | undefined;
-  /** When the page was saved, when the file does not say (e.g. the file's mtime). */
   savedAt?: Date | undefined;
-  /** Make the reader copy (default true). */
   reader?: boolean | undefined;
   tags?: readonly string[] | undefined;
   id?: string | undefined;
   versionOf?: string | undefined;
-  /** Where the file came from, for the warning that says it was imported. */
   source?: string | undefined;
 }
 
-/**
- * A saved HTML file as an Archive, ready to be written into a capture folder. The file's own
- * header (SingleFile's url and saved date) wins over the options' fallbacks; an explicit
- * `url` wins over the header.
- */
 export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const header = readSavedHeader(html);
   const url = opts.url ?? header?.url ?? null;
@@ -115,12 +87,10 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   let stamped: string[];
   let warnings: string[];
   if (header?.tool === "page-archiver") {
-    // one of our own captures: its warnings stand, and nothing says it was imported
     stamped = [...header.warnings, ...removedNote];
     warnings = [...stamped];
   } else {
     const origin = header ? " (SingleFile)" : "";
-    // the stamp never names the file, so the same save under another name stamps to the same bytes
     stamped = [`imported from a saved file${origin}`, ...removedNote];
     warnings = [`imported from ${opts.source ?? "a saved file"}${origin}`, ...removedNote];
   }

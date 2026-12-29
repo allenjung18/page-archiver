@@ -1,6 +1,3 @@
-// The reader UI: search and filter the library on the left, the chosen page on the right.
-// An archive is shown only in an iframe sandboxed without allow-scripts, from the server's
-// archive route (which adds ARCHIVE_CSP); its HTML never enters this page's own document.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
 import type { Facets, Hit, PageRecord, Query, VersionRef } from "./api.ts";
@@ -239,7 +236,6 @@ function Viewer({ id, onDeleted, onChanged, onError }: ViewerProps) {
           </form>
         </div>
       </header>
-      {/* sandbox="" grants nothing: no scripts, no same origin, no forms, no popups, no top navigation */}
       <iframe key={`${page.id}/${view}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} sandbox="" referrerPolicy="no-referrer" />
     </section>
   );
@@ -268,7 +264,6 @@ export function App() {
         })
         .catch((e: Error) => {
           if (!live) return;
-          // results for an earlier query must not stand under this one
           setResults([]);
           setError(e.message);
         });

@@ -24,7 +24,7 @@ describe("diffScreenshots", () => {
   it("counts changed pixels as a fraction of the image", () => {
     const a = solid(20, 10, [255, 255, 255]);
     const b = solid(20, 10, [255, 255, 255]);
-    for (const x of [0, 1]) b.data.set([0, 0, 0, 255], x * 4); // two black pixels in row 0
+    for (const x of [0, 1]) b.data.set([0, 0, 0, 255], x * 4);
     const d = diffScreenshots(write(a), write(b));
     expect(d.ratio).toBeCloseTo(2 / 200, 10);
     expect(d.detail).toContain("2 of 200 pixels differ");

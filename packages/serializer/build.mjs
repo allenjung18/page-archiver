@@ -1,5 +1,3 @@
-// Bundles the serializer into one IIFE that core injects into every frame of a page
-// (and the extension injects into the tab). Output: dist/serializer.iife.js, global PageArchiverSerializer.
 import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 

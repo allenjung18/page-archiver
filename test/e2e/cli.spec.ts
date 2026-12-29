@@ -1,4 +1,3 @@
-// `pa save <url> -o <file>` end to end: the built CLI captures a fixture into the named file.
 import { execFile, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -21,7 +20,6 @@ test("pa save <url> -o <file> writes a stamped, script-free archive", async () =
   expect(readStamp(html)["source-url"]).toBe(url);
   expect(verifyStamp(html)).toBe(true);
   expect(html).not.toMatch(/<script|<link rel="stylesheet"/i);
-  // links made absolute against the source URL
   expect(html).toContain(`href="${new URL("/other.html", url).href}"`);
   expect(html).toContain(`href="https://example.com/archive/ledger"`);
 });
@@ -32,7 +30,6 @@ test("pa save with two places to write is a usage error", async () => {
   expect((err as { stderr: string }).stderr).toMatch(/not --out and --dir/);
 });
 
-/** An environment with no browser opener on PATH (no open, xdg-open or explorer), as in a container. */
 function noOpener(): NodeJS.ProcessEnv {
   const empty = test.info().outputPath("empty-path");
   mkdirSync(empty, { recursive: true });
@@ -73,7 +70,6 @@ test("pa open with no browser opener installed fails without saying it opened th
   expect((err as { stderr: string }).stderr, "no stack trace").not.toMatch(/\n\s+at /);
 });
 
-/** What `pa <args>` exits with and prints, in a library of the test's own (PA_LIBRARY is always set). */
 async function pa(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   const env = { ...process.env, PA_LIBRARY: test.info().outputPath("exit-lib"), PA_NO_OPEN: "1" };
   try {
@@ -89,17 +85,14 @@ test("exit codes: 2 for a usage error, 1 for a failure at run time, 0 for help",
   expect(await pa(["frobnicate"])).toMatchObject({ code: 2, stderr: expect.stringContaining("pa: unknown command 'frobnicate'") });
   expect((await pa(["help"])).code).toBe(0);
   expect(await pa(["tag", "zzzzzzzz"])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^pa: no page with id zzzzzzzz/) });
-  // a search with no hit, and an import of a file that is not there, are failures, not usage errors
   expect(await pa(["search", "nothingwillmatchthis"])).toMatchObject({ code: 1, stderr: expect.stringContaining("no matches for nothingwillmatchthis") });
   const missing = test.info().outputPath("missing.html");
   const good = test.info().outputPath("good.html");
   writeFileSync(good, `<!DOCTYPE html><html><!--\n Page saved with SingleFile\n url: https://import.example/good\n saved date: 2026-03-12T10:00:00Z\n--><head><meta charset="utf-8"><title>Good import</title></head><body><article><h1>Good import</h1><p>Some ordinary prose, long enough to be worth keeping as the main text of a page.</p></article></body></html>`);
-  // one bad file among good ones still fails the command, and the good one is imported
   const bad = await pa(["import", missing, good]);
   expect(bad.code).toBe(1);
   expect(bad.stderr).toMatch(/^pa: .*missing\.html: /m);
   expect(bad.stdout).toContain(`imported ${good} as `);
-  // a page that cannot be loaded at all
   const closed = await new Promise<number>((resolve) => {
     const s = createServer();
     s.listen(0, "127.0.0.1", () => {

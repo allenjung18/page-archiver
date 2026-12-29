@@ -1,5 +1,3 @@
-// Assembles the oracle's per-fixture rows into a Markdown table (test-results/oracle.md), run as
-// the oracle config's global teardown.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +9,6 @@ export const TABLE_FILE = join(root, "test-results", "oracle.md");
 export interface OracleResult {
   pass: boolean;
   bytes: number;
-  /** Fraction of pixels differing from the live page. */
   diff: number;
   problems: string[];
 }

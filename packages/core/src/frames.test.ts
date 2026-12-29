@@ -8,7 +8,6 @@ interface Fake extends FrameLike {
   childFrames(): Fake[];
 }
 
-/** A frame tree: each frame's element records the attribute written on it. */
 function frame(name: string, children: Fake[] = [], o: { noElement?: boolean } = {}): Fake {
   const f: Fake = {
     name,
@@ -75,7 +74,6 @@ describe("snapshotFrames", () => {
   });
 
   it("leaves frames past the depth cap empty, with a warning", async () => {
-    // top > d1 > d2 > d3: with a cap of 2, d3 is not captured
     const d3 = frame("d3");
     const warnings: string[] = [];
     const tree = await snapshotFrames(frame("top", [frame("d1", [frame("d2", [d3])])]), snap, { maxDepth: 2, warn: (m) => warnings.push(m) });

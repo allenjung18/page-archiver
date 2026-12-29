@@ -1,5 +1,3 @@
-// Assembles the smoke run's per-page rows into a Markdown report (test-results/smoke.md), run as
-// the smoke config's global teardown.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,17 +9,12 @@ export const SMOKE_REPORT = join(root, "test-results", "smoke.md");
 export interface SmokeRow {
   label: string;
   url: string;
-  /** "pass", "FAIL", "miss" (failed as recorded) or "miss passed" (the recorded miss is stale). */
   result: "pass" | "FAIL" | "miss" | "miss passed";
   problems: string[];
-  /** The recorded miss's reason. */
   miss?: string;
-  /** archive.html's size, 0 when the capture failed. */
   bytes: number;
-  /** Fraction of pixels differing between the capture's live screenshot and the archive offline; informative, never asserted. */
   diff: number | null;
   warnings: string[];
-  /** The archive folder, for eyeballing. */
   dir: string;
 }
 

@@ -1,20 +1,15 @@
-// The frames' reports, gathered from every frame of the tab at once, made into the frame tree
-// core's assemble() builds: each child is found by the id its parent's element was marked with.
 import type { FrameCapture } from "@page-archiver/core/portable";
 import type { FrameReport, MarkedFrame } from "./protocol.ts";
 import { FRAME_ATTRIBUTE } from "./content.ts";
 
 export interface TreeInput {
-  /** frameId 0 is the top frame. */
   reports: Array<{ frameId: number; report: FrameReport | null | undefined }>;
-  /** Every child frame marked, by id, with its element's src. */
   marked: MarkedFrame[];
   maxDepth: number;
 }
 
 export interface Tree {
   tree: FrameCapture;
-  /** Every URL any frame loaded. */
   loaded: Set<string>;
   warnings: string[];
 }

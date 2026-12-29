@@ -1,14 +1,7 @@
-// Records every response the page received while it loaded and settled, so the archive is built
-// from the exact bytes the page used (its own cookies, no second fetch, no CORS). Status and MIME
-// are noted as responses arrive; bodies are read lazily, when the archive asks for one.
-
 export const MB = 1024 * 1024;
-/** A single resource larger than this is never inlined. */
 export const DEFAULT_RESOURCE_CAP = 25 * MB;
-/** The recorder hands out at most this many body bytes in total. */
 export const DEFAULT_TOTAL_CAP = 200 * MB;
 
-/** The slice of a Playwright Response the recorder uses (a fake satisfies it in tests). */
 export interface ResponseLike {
   url(): string;
   status(): number;
@@ -17,7 +10,6 @@ export interface ResponseLike {
   request(): { redirectedFrom(): { url(): string; redirectedFrom(): unknown } | null };
 }
 
-/** The slice of a Playwright Page the recorder uses. */
 export interface ResponseSource {
   on(event: "response", fn: (r: ResponseLike) => void): unknown;
   off(event: "response", fn: (r: ResponseLike) => void): unknown;
@@ -26,7 +18,6 @@ export interface ResponseSource {
 export type Lookup =
   | { kind: "hit"; url: string; status: number; mime: string; bytes: Buffer }
   | { kind: "miss"; url: string }
-  /** Recorded, but unusable: an HTTP error, a cap, or a body Chromium no longer holds. */
   | { kind: "unusable"; url: string; reason: string; refetch: boolean };
 
 interface Entry {
@@ -42,21 +33,14 @@ export interface RecorderOptions {
 }
 
 export interface Recorder {
-  /** The recorded response for url (fragment ignored, redirects followed). */
   get(url: string): Promise<Lookup>;
-  /** Every recorded URL, in arrival order. */
   urls(): string[];
-  /** True when a successful response for url was recorded (no body is read). */
   has(url: string): boolean;
-  /** True when any response for url was recorded, an HTTP error too (no body is read). */
   saw(url: string): boolean;
-  /** Body bytes handed out so far. */
   bytesRead(): number;
-  /** Stops recording. Lookups keep working while the page is open. */
   stop(): void;
 }
 
-/** The URL without its fragment: the key a response is stored under. */
 export function resourceKey(url: string): string {
   const hash = url.indexOf("#");
   return hash === -1 ? url : url.slice(0, hash);
@@ -73,13 +57,12 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     const url = response.url();
     if (!/^https?:/i.test(url)) return;
     const status = response.status();
-    if (status >= 300 && status < 400) return; // the redirect target arrives as its own response
+    if (status >= 300 && status < 400) return;
     const headers = response.headers();
     const lengthHeader = headers["content-length"];
     const length = lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
     const key = resourceKey(url);
     const previous = entries.get(key);
-    // keep the newest success; never let an error replace a success
     if (previous && ok(previous.status) && !ok(status)) return;
     entries.set(key, { status, mime: headers["content-type"] ?? "", length, response });
     for (let r = response.request().redirectedFrom(); r; r = r.redirectedFrom() as typeof r) {

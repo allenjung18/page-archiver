@@ -1,16 +1,9 @@
-// Waits until the page is as complete as it is going to get: load, network idle (500 ms with
-// nothing in flight, each wait capped at 15 s so a long-poll cannot hang a capture), an optional
-// selector, consent banners dismissed, a scroll to the bottom in viewport steps so lazy images
-// and first infinite-scroll pages load, idle again, back to the top, fonts ready (at most
-// FONTS_CAP_MS: a web font that starts loading after load and never answers would otherwise
-// hold the capture open for good).
 import type { Page } from "playwright";
 import { dismissConsent } from "./consent.ts";
 import { FONTS_CAP_MS, fontsWarning } from "./warnings.ts";
 
 export const IDLE_QUIET_MS = 500;
 export const IDLE_CAP_MS = 15_000;
-/** At most this many viewport steps: an infinite-scroll page never reaches the bottom. */
 export const MAX_SCROLL_STEPS = 60;
 
 
@@ -21,12 +14,10 @@ interface RequestEvents {
 
 export interface NetworkTracker {
   inflight(): number;
-  /** Resolves true once nothing has been in flight for quietMs, or false when capMs runs out first. */
   waitForIdle(quietMs?: number, capMs?: number): Promise<boolean>;
   dispose(): void;
 }
 
-/** Counts requests in flight on page (data: URLs never reach these events). */
 export function trackNetwork(page: RequestEvents, now: () => number = Date.now): NetworkTracker {
   const pending = new Set<unknown>();
   let lastChange = now();
@@ -78,19 +69,14 @@ export function trackNetwork(page: RequestEvents, now: () => number = Date.now):
 }
 
 export interface SettleOptions {
-  /** Wait for this selector after load (a client-rendered page's content). */
   waitFor?: string | undefined;
-  /** Click each of these when visible (cookie and consent banners). */
   dismiss?: readonly string[] | undefined;
-  /** Also click the first visible button of the common consent managers (consent.ts). Default true. */
   dismissDefaults?: boolean | undefined;
   idleQuietMs?: number | undefined;
   idleCapMs?: number | undefined;
-  /** How long --wait-for may take. Default 15 s. */
   waitForTimeoutMs?: number | undefined;
 }
 
-/** Settles a page that has fired load. Returns warnings (an idle cap hit, a selector that never came). */
 export async function settle(page: Page, network: NetworkTracker, opts: SettleOptions = {}): Promise<string[]> {
   const warnings: string[] = [];
   const quiet = opts.idleQuietMs ?? IDLE_QUIET_MS;

@@ -11,7 +11,6 @@ import { DB_FILE, readCaptureFolder } from "./layout.ts";
 import { AlreadySavedError, openLibrary, type Library } from "./library.ts";
 import { QueryError, toFtsQuery } from "./search.ts";
 
-/** A SingleFile-style save of a short article. */
 function save(opts: { url: string; title: string; site?: string; body: string; savedAt: string }): string {
   const site = opts.site ? `<meta property="og:site_name" content="${opts.site}">` : "";
   const paragraphs = [opts.body, "The rest of the article is ordinary prose about the weather, the tides and the harbour, long enough that a reader view finds it worth keeping as the main text."]
@@ -74,7 +73,6 @@ describe("search", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ title: "Kelp in Winter", url: "https://blog.example/kelp", version: 1, versions: 1 });
     expect(hits[0]!.snippet).toContain("[zanzibarite]");
-    // not in the page furniture: the nav is not the article
     expect(lib.search("Home")).toHaveLength(0);
   });
 
@@ -85,8 +83,7 @@ describe("search", () => {
     expect(lib.search('"bell rang"')).toHaveLength(0);
     expect(lib.search("urchins OR quayside").map((h) => h.title).sort()).toEqual(["Kelp in Winter", "Tides of the Inner Basin"]);
     expect(lib.search("Gazette").map((h) => h.title)).toEqual(["Tides of the Inner Basin"]);
-    expect(lib.search("cafes").map((h) => h.title)).toEqual(["Tides of the Inner Basin"]); // diacritics folded
-    // a word in the title ranks that page first
+    expect(lib.search("cafes").map((h) => h.title)).toEqual(["Tides of the Inner Basin"]);
     expect(lib.search("tides")[0]!.title).toBe("Tides of the Inner Basin");
   });
 
@@ -108,7 +105,6 @@ describe("search", () => {
       expect(() => lib.search(q), q).toThrow(/^NOT needs a word on each side: /);
     }
     expect(lib.search("harbour NOT zanzibarite").map((h) => h.title).sort(), "NOT between two words still works").toEqual(["The Fog Bell", "Tides of the Inner Basin"]);
-    // a leading or trailing OR or AND only widens or narrows nothing, and is still dropped
     expect(toFtsQuery("OR kelp AND")).toBe(`"kelp"`);
   });
 
@@ -138,7 +134,6 @@ describe("reindex", () => {
     const before = { list: lib.list({ allVersions: true }), hits: queries.map((q) => lib.search(q)) };
     lib.close();
     rmSync(join(lib.root, DB_FILE));
-    // `pa reindex` on a library whose index is gone
     lib = openLibrary(lib.root);
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
     expect({ list: lib.list({ allVersions: true }), hits: queries.map((q) => lib.search(q)) }).toEqual(before);
@@ -164,7 +159,6 @@ describe("reindex", () => {
   });
 
   it("passes over unfinished and broken folders, and says which", () => {
-    // a capture that died before meta.json, and one whose meta.json is not JSON
     mkdirSync(join(lib.root, "2026/08/half-done-aaaaaaaaaaaa"), { recursive: true });
     writeFileSync(join(lib.root, "2026/08/half-done-aaaaaaaaaaaa", ARCHIVE_FILE), "<p>x");
     mkdirSync(join(lib.root, "2026/08/broken-bbbbbbbbbbbb"), { recursive: true });
@@ -185,19 +179,15 @@ describe("versions", () => {
     expect(v2.dir).toMatch(/^2026\/09\/kelp-in-winter-/);
     expect(v2).toMatchObject({ version: 2, versions: 2, versionOf: v1.id, url: v1.url });
     expect(v2.dir).not.toBe(v1.dir);
-    // version 1 is still on disk, unchanged, and still indexed
     expect(readFileSync(lib.pathOf(v1), "utf8")).toBe(v1Archive);
     expect(lib.get(v1.id)).toMatchObject({ version: 1, versions: 2 });
     expect(lib.versions(v1.url).map((v) => [v.id, v.version])).toEqual([[v1.id, 1], [v2.id, 2]]);
-    // list and search show the newest version; --all shows both
     expect(lib.list().filter((p) => p.url === v1.url).map((p) => p.id)).toEqual([v2.id]);
     expect(lib.list({ allVersions: true }).filter((p) => p.url === v1.url).map((p) => p.version)).toEqual([2, 1]);
     expect(lib.search("zanzibarite").map((h) => h.id)).toEqual([v2.id]);
     expect(lib.search("zanzibarite", { allVersions: true }).map((h) => h.id).sort()).toEqual([v1.id, v2.id].sort());
-    // the numbering survives a rebuild
     lib.reindex();
     expect(lib.get(v2.id)).toMatchObject({ version: 2, versions: 2, versionOf: v1.id });
-    // the same file imported twice is one capture, whatever it is called
     await expect(lib.importFile(join(tmp, "again.html"))).rejects.toThrow(`already in the library as ${v2.id}`);
     await expect(lib.importFile(file("renamed.html", save(again)))).rejects.toThrow(`already in the library as ${v2.id}`);
   });
@@ -229,7 +219,6 @@ describe("versions", () => {
 describe("save", () => {
   it("captures a URL the library holds as its next version", async () => {
     const seen: Array<CaptureOptions | undefined> = [];
-    // a second handle on the same library, capturing with a stand-in for Chromium
     const saver = openLibrary(lib.root, {
       capture: async (url, opts) => {
         seen.push(opts);
@@ -241,10 +230,8 @@ describe("save", () => {
     const { page } = await saver.save(ARTICLES[2]!.url, { extras: { mhtml: false }, tags: ["new"] });
     expect(seen[0]).toMatchObject({ versionOf: v1.id, extras: { reader: true, mhtml: false, png: true, pdf: true } });
     expect(page).toMatchObject({ version: 2, versions: 2, versionOf: v1.id });
-    // the new version keeps version 1's tags, so a tag filter still finds the page
     expect(page.tags).toEqual(["sea", "bells", "new"]);
     expect(lib.list({ tags: ["bells"] }).map((p) => p.id)).toEqual([page.id]);
-    // a URL the library does not hold is version 1 of 1
     const { page: fresh } = await saver.save("https://new.example/page");
     expect(fresh).toMatchObject({ version: 1, versions: 1, versionOf: null });
     expect(seen[1]?.versionOf).toBeUndefined();
@@ -254,13 +241,10 @@ describe("save", () => {
 
 describe("importHtml", () => {
   it("adds an archive page-archiver made elsewhere under its own URL and capture time, once", async () => {
-    // what the Chrome extension posts: a stamped archive, here of a URL the library does not hold
     const page0 = save({ url: "https://moor.example/heather", title: "Heather on the Moor", body: "The heather turns purple in August.", savedAt: "2026-08-14T06:00:00Z" });
-    // without the SingleFile header, so the only thing that says where it is from is our own stamp
     const made = importHtml(page0.replace(/<!--[\s\S]*?-->/, ""), { url: "https://moor.example/heather", savedAt: new Date("2026-08-14T06:00:00Z"), reader: false });
     const { archive, page } = await lib.importHtml(made.html, { tags: ["moor"], source: "the Chrome extension" });
     expect(page).toMatchObject({ url: "https://moor.example/heather", capturedAt: "2026-08-14T06:00:00.000Z", version: 1, versions: 1, tags: ["moor"] });
-    // its own warnings carried through, and no second "imported" line for this import
     expect(archive.warnings).toEqual(made.meta.warnings);
     expect(readFileSync(lib.pathOf(page), "utf8")).toContain("The heather turns purple in August.");
     await expect(lib.importHtml(made.html)).rejects.toBeInstanceOf(AlreadySavedError);
@@ -295,7 +279,6 @@ describe("the index file", () => {
     expect(other.reindex().indexed).toBe(4);
     expect(lib.search("quorbleflint")).toHaveLength(1);
     expect(other.search("quorbleflint")).toHaveLength(1);
-    // the rebuilt index is a plain SQLite file another tool can read
     other.close();
     const raw = new Database(join(lib.root, DB_FILE), { readonly: true });
     expect(raw.prepare("SELECT count(*) AS n FROM pages").get()).toEqual({ n: 4 });
@@ -304,7 +287,6 @@ describe("the index file", () => {
 });
 
 describe("another process holding the write lock", () => {
-  /** A second connection inside BEGIN IMMEDIATE, as a `pa reindex` or `pa save` in another process is. */
   function holdWriteLock(): Database.Database {
     const other = new Database(join(lib.root, DB_FILE));
     other.exec("BEGIN IMMEDIATE");
@@ -326,10 +308,6 @@ describe("another process holding the write lock", () => {
   }, 30_000);
 
   it("makes an index write wait out a write lock another process holds, not fail at once", async () => {
-    // The index write is BEGIN IMMEDIATE. A deferred one reads (SELECT rowid) before it writes,
-    // and SQLite refuses that upgrade at once, without the busy timeout, while another process
-    // holds the write lock. The capture is read before the lock is taken, so the timer below runs
-    // only while the write waits.
     const page = lib.list()[0]!;
     const entry = readCaptureFolder(lib.root, page.dir);
     const driver = createRequire(import.meta.url).resolve("better-sqlite3");
@@ -448,14 +426,12 @@ describe("facets", () => {
         { name: "news", count: 1 },
       ],
     });
-    // a newer version replaces the older one in the counts
     await lib.importFile(file("again.html", save({ ...ARTICLES[1]!, body: "The zanzibarite shelf again.", savedAt: "2026-09-02T09:00:00Z" })), { tags: ["kelp"] });
     expect(lib.facets().tags).toEqual([
       { name: "sea", count: 3 },
       { name: "kelp", count: 1 },
       { name: "news", count: 1 },
     ]);
-    // each facet name is a filter list() understands
     for (const s of lib.facets().sites) expect(lib.list({ site: s.name })).toHaveLength(s.count);
   });
 });

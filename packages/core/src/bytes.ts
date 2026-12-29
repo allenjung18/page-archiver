@@ -1,14 +1,10 @@
-// Byte helpers that run in Node and in a browser alike: the archive is assembled in Node by
-// capture() and in the Chrome extension's service worker, which has no Buffer.
-
 type BufferLike = { from(b: ArrayBufferLike, offset: number, length: number): { toString(enc: "base64"): string } };
 
-/** The bytes as base64 (Buffer in Node; btoa over chunks elsewhere). */
 export function base64(bytes: Uint8Array): string {
   const B = (globalThis as { Buffer?: BufferLike }).Buffer;
   if (B) return B.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
   let out = "";
-  const CHUNK = 0x8000; // a multiple of 3, so each chunk's base64 joins the next without padding
+  const CHUNK = 0x8000;
   for (let i = 0; i < bytes.length; i += CHUNK * 3) {
     let bin = "";
     const part = bytes.subarray(i, i + CHUNK * 3);
@@ -18,12 +14,10 @@ export function base64(bytes: Uint8Array): string {
   return out;
 }
 
-/** The bytes decoded as UTF-8 (malformed sequences become U+FFFD; a leading BOM is kept). */
 export function utf8(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
 }
 
-/** The length of s encoded as UTF-8 (a lone surrogate counts as U+FFFD, 3 bytes), without encoding it. */
 export function utf8Length(s: string): number {
   let n = 0;
   for (let i = 0; i < s.length; i++) {

@@ -30,7 +30,6 @@ describe("fixture server", () => {
     expect(res.status).toBe(200);
   });
 
-  // spa.html builds its asset URLs in script; its data is checked below
   for (const name of ["plain-article", "lazy-images", "import-chain"]) {
     it(`serves ${name} with every asset pointing at the assets origin, and every asset resolves`, async () => {
       const res = await fetch(server.pageUrl(name));

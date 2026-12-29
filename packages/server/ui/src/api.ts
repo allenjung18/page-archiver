@@ -1,4 +1,3 @@
-// The reader UI's calls to the local API. Writes carry the token the server wrote into the page.
 import type { Facets, PageRecord } from "@page-archiver/library";
 
 export type { Facet, Facets, PageRecord } from "@page-archiver/library";
@@ -50,7 +49,6 @@ function params(query: Query): URLSearchParams {
   return p;
 }
 
-/** Search when there are words to search for, else the list; both narrowed by the filters. */
 export function find(query: Query): Promise<Array<PageRecord | Hit>> {
   const p = params(query);
   return p.has("q") ? call<Hit[]>("GET", `/api/search?${p}`) : call<PageRecord[]>("GET", `/api/pages?${p}`);

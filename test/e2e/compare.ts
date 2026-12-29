@@ -2,15 +2,11 @@ import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 
 export interface Diff {
-  /** Fraction of pixels that differ, 0..1. A size mismatch counts as 1. */
   ratio: number;
-  /** One line for an assertion message. */
   detail: string;
-  /** The pixelmatch diff image, when the sizes matched. */
   diffPng?: Buffer;
 }
 
-/** Compares two PNG screenshots pixel by pixel (pixelmatch, anti-aliasing tolerated). */
 export function diffScreenshots(expected: Buffer, actual: Buffer): Diff {
   const a = PNG.sync.read(expected);
   const b = PNG.sync.read(actual);

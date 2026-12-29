@@ -1,7 +1,3 @@
-// capture(url): load the page in Chromium, record every response, settle, snapshot the live DOM
-// in the page, then (in Node) sanitize, inline every resource from the recorded bytes, stamp,
-// and write one self-contained HTML file. With a folder to write to, it also makes the extras
-// (a reader copy, an MHTML copy, a full-page PNG and PDF) and the folder's meta.json.
 import { readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -23,63 +19,37 @@ import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP } from "./recor
 import { createResolver } from "./resources.ts";
 import { settle, trackNetwork, type SettleOptions } from "./settle.ts";
 
-/** What a capture makes besides archive.html. */
 export interface Extras {
-  /** reader.html (Readability). */
   reader?: boolean | undefined;
-  /** archive.mhtml (Chromium's MHTML of the live page). */
   mhtml?: boolean | undefined;
-  /** shot.png, a full-page screenshot. */
   png?: boolean | undefined;
-  /** shot.pdf (headless only). */
   pdf?: boolean | undefined;
 }
 
 export interface CaptureOptions extends BrowserOptions, SettleOptions {
-  /**
-   * Write the capture into this folder: archive.html, the extras asked for (all of them unless
-   * `extras` says otherwise) and meta.json.
-   */
   outDir?: string | undefined;
-  /** Write the archive alone to this file (no extras unless `extras` asks, and none written). */
   outFile?: string | undefined;
-  /** Which extras to make. Default: all with outDir, none otherwise. */
   extras?: Extras | undefined;
-  /** meta.json's tags. */
   tags?: readonly string[] | undefined;
-  /** meta.json's id. Default: a new random one. */
   id?: string | undefined;
-  /** The id of the capture this one is a newer version of. */
   versionOf?: string | undefined;
-  /** Navigation timeout. Default 60 s. */
   timeoutMs?: number | undefined;
   resourceCap?: number | undefined;
   totalCap?: number | undefined;
-  /** Frames nested deeper than this are left empty. Default 5. */
   maxFrameDepth?: number | undefined;
-  /** The clock (tests). */
   now?: (() => Date) | undefined;
-  /**
-   * The library server's address (`pa serve`): never fetched for the page, by any loopback name,
-   * unless it is the page itself (hosts.ts). A private-network host is refused without it.
-   */
   server?: string | undefined;
 }
 
 export interface Archive {
   html: string;
-  /** The URL asked for. */
   sourceUrl: string;
-  /** Where the page ended up (redirects, client routing). */
   finalUrl: string;
   title: string;
   capturedAt: Date;
   sha256: string;
-  /** One line each; a capture with warnings is still a capture. */
   warnings: string[];
-  /** The capture's meta.json. */
   meta: PageMeta;
-  /** The reader copy, when asked for and the page has an article. */
   reader?: { view: ReaderView; html: string };
   mhtml?: string;
   png?: Buffer;
@@ -90,32 +60,25 @@ export interface Archive {
     failed: number;
     reused: number;
     removed: { elements: number; attributes: number };
-    /** Frames written into the archive as srcdoc. */
     frames: number;
-    /** @font-face rules dropped because the page never loaded their face. */
     fontFacesDropped: number;
   };
-  /** The archive file written, when outDir or outFile was given. */
   file?: string;
-  /** Every file written, by kind (outDir). */
   files?: { archive: string; reader?: string; mhtml?: string; png?: string; pdf?: string; meta: string };
 }
 
-/** The extras to make: each one asked for, else all of them for a folder and none for a file. */
 export function resolveExtras(opts: Pick<CaptureOptions, "outDir" | "extras">): Required<{ [K in keyof Extras]: boolean }> {
   const all = Boolean(opts.outDir);
   const e = opts.extras ?? {};
   return { reader: e.reader ?? all, mhtml: e.mhtml ?? all, png: e.png ?? all, pdf: e.pdf ?? all };
 }
 
-/** The <html lang> of a document, or null. */
 export function documentLang(doc: Document): string | null {
   const html = doc.childNodes.find((n) => isElement(n) && n.tagName === "html");
   const lang = html && isElement(html) ? getAttr(html, "lang")?.trim() : undefined;
   return lang || null;
 }
 
-/** An extra that fails is a warning, never a failed capture. */
 async function attempt<T>(what: string, warn: (m: string) => void, make: () => Promise<T>): Promise<T | undefined> {
   try {
     return await make();
@@ -125,15 +88,8 @@ async function attempt<T>(what: string, warn: (m: string) => void, make: () => P
   }
 }
 
-/** A redirect chain longer than this is a failed fetch (Playwright's own default). */
 export const MAX_REDIRECTS = 20;
 
-/**
- * A resource the page never loaded, fetched from Node for the page at `pageUrl`. Node is outside
- * the browser's private-network checks, so every hop is checked first: a target `refusal` names
- * (a private-network host not the page's own, the library server), before the fetch or at a
- * redirect, throws, and the resolver sets it aside with a warning.
- */
 export async function fetchForPage(
   request: Pick<APIRequestContext, "get">,
   url: string,
@@ -157,7 +113,6 @@ export async function fetchForPage(
 
 let serializerSource: string | undefined;
 
-/** The serializer IIFE (packages/serializer/dist/serializer.iife.js). */
 export function serializerBundle(): string {
   serializerSource ??= readFileSync(fileURLToPath(import.meta.resolve("@page-archiver/serializer/iife")), "utf8");
   return serializerSource;
@@ -205,8 +160,6 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
     const { doc, html, sha256, summary, built, canonicalUrl: canonical } = assembled;
     const all = assembled.warnings;
 
-    // the extras: MHTML and pictures from the live page (still as it was snapshotted), the
-    // reader copy from the finished archive, whose images are already inlined
     const extraWarnings: string[] = [];
     const warnExtra = (m: string) => extraWarnings.push(m);
     const mhtml = extras.mhtml ? await attempt("MHTML copy", warnExtra, () => captureMhtml(page)) : undefined;
@@ -280,14 +233,8 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
   }
 }
 
-/** Every file a capture may write into its folder, meta.json last. */
 export const CAPTURE_FILES = [ARCHIVE_FILE, READER_FILE, MHTML_FILE, PNG_FILE, PDF_FILE, META_FILE] as const;
 
-/**
- * Writes a capture's files into dir, meta.json last (its presence means the folder is complete).
- * A folder that already holds a capture is overwritten: its meta.json goes first, and any extra
- * this capture did not make goes too, so nothing of the old capture is left beside the new one.
- */
 export async function writeCapture(dir: string, archive: Archive): Promise<NonNullable<Archive["files"]>> {
   await mkdir(dir, { recursive: true });
   for (const name of [META_FILE, ...CAPTURE_FILES.filter((f) => f !== META_FILE)]) await rm(join(dir, name), { force: true });

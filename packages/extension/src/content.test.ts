@@ -2,8 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createContentApi, FRAME_ATTRIBUTE, frameElements, MESSAGE_KEY } from "./content.ts";
 
-// <frame> elements stand in for iframes: happy-dom is set never to load a frame, and an
-// attached <iframe> logs that refusal
 const frame = (id: string) => Object.assign(document.createElement("frame"), { id });
 
 afterEach(() => {

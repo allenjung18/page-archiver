@@ -1,31 +1,19 @@
-// The library is a folder: <root>/YYYY/MM/<slug>-<id>/ per capture, holding archive.html,
-// reader.html, meta.json and the other extras. meta.json is written last, so a folder without
-// one is an unfinished capture and is passed over. The index (library.db, at the root) is
-// rebuilt from these folders and holds nothing they do not.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { archiveText, readerText } from "./text.ts";
 
-/** Where the library lives when nothing else says. */
 export const DEFAULT_LIBRARY_DIR = "~/Archive/pages";
-/** The environment variable that moves the library. */
 export const LIBRARY_ENV = "PA_LIBRARY";
-/** The index's file name, at the library's root. */
 export const DB_FILE = "library.db";
 
-/**
- * The library's root: the given directory, else $PA_LIBRARY, else ~/Archive/pages. A leading
- * `~/` is the home directory. Always absolute.
- */
 export function resolveLibraryDir(dir?: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
   const raw = dir || env[LIBRARY_ENV] || DEFAULT_LIBRARY_DIR;
   const expanded = raw === "~" ? home : raw.startsWith("~/") ? join(home, raw.slice(2)) : raw;
   return resolve(expanded);
 }
 
-/** A folder-name slug: lower-case ASCII letters and digits joined by dashes, at most `max` long. */
 export function slugify(title: string, max = 60): string {
   const slug = title
     .normalize("NFKD")
@@ -37,10 +25,7 @@ export function slugify(title: string, max = 60): string {
   return cut.replace(/-+$/g, "") || "page";
 }
 
-/** A capture's folder, relative to the library root: YYYY/MM/<slug>-<id>, the month in UTC. */
 export function captureFolder(meta: Pick<PageMeta, "id" | "title" | "capturedAt">): string {
-  // a year folder is four digits (listCaptureFolders): a time outside 1000-9999 would be filed
-  // where no reindex finds it
   const at = captureDate(new Date(meta.capturedAt));
   if (!at) throw new Error(`capture ${meta.id} has no capturedAt in the years 1000 to 9999: ${meta.capturedAt}`);
   const yyyy = String(at.getUTCFullYear()).padStart(4, "0");
@@ -48,17 +33,13 @@ export function captureFolder(meta: Pick<PageMeta, "id" | "title" | "capturedAt"
   return `${yyyy}/${mm}/${slugify(meta.title)}-${meta.id}`;
 }
 
-/** What the index holds for one capture folder. */
 export interface FolderEntry {
-  /** The folder, relative to the library root (always with `/`). */
   dir: string;
   meta: PageMeta;
-  /** The text that is searched: the reader copy's article, else the archive's body. */
   text: string;
   hasReader: boolean;
 }
 
-/** One folder that could not be indexed, and why. */
 export interface Skipped {
   dir: string;
   reason: string;
@@ -78,7 +59,6 @@ function sortedNames(dir: string, pattern: RegExp): string[] {
     .sort();
 }
 
-/** Every capture folder under root (YYYY/MM/<name>), in path order. */
 export function listCaptureFolders(root: string): string[] {
   if (!isDir(root)) return [];
   const out: string[] = [];
@@ -102,7 +82,6 @@ function checkMeta(value: unknown): PageMeta {
   return { ...m, tags: m.tags ?? [] } as PageMeta;
 }
 
-/** Reads one capture folder; throws when its meta.json is missing or unusable. */
 export function readCaptureFolder(root: string, dir: string): FolderEntry {
   const abs = join(root, dir);
   const metaPath = join(abs, META_FILE);
@@ -115,7 +94,6 @@ export function readCaptureFolder(root: string, dir: string): FolderEntry {
   return { dir, meta, text, hasReader: false };
 }
 
-/** Every readable capture folder under root, and the ones that could not be read. */
 export function scanLibrary(root: string): { entries: FolderEntry[]; skipped: Skipped[] } {
   const entries: FolderEntry[] = [];
   const skipped: Skipped[] = [];

@@ -1,5 +1,3 @@
-// Local HTTP API and reader UI, bound to 127.0.0.1 and nothing else, serving archives under
-// ARCHIVE_CSP. startServer() opens the library, picks a random write token and listens.
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { serve, type ServerType } from "@hono/node-server";
@@ -10,17 +8,12 @@ export { ARCHIVE_CSP } from "@page-archiver/core";
 export { createApp, DEFAULT_UI_DIR, segments, UI_CSP, type AppOptions, type Hit, type Segment } from "./api.ts";
 export { ARCHIVE_HEADERS, archiveResponse, isView, VIEWS, type View } from "./serve-archive.ts";
 
-/** The only address the server listens on. */
 export const DEFAULT_HOST = "127.0.0.1";
-/** The port `pa serve` takes unless told otherwise. */
 export const DEFAULT_PORT = 47320;
 
 export interface ServeOptions {
-  /** The library's root folder (opened and closed by the server), or an open library (left open). */
   library: string | Library;
-  /** 0: any free port. Default DEFAULT_PORT. */
   port?: number | undefined;
-  /** Default: 24 random bytes as hex. */
   token?: string | undefined;
   uiDir?: string | undefined;
 }
@@ -33,7 +26,6 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-/** A fresh write token: 48 hex characters. */
 export function newToken(): string {
   return randomBytes(24).toString("hex");
 }
@@ -60,7 +52,6 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
   }
   const listening = server!;
   const { port } = bound;
-  // the one Host a request may name: the address and port it bound, never a name for them
   hosts.add(`${bound.address}:${port}`);
   return {
     url: `http://${DEFAULT_HOST}:${port}/`,
@@ -74,7 +65,6 @@ export async function startServer(opts: ServeOptions): Promise<RunningServer> {
           if (err) reject(err);
           else resolve();
         });
-        // keep-alive connections from a browser would hold close() open
         if ("closeAllConnections" in listening) listening.closeAllConnections();
       }),
   };

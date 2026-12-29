@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// pa: save | list | search | open | tag | reindex | import | serve.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, relative } from "node:path";
@@ -39,7 +38,6 @@ function size(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-/** The files a folder capture wrote, in the order they are listed. */
 function listFiles(archive: Archive): Array<{ path: string; bytes: number }> {
   const f = archive.files!;
   const b = archive.meta.bytes;
@@ -61,7 +59,6 @@ async function save(argv: string[]): Promise<number> {
     waitFor: args.waitFor,
     dismiss: args.dismiss,
     dismissDefaults: args.defaultDismiss,
-    // `pa serve`'s default address is never fetched for the page (its UI page carries the token)
     server: `http://${DEFAULT_HOST}:${DEFAULT_PORT}/`,
   };
   if (!args.out && !args.dir) return saveToLibrary(args, options);
@@ -98,16 +95,11 @@ async function saveToLibrary(args: SaveArgs, options: Parameters<Library["save"]
   }
 }
 
-/** One line per page: id, day captured, version, site, title, tags. */
 function pageLine(p: PageRecord): string {
   const tags = p.tags.length ? `  ${p.tags.map((t) => `#${t}`).join(" ")}` : "";
   return `${p.id}  ${p.capturedAt.slice(0, 10)}  v${p.version}/${p.versions}  ${p.site ?? "-"}  ${p.title}${tags}`;
 }
 
-/**
- * Opens path (or a URL) with the system's opener. Resolves null once it started, or why it could
- * not (no opener installed: a container, a server without a desktop); never an unhandled error.
- */
 function openInBrowser(path: string): Promise<string | null> {
   const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
   return new Promise((resolve) => {

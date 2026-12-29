@@ -22,7 +22,6 @@ describe("snapshot: images", () => {
     for (const name of ["srcset", "sizes", "loading"]) expect(out.hasAttribute(name), name).toBe(false);
     expect(out.getAttribute("alt")).toBe("a");
     expect(snap.manifest).toContain("http://site.test/big.png");
-    // the live page is untouched
     expect(img.getAttribute("srcset")).toBe("/small.png 1x, /big.png 2x");
   });
 

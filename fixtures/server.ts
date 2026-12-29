@@ -1,12 +1,3 @@
-// The fixture server: test pages on one port, their assets on a second port, so every asset is
-// cross origin on purpose (the capture must never rely on same-origin access to a resource).
-//
-//   node fixtures/server.ts            pages on 47310, assets on 47311
-//   PAGES_PORT=0 ASSETS_PORT=0 ...     any free ports (printed)
-//
-// Pages may write {{ASSETS}}; it is replaced by the assets origin when served. {{ASSETS_LOCALHOST}}
-// is the same server by another loopback name (http://localhost:<assets port>), which a capture
-// must refuse to fetch for a page at 127.0.0.1.
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -35,16 +26,12 @@ const MIME: Record<string, string> = {
 };
 
 export interface FixtureServer {
-  /** e.g. http://127.0.0.1:47310 */
   pagesOrigin: string;
-  /** e.g. http://127.0.0.1:47311 */
   assetsOrigin: string;
-  /** The URL of a fixture page by name, e.g. pageUrl("plain-article"). */
   pageUrl(name: string): string;
   close(): Promise<void>;
 }
 
-/** The fixture page names (fixtures/pages/<name>.html). */
 export function fixturePages(): string[] {
   return readdirSync(pagesDir)
     .filter((f) => f.endsWith(".html"))
@@ -52,7 +39,6 @@ export function fixturePages(): string[] {
     .sort();
 }
 
-/** Resolves a URL path inside dir, or null when it escapes dir or names no file. */
 function resolveInside(dir: string, urlPath: string): string | null {
   let decoded: string;
   try {
@@ -89,7 +75,6 @@ function pagesHandler(assetsOrigin: () => string) {
     }
     const file = resolveInside(pagesDir, path);
     if (file && extname(file) === ".svg") {
-      // an SVG <use> takes its element from a same-origin file only: icon sprites are served here
       res.writeHead(200, { "content-type": MIME[".svg"], "cache-control": "no-store" });
       createReadStream(file).pipe(res);
       return;
@@ -108,9 +93,7 @@ function assetsHandler(req: IncomingMessage, res: ServerResponse): void {
   const file = resolveInside(assetsDir, url.pathname);
   if (!file) return notFound(res);
   res.writeHead(200, {
-    // ?type=<mime> declares another type, as a misconfigured server does (a PNG as text/html)
     "content-type": url.searchParams.get("type") || (MIME[extname(file)] ?? "application/octet-stream"),
-    // fonts and fetch() need CORS across the two ports; images and sheets do not
     "access-control-allow-origin": "*",
     "cache-control": "no-store",
   });

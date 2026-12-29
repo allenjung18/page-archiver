@@ -16,7 +16,6 @@ function rule(css: string): AtRule {
 
 describe("font face keys", () => {
   it("normalize the way a browser reports a face and the way a stylesheet writes it", () => {
-    // what document.fonts says for a rule, against what the rule says
     expect(faceKey({ family: "My Face", weight: "bold", unicodeRange: "U+0-FF, U+131" })).toBe(
       faceKey({ family: `"My Face"`, weight: "700", style: "normal", unicodeRange: "U+0000-00FF,U+0131" }),
     );

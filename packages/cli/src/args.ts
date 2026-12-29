@@ -1,21 +1,15 @@
-// Argument parsing for `pa`, kept apart from index.ts so it can be tested without running.
 import { parseArgs } from "node:util";
 
 export interface SaveArgs {
   url: string;
-  /** -o: the archive alone, to this file. */
   out?: string;
-  /** -d: the capture folder (archive, reader copy, MHTML, PNG, PDF, meta.json). */
   dir?: string;
-  /** --library: the library to save into when neither -o nor -d is given (else $PA_LIBRARY, else ~/Archive/pages). */
   library?: string;
-  /** The extras turned off with --no-reader, --no-mhtml, --no-shot (PNG and PDF), --no-pdf. */
   skip: { reader: boolean; mhtml: boolean; png: boolean; pdf: boolean };
   tags: string[];
   profile?: string;
   waitFor?: string;
   dismiss: string[];
-  /** Click the common consent-manager buttons too (default; --no-default-dismiss turns it off). */
   defaultDismiss: boolean;
   headed: boolean;
 }
@@ -52,7 +46,6 @@ export function parseSaveArgs(argv: string[]): SaveArgs {
   }
   const { values, positionals } = parsed;
   if (positionals.length !== 1) throw new UsageError(`save takes exactly one URL\n${SAVE_USAGE}`);
-  // an empty -d "" or --library "" would quietly fall through to the default library
   const empty = (["out", "dir", "library", "profile", "wait-for"] as const).find((k) => values[k] === "");
   if (empty) throw new UsageError(`--${empty} needs a value, not an empty string\n${SAVE_USAGE}`);
   const targets = (["out", "dir", "library"] as const).filter((k) => values[k] !== undefined);
@@ -84,7 +77,6 @@ export function parseSaveArgs(argv: string[]): SaveArgs {
   return args;
 }
 
-/** --library and the filters list and search share. */
 const LIBRARY_OPTIONS = { library: { type: "string" } } as const;
 const FILTER_OPTIONS = {
   site: { type: "string" },
@@ -158,7 +150,6 @@ function parse<O extends Record<string, { type: "string" | "boolean"; multiple?:
   } catch (err) {
     throw new UsageError(`${(err as Error).message}\n${LIBRARY_USAGE[command]}`);
   }
-  // an empty --library "" would quietly fall through to $PA_LIBRARY or ~/Archive/pages
   const empty = Object.entries(parsed.values as Record<string, unknown>).find(([, v]) => v === "");
   if (empty) throw new UsageError(`--${empty[0]} needs a value, not an empty string\n${LIBRARY_USAGE[command]}`);
   return parsed;
@@ -177,7 +168,6 @@ function filters(command: "list" | "search", values: { [k: string]: string | boo
   return out;
 }
 
-/** The arguments of list, search, tag, open, reindex and import. */
 export function parseLibraryArgs(command: LibraryArgs["command"], argv: string[]): LibraryArgs {
   const usage = LIBRARY_USAGE[command];
   switch (command) {
@@ -237,15 +227,12 @@ export function parseLibraryArgs(command: LibraryArgs["command"], argv: string[]
 
 export interface ServeArgs {
   library?: string;
-  /** 0: any free port. Unset: the server's default. */
   port?: number;
-  /** Open the UI in the default browser once the server listens (--no-open: do not). */
   open: boolean;
 }
 
 export const SERVE_USAGE = "usage: pa serve [--port <n>] [--no-open] [--library <dir>]";
 
-/** The arguments of serve. */
 export function parseServeArgs(argv: string[]): ServeArgs {
   let parsed;
   try {

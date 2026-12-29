@@ -1,7 +1,3 @@
-// The Chrome extension end to end, in a real Chromium with only this extension loaded (a
-// throwaway profile; see extension.ts): the popup saves a fixture page into a test library
-// through the library server, and with no server running the same save downloads archive.html,
-// which must pass the offline assertion and look like the live page.
 import { readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
@@ -14,10 +10,8 @@ import { launchWithExtension } from "./extension.ts";
 import { screenshotLive, settle } from "./live.ts";
 import { openOffline } from "./offline.ts";
 
-/** At most this fraction of pixels may differ between the live page and its archive. */
 const MAX_DIFF = 0.01;
 
-/** A local port nothing listens on (bound, then let go). */
 async function closedPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = createServer();
@@ -55,7 +49,6 @@ test("the popup saves a fixture page into the library through the server, with i
     expect(html, "no script survives").not.toMatch(/<script/i);
     expect(verifyStamp(html), "the stamp matches the file").toBe(true);
     expect(readStamp(html)["source-url"]).toBe(url);
-    // the import chain's cycle is the only warning, as for a capture by `pa save`
     const meta = JSON.parse(readFileSync(server.library.pathOf(saved, "meta.json"), "utf8")) as { warnings: string[] };
     expect(meta.warnings).toEqual([expect.stringMatching(/css\/shared\/type\.css: @import \S+\/css\/chain\/main\.css is a cycle; dropped$/)]);
 
@@ -63,7 +56,6 @@ test("the popup saves a fixture page into the library through the server, with i
     expect(opened.blocked, "requests the archive made").toEqual([]);
     expect(opened.violations, "CSP violations the archive raised").toEqual([]);
 
-    // "Open in library" opens the reader UI; the popup opened again still says it is saved
     const [library] = await Promise.all([ext.context.waitForEvent("page"), popup.locator("#open").click()]);
     await expect(library).toHaveURL(server.url);
     await popup.close();
@@ -79,8 +71,6 @@ test("the popup saves a fixture page into the library through the server, with i
 // eslint-disable-next-line no-empty-pattern -- Playwright wants a destructuring pattern to see this test uses no fixture
 test("the popup saves the page as the tab had it, not as the server would fetch it", async ({}, testInfo) => {
   test.setTimeout(120_000);
-  // a loopback page that writes its text from this tab's sessionStorage: a fresh load (the
-  // server's own fetch, in its own browser) has none, and shows "no note"
   const origin = createHttpServer((_req, res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end(
@@ -118,19 +108,15 @@ test("the popup saves the page as the tab had it, not as the server would fetch 
   }
 });
 
-/** Occurrences of `needle` in `hay`. */
 const count = (hay: string, needle: string | RegExp) => hay.split(needle).length - 1;
 
-/** What each downloaded archive must hold besides opening offline (the same as offline.spec.ts asks of a capture). */
 const CHECKS: Record<string, (html: string) => void> = {
   "web-fonts": (html) => {
-    // only the loaded latin face, and of its src list only the woff2 the page fetched
     expect(count(html, /@font-face\s*\{/)).toBe(1);
     expect(count(html, "data:font/woff2;base64,")).toBe(1);
     expect(html).not.toContain("data:font/woff;base64,");
   },
   iframes: (html) => {
-    // every frame, the cross-origin ones and the one two deep included, is in the file as srcdoc
     expect(html).not.toMatch(/<iframe[^>]*\ssrc=/);
     expect(html).not.toContain("data-page-archiver-frame");
     expect(html).toContain("Rendered by the frame's own script.");

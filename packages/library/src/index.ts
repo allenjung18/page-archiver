@@ -1,5 +1,3 @@
-// The library: <root>/YYYY/MM/<slug>-<id>/ capture folders and library.db, the SQLite FTS5
-// index rebuilt from them.
 export { ensureIndex, FTS_COLUMNS, indexEntry, openIndex, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags, type RebuildReport } from "./db.ts";
 export {
   captureFolder,

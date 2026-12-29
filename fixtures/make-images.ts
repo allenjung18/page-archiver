@@ -1,6 +1,3 @@
-// Writes the fixture images (deterministic gradients, each with a distinct hue so a wrong or
-// missing image shows up in a screenshot diff). Run once with `npm run fixtures:images`; the
-// PNGs are committed.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
@@ -17,7 +14,6 @@ export function gradient(width: number, height: number, hue: number): Buffer {
       png.data[i + 1] = g;
       png.data[i + 2] = b;
       png.data[i + 3] = 255;
-      // a 1px diagonal so scaling and offsets are visible
       if (Math.abs(x * (height / width) - y) < 1) png.data.fill(255, i, i + 3);
     }
   }

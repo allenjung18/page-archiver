@@ -1,6 +1,3 @@
-// Proves the offline harness itself can see what offline.spec.ts asserts is absent: a request
-// to the network, a CSP violation, a script. Without this, "zero blocked, zero violations"
-// could be a harness that never looks.
 import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { PNG } from "pngjs";
@@ -10,10 +7,9 @@ import { openOffline } from "./offline.ts";
 
 const dataPng = `data:image/png;base64,${gradient(64, 32, 120).toString("base64")}`;
 
-/** A PNG of seeded noise: large and incompressible, so Chromium decodes it off the main thread. */
 function noisePng(width: number, height: number): Buffer {
   const png = new PNG({ width, height });
-  let x = 2463534242; // xorshift32: no short cycles in the low bits, so nothing compresses
+  let x = 2463534242;
   for (let i = 0; i < png.data.length; i += 4) {
     x ^= x << 13;
     x ^= x >>> 17;
@@ -72,9 +68,6 @@ test("without the CSP, a network reference is caught by the route as a blocked r
   expect(opened.blocked).toEqual([`image ${ASSETS_ORIGIN}/img/hero.png`]);
 });
 
-// An archive opened from disk (file:) or from pa serve (127.0.0.1) is a secure context, and some
-// requests are made only from one: an attributionsrc's. A harness serving the archive from a
-// host that is not one would never see them.
 test("the archive is a secure context, so a request made only from one is caught", async ({ browser }, testInfo) => {
   const file = testInfo.outputPath("attribution.html");
   writeFileSync(file, page(`<img src="${dataPng}" width="64" height="32" alt="" attributionsrc="${ASSETS_ORIGIN}/attribution/register">`));
@@ -84,8 +77,6 @@ test("the archive is a secure context, so a request made only from one is caught
   expect(opened.blocked).toContain(`other ${ASSETS_ORIGIN}/attribution/register`);
 });
 
-// Found on a real product page: large decoding="async" images below the fold were in the archive
-// but not yet painted when the full-page screenshot was taken, so they came out blank.
 test("large decoding=async images below the fold are in the screenshot", async ({ browser }, testInfo) => {
   const noise = `data:image/png;base64,${noisePng(1400, 1000).toString("base64")}`;
   const images = Array.from(
@@ -101,7 +92,6 @@ test("large decoding=async images below the fold are in the screenshot", async (
     },
   });
   const shot = PNG.sync.read(opened.screenshot);
-  // the noise never reaches 255 in any channel, the page background is white
   const blank = tops.filter((top) => {
     const o = ((top + 100) * shot.width + 100) * 4;
     return shot.data[o] === 255 && shot.data[o + 1] === 255 && shot.data[o + 2] === 255;

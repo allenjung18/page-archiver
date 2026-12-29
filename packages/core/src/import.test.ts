@@ -49,7 +49,6 @@ describe("importHtml", () => {
       sha256: a.sha256,
     });
     expect(a.meta.warnings[0]).toBe("imported from kelp.html (SingleFile)");
-    // the file's name is in meta.json only: the stamped bytes are the same under any name
     expect(a.html).not.toContain("kelp.html");
     expect(importHtml(SAVE, { id: "abcdefabcdef", source: "renamed.html" }).sha256).toBe(a.sha256);
     expect(a.meta.warnings[1]).toMatch(/^removed 1 script elements and 2 script attributes$/);
@@ -72,7 +71,6 @@ describe("importHtml", () => {
 });
 
 describe("importHtml of an archive page-archiver made (the Chrome extension's)", () => {
-  /** An archive stamped as assemble() stamps one. */
   function ours(body = "<p>Captured text, long enough to read.</p>"): string {
     const doc = parseDocument(`<!doctype html><title>Ours</title>${body}`);
     stamp(doc, { sourceUrl: "https://made.test/p", capturedAt: new Date("2026-10-20T08:00:00Z"), toolVersion: "0.1.0", warnings: ["x.png: fetch failed (HTTP 404); set aside"] });
@@ -91,7 +89,6 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     expect(a.meta.warnings).toEqual(["x.png: fetch failed (HTTP 404); set aside"]);
     expect(JSON.parse(readStamp(a.html)["warnings"]!)).toEqual(a.meta.warnings);
     expect(verifyStamp(a.html)).toBe(true);
-    // nothing changed, so the import is the same bytes
     expect(a.html).toBe(ours());
   });
 
@@ -110,14 +107,12 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
   it("prefers its own intact stamp to a SingleFile comment the page carried, and SingleFile's to a stamp edited since", () => {
     expect(readSavedHeader(SAVE)).toMatchObject({ tool: "singlefile", url: "https://example.org/notes/kelp#top" });
     expect(readSavedHeader("<!doctype html><p>x")).toBeNull();
-    // a page that is itself a SingleFile save (hosted on the web), archived by page-archiver
     const quoting = ours(`<!--\n Page saved with SingleFile\n url: https://elsewhere.test/\n saved date: 2001-01-01T00:00:00Z\n--><p>Quoted.</p>`);
     expect(quoting).toContain("Page saved with SingleFile");
     expect(readSavedHeader(quoting)).toMatchObject({ tool: "page-archiver", url: "https://made.test/p", savedAt: new Date("2026-10-20T08:00:00Z") });
     const a = importHtml(quoting, { reader: false });
     expect(a.meta).toMatchObject({ url: "https://made.test/p", capturedAt: "2026-10-20T08:00:00.000Z" });
     expect(a.meta.warnings).toEqual(["x.png: fetch failed (HTTP 404); set aside"]);
-    // the same bytes changed after the stamp (re-saved by SingleFile): SingleFile's header wins
     expect(readSavedHeader(quoting.replace("Quoted.", "Edited."))).toMatchObject({ tool: "singlefile", url: "https://elsewhere.test/" });
   });
 });

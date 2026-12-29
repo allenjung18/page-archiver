@@ -1,6 +1,3 @@
-// `pa save <url> -d <dir>` end to end: the folder holds the archive, the reader copy, the MHTML
-// copy, a full-page PNG and PDF, and a meta.json that validates against META_SCHEMA. The reader
-// copy and the MHTML copy each open with the network gone.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -26,9 +23,7 @@ interface Article {
   site: string;
   lang: string;
   canonicalUrl: string | null;
-  /** A sentence of the article's body. */
   sentence: string;
-  /** Page furniture that is not the article. */
   junk: string[];
 }
 
@@ -53,7 +48,6 @@ const ARTICLES: Record<string, Article> = {
   },
 };
 
-/** Opens an MHTML file in Chromium with the network cut off; what it shows and what it asked for. */
 async function openMhtml(browser: Browser, file: string) {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
   await context.setOffline(true);
@@ -121,7 +115,6 @@ for (const [name, expected] of Object.entries(ARTICLES)) {
     await test.step("the reader copy reads cleanly, offline, under the archive CSP", async () => {
       const reader = readFileSync(file("reader.html"), "utf8");
       expect(reader).not.toMatch(/<script|<link|\son[a-z]+=|javascript:/i);
-      // its images are the archive's data: URIs, not links back to the site
       expect(reader).not.toContain(ASSETS_ORIGIN);
       expect(reader).toContain(`<meta name="page-archiver:source-url" content="${url}">`);
       let seen: { h1: string; byline: string | null; text: string; images: number[] } | undefined;
@@ -143,7 +136,6 @@ for (const [name, expected] of Object.entries(ARTICLES)) {
       for (const junk of expected.junk) expect(seen!.text).not.toContain(junk);
       expect(seen!.images.length).toBeGreaterThan(0);
       for (const w of seen!.images) expect(w).toBeGreaterThan(0);
-      // the article's own heading is not repeated under the reader header
       expect(seen!.text).not.toContain(expected.title);
     });
 
@@ -170,7 +162,6 @@ for (const [name, expected] of Object.entries(ARTICLES)) {
     await test.step("the PNG is the full page and the PDF is a PDF", async () => {
       const png = PNG.sync.read(readFileSync(file("shot.png")));
       expect(png.width).toBe(VIEWPORT.width);
-      // the whole page, not the first screen: as tall as the page itself, measured on a live load
       const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
       const live = await context.newPage();
       await live.goto(url, { waitUntil: "load" });

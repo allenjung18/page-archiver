@@ -1,5 +1,3 @@
-// The sanitizer table: attribute by attribute and element by element, what is stripped and what
-// stays. A row added here is a rule; a row changed here is a decision.
 import { describe, expect, it } from "vitest";
 import { allElements, getAttr, parseDocument, serializeDocument } from "./dom.ts";
 import { isScriptUrl, sanitizeDocument, sanitizeHtml } from "./sanitize.ts";
@@ -7,7 +5,6 @@ import { isScriptUrl, sanitizeDocument, sanitizeHtml } from "./sanitize.ts";
 type AttrRow = [element: string, attribute: string, value: string, kept: boolean];
 
 const ATTRIBUTES: AttrRow[] = [
-  // event handlers: every on* goes, whatever the element or case
   ["div", "onclick", "alert(1)", false],
   ["body", "onload", "init()", false],
   ["img", "onerror", "x()", false],
@@ -15,7 +12,6 @@ const ATTRIBUTES: AttrRow[] = [
   ["svg", "onload", "x()", false],
   ["div", "ONCLICK", "x()", false],
   ["div", "onanimationstart", "x()", false],
-  // javascript: and vbscript: URLs go, however they are disguised
   ["a", "href", "javascript:alert(1)", false],
   ["a", "href", "JavaScript:alert(1)", false],
   ["a", "href", "  javascript:alert(1)", false],
@@ -29,17 +25,14 @@ const ATTRIBUTES: AttrRow[] = [
   ["blockquote", "cite", "javascript:x()", false],
   ["object", "data", "javascript:x()", false],
   ["a", "ping", "https://tracker.example/p", false],
-  // an attribution request, made on load (an <img>) or on a click (an <a>), from any secure context
   ["img", "attributionsrc", "https://tracker.example/a", false],
   ["img", "attributionsrc", "", false],
   ["a", "attributionsrc", "https://tracker.example/a", false],
   ["img", "ATTRIBUTIONSRC", "https://tracker.example/a", false],
-  // a data: document in a frame or plugin can carry script
   ["iframe", "src", "data:text/html,<script>alert(1)</script>", false],
   ["iframe", "src", " DATA:text/html;base64,PHNjcmlwdD4=", false],
   ["embed", "src", "data:image/svg+xml,<svg onload='x()'/>", false],
   ["object", "data", "data:text/html;base64,PHNjcmlwdD4=", false],
-  // ordinary URLs and everything else stay
   ["a", "href", "https://example.com/page", true],
   ["a", "href", "#section-2", true],
   ["a", "href", "mailto:someone@example.com", true],

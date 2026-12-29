@@ -38,7 +38,6 @@ describe("form state", () => {
     expect(o("a").textContent).toBe("new <text>");
     expect(Array.from(o("s").querySelectorAll("option")).map((x) => x.hasAttribute("selected"))).toEqual([false, true]);
     expect(o("d").hasAttribute("open")).toBe(true);
-    // the live page is untouched
     expect($<HTMLInputElement>("t").getAttribute("value")).toBe("old");
   });
 
@@ -80,7 +79,7 @@ describe("canvas", () => {
     const BLANK = "data:image/png;base64,BLANK";
     const proto = HTMLCanvasElement.prototype;
     const original = proto.toDataURL;
-    proto.toDataURL = () => BLANK; // every fresh canvas of this size encodes to the same PNG
+    proto.toDataURL = () => BLANK;
     try {
       const c = document.createElement("canvas");
       c.width = 300;
@@ -152,7 +151,6 @@ describe("shadow DOM", () => {
   it("writes an open shadow root as a declarative template inside its host, frozen like the page", () => {
     document.body.innerHTML = `<my-card id="h"><span slot="t">light</span></my-card>`;
     const root = document.getElementById("h")!.attachShadow({ mode: "open", delegatesFocus: true });
-    // happy-dom does not keep the init's delegatesFocus; a browser does
     Object.defineProperty(root, "delegatesFocus", { value: true });
     root.innerHTML = `<style>b { color: red; }</style><b>shadow</b><slot name="t"></slot><input id="in">`;
     (root.getElementById("in") as HTMLInputElement).value = "typed in shadow";

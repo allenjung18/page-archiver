@@ -21,7 +21,6 @@ const snap: Snapshot = {
   warnings: [],
 };
 
-/** A tab with one frame whose content script answers with `snap`. */
 function env(opts: { serverUp: boolean; url?: string; html?: string; responses?: Record<string, (init?: RequestInit) => Response> }) {
   const api: ContentApi = {
     mark: () => [],
@@ -114,7 +113,6 @@ describe("saveTab", () => {
   });
 
   it("follows a redirect only without the reader's cookies", async () => {
-    // a same-site image that redirects (to another site): the fetch with cookies does not follow it
     const moved = (init?: RequestInit) => {
       if (init?.redirect === "manual") {
         const res = new Response(null, { status: 200 });

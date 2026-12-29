@@ -1,14 +1,5 @@
-// Which hosts a capture may fetch a page's resources from itself. Whatever fetches from outside
-// the page (core's capture fallback, run from Node; the extension's service worker, whose host
-// permission covers every address) is outside the browser's own private-network checks, so
-// without these rules a page could name a resource on the reader's own machine (`pa serve` at
-// 127.0.0.1:47320, whose page carries its write token) or local network (a router, a cloud
-// metadata address) and have the response inlined into its archive.
-
-/** The kind of address a host names when it is not a public one. */
 export type HostClass = "loopback" | "private network" | "link-local" | "unspecified";
 
-/** A URL hostname's class (as `new URL()` writes it: lowercase, IPv4 dotted, IPv6 bracketed), or null when public. */
 export function hostClass(hostname: string): HostClass | null {
   const name = hostname.replace(/\.$/, "").toLowerCase();
   if (name === "localhost" || name.endsWith(".localhost")) return "loopback";
@@ -18,7 +9,6 @@ export function hostClass(hostname: string): HostClass | null {
   if (!g) return null;
   if (g.every((x) => x === 0)) return "unspecified";
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return "loopback";
-  // an IPv4-mapped address (::ffff:a.b.c.d) is the IPv4 address it maps
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return ipv4Class(g[6]! >> 8, g[6]! & 0xff);
   if ((g[0]! & 0xfe00) === 0xfc00) return "private network";
   if ((g[0]! & 0xffc0) === 0xfe80) return "link-local";
@@ -33,7 +23,6 @@ function ipv4Class(a: number, b: number): HostClass | null {
   return null;
 }
 
-/** A bracketed IPv6 hostname's eight groups, or null. */
 function ipv6Groups(name: string): number[] | null {
   if (!name.startsWith("[") || !name.endsWith("]")) return null;
   const halves = name.slice(1, -1).split("::");
@@ -59,18 +48,11 @@ function parse(url: string): URL | null {
 
 const port = (u: URL) => u.port || (u.protocol === "https:" ? "443" : "80");
 
-/** Whether `u` reaches the library server at `server`: same scheme and port, and the same host or both loopback. */
 function isServer(u: URL, server: URL): boolean {
   if (u.protocol !== server.protocol || port(u) !== port(server)) return false;
   return u.hostname === server.hostname || (hostClass(u.hostname) === "loopback" && hostClass(server.hostname) === "loopback");
 }
 
-/**
- * Why the resource at `target` is not fetched for the page at `page`, or null when it may be.
- * A loopback, private-network, link-local or unspecified address is refused unless it is the
- * page's own host (a page served from the reader's machine keeps its assets on another port);
- * the library server (`server`) is refused, by any loopback name, unless it is the page itself.
- */
 export function refusal(target: string, page: string, server?: string): string | null {
   const t = parse(target);
   const p = parse(page);

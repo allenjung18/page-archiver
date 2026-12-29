@@ -95,8 +95,6 @@ describe("settle", () => {
   });
 
   it("goes ahead with a warning when a web font starts loading and never answers", async () => {
-    // the page's own globals, for the functions settle runs in it: one screen, no images, and a
-    // font whose request never ends, so document.fonts.ready never settles
     vi.stubGlobal("window", { innerHeight: 800, scrollTo: () => undefined });
     vi.stubGlobal("document", { documentElement: { scrollHeight: 800 }, fonts: { ready: new Promise(() => undefined) }, images: [] });
     vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 16));

@@ -20,7 +20,6 @@ describe("extractReader", () => {
     expect(view.excerpt).toMatch(/^For forty years the keeper wrote one line a night/);
     expect(view.textContent).toContain("I rang the bell all night.");
     expect(view.content).toContain(`src="${ASSETS}/img/figure.png"`);
-    // links resolve against the page
     expect(view.content).toContain(`href="http://pages.test/other.html"`);
   });
 
@@ -33,7 +32,6 @@ describe("extractReader", () => {
     expect(view.lang).toBe("en-GB");
     expect(view.excerpt).toBe("Why the inner basin floods twice a year, and what the harbour board plans to do about it.");
     expect(view.textContent).toContain("the public gallery is open");
-    // the masthead, the related stories and the footer are not the article
     for (const junk of ["Subscribe now", "Related stories", "A record crab season", "Privacy"]) expect(view.textContent).not.toContain(junk);
   });
 

@@ -3,12 +3,6 @@ import type { Browser, Page } from "@playwright/test";
 import { ARCHIVE_CSP } from "@page-archiver/core";
 import { VIEWPORT } from "./env.ts";
 
-/**
- * Where the archive is served from inside the offline context. A `.localhost` host, so the page is
- * a secure context as an archive opened from disk (file:) or from `pa serve` (127.0.0.1) is: a
- * request Chromium makes only from one (an `attributionsrc` attribution request) is made here too,
- * and caught. The context is offline, so it never reaches a real server either.
- */
 export const ARCHIVE_URL = "http://archive.localhost/archive.html";
 
 export interface CspViolation {
@@ -18,21 +12,11 @@ export interface CspViolation {
 }
 
 export interface OfflineOpen {
-  /** Every request the archive made that was not the document itself (data: URLs never get here). */
   blocked: string[];
-  /** Every securitypolicyviolation event the archive raised. */
   violations: CspViolation[];
-  /** Full-page PNG of the archive as rendered offline. */
   screenshot: Buffer;
 }
 
-/**
- * Opens an archive file the way the library will serve it, with the network cut off twice over:
- * the context is offline, and a route aborts every request except the document. The archive is
- * served under ARCHIVE_CSP, so a reference to the network is also a CSP violation.
- * `csp: false` drops the header, which lets the harness's own spec prove the route side alone.
- * `inspect` runs against the loaded page before the screenshot.
- */
 export async function openOffline(
   browser: Browser,
   archiveFile: string,
@@ -71,11 +55,8 @@ export async function openOffline(
     await page.waitForLoadState("networkidle");
     await page.evaluate(async () => {
       await document.fonts.ready;
-      // decoding="async" images below the fold may not be painted yet: a full-page screenshot
-      // would show them blank although the archive has them
       const decodes = [...document.images].map((img) => img.decode().catch(() => undefined));
       await Promise.race([Promise.all(decodes), new Promise((r) => setTimeout(r, 5_000))]);
-      // two frames, so late violation events are dispatched before we read them
       for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
     });
     if (opts.inspect) await opts.inspect(page);

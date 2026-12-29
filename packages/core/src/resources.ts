@@ -1,6 +1,3 @@
-// The archive's one way to get a resource's bytes: the recorder first, then (on a miss) a fetch
-// through the browser context so the page's cookies still apply. Every failure is a warning,
-// never a failed capture. Results are cached, so a URL used twice is read once.
 import { MB, type Recorder } from "./recorder.ts";
 
 export interface Resource {
@@ -9,13 +6,10 @@ export interface Resource {
   bytes: Uint8Array;
 }
 
-/** Fetches what the recorder did not see (Playwright's context.request in a capture). */
 export type FallbackFetch = (url: string) => Promise<{ status: number; mime: string; bytes: Uint8Array }>;
 
 export interface Resolver {
-  /** The resource's bytes, or null (and a warning) when it cannot be had. */
   get(url: string): Promise<Resource | null>;
-  /** Warnings collected so far, one line each. */
   warnings: string[];
   stats: { recorded: number; fetched: number; failed: number; reused: number };
 }
@@ -24,7 +18,6 @@ export interface ResolverOptions {
   recorder: Pick<Recorder, "get">;
   fallback?: FallbackFetch;
   resourceCap?: number;
-  /** Recorded and fetched bytes together never exceed this. */
   totalCap?: number;
 }
 

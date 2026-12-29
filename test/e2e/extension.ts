@@ -1,6 +1,3 @@
-// The Chrome extension in a real Chromium: a persistent context in a throwaway profile under the
-// system temp folder, with only the built extension (packages/extension/dist/unpacked) loaded.
-// Downloads go to a folder inside that profile, never to the user's own Downloads.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +6,6 @@ import { chromium, type BrowserContext, type Page, type Worker } from "@playwrig
 import type { Chrome } from "../../packages/extension/src/chrome.ts";
 import { VIEWPORT } from "./env.ts";
 
-/** The extension API as the service worker sees it (evaluate() runs these functions there). */
 export interface DownloadItem {
   id: number;
   state: "in_progress" | "interrupted" | "complete";
@@ -22,18 +18,12 @@ export const EXTENSION_DIR = fileURLToPath(new URL("../../packages/extension/dis
 
 export interface ExtensionBrowser {
   context: BrowserContext;
-  /** The extension's service worker. */
   worker: Worker;
   extensionId: string;
-  /** Where the profile sends downloads. */
   downloads: string;
-  /** The tab id Chrome gave a page of this context. */
   tabId(page: Page): Promise<number>;
-  /** Opens the popup in a tab of its own, aimed at tabId. */
   openPopup(tabId: number): Promise<Page>;
-  /** Points the extension at a library server (an origin with a trailing slash). */
   setServer(url: string): Promise<void>;
-  /** Waits for a download the extension started to finish; its file's absolute path. */
   downloaded(downloadId: number): Promise<string>;
   close(): Promise<void>;
 }
@@ -51,7 +41,6 @@ export async function launchWithExtension(): Promise<ExtensionBrowser> {
   let context: BrowserContext | undefined;
   try {
     context = await chromium.launchPersistentContext(profile, {
-      // the full Chromium build: the headless shell cannot load extensions
       channel: "chromium",
       headless: true,
       viewport: VIEWPORT,

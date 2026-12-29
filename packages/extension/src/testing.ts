@@ -1,4 +1,3 @@
-// Fakes for the extension's unit tests (never bundled: nothing the build reaches imports it).
 import type { StorageArea } from "./chrome.ts";
 
 export function memoryStore(initial: Record<string, unknown> = {}): StorageArea & { data: Record<string, unknown> } {

@@ -5,8 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import { openLibrary, type Library } from "./library.ts";
 
-// scanLibrary as it is, with a hook that runs when it is called: what the index's connection was
-// doing then, and a stand-in for another process changing the folders after the scan
 const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void) }));
 vi.mock("./layout.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("./layout.ts")>();
@@ -61,7 +59,6 @@ describe("rebuilding the index", () => {
     const late = await lib.importFile(f);
     const gone = lib.search("quillet")[0]!;
     probe.after = (result) => {
-      // the scan missed the late page (it was written after), and still saw the removed one
       result.entries = result.entries.filter((e) => e.dir !== late.dir);
       renameSync(join(lib.root, gone.dir), join(lib.root, `.deleting-${gone.id}-1`));
     };

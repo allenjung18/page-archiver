@@ -42,7 +42,6 @@ describe("the service worker", () => {
     const msg = { type: "page-archiver:save", tabId: 3, tags: ["x"] };
     const answer = await new Promise((resolve) => expect(f.fire("message", msg, { id: "extid", url: "chrome-extension://extid/popup.html?tab=3" }, resolve)).toEqual([true]));
     expect(answer).toMatchObject({ kind: "saved", warnings: ["x"] });
-    // a content script (its sender is the page) and another extension get no answer
     expect(f.fire("message", msg, { id: "extid", url: "https://evil.test/", tab: { id: 1 } }, () => undefined)).toEqual([undefined]);
     expect(f.fire("message", msg, { id: "other", url: "chrome-extension://other/x.html" }, () => undefined)).toEqual([undefined]);
     expect(f.fire("message", { type: "page-archiver:save", tabId: "3", tags: [] }, { id: "extid", url: "chrome-extension://extid/popup.html" }, () => undefined)).toEqual([undefined]);

@@ -1,18 +1,9 @@
-// The frame tree, captured recursively. Playwright reaches every frame from Node, cross-origin
-// ones included (no CORS: the browser's protocol, not page script), so each frame is snapshotted in
-// its own document. Before a frame is snapshotted, each of its child frames' <iframe> elements is
-// marked with an id, so the parent's frozen HTML says which element each child goes into. Each
-// child becomes its own sanitized, inlined document, written into the <iframe> as srcdoc.
-// Nesting deeper than MAX_FRAME_DEPTH is left empty, with a warning.
 import type { Snapshot } from "@page-archiver/serializer";
 
-/** Frames nested deeper than this (the top document is depth 0) are left empty. */
 export const MAX_FRAME_DEPTH = 5;
 
-/** Marks a live <iframe> with the id of the frame inside it; removed from the archive. */
 export const FRAME_ATTRIBUTE = "data-page-archiver-frame";
 
-/** The slice of a Playwright Frame used here (a fake satisfies it in tests). */
 export interface FrameLike {
   url(): string;
   childFrames(): FrameLike[];
@@ -23,7 +14,6 @@ export interface FrameCapture {
   snap: Snapshot;
   url: string;
   depth: number;
-  /** Child frames by the id on their element. null: not captured (too deep, or it failed). */
   children: Map<string, FrameCapture | null>;
 }
 
@@ -32,7 +22,6 @@ export interface FrameOptions {
   warn(message: string): void;
 }
 
-/** Snapshots `frame` and, recursively, every frame inside it. */
 export async function snapshotFrames<F extends FrameLike>(
   frame: F,
   snap: (frame: F) => Promise<Snapshot>,

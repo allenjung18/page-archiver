@@ -1,13 +1,9 @@
-// The reader copy: Mozilla Readability run over the frozen archive (scripts already gone, images
-// already data: URIs), written as reader.html, a plain page of the article's text and images
-// that is as self-contained as the archive itself.
 import { Readability } from "@mozilla/readability";
 import { JSDOM, VirtualConsole } from "jsdom";
 import type { DefaultTreeAdapterTypes as T } from "parse5";
 import { allElements, detach, getAttr, parseDocument, removeAttr, serializeDocument, setAttr, tokens, type Element } from "../dom.ts";
 import { sanitizeHtml } from "../sanitize.ts";
 
-/** The file name of the reader copy inside a capture's folder. */
 export const READER_FILE = "reader.html";
 
 export interface ReaderView {
@@ -18,19 +14,14 @@ export interface ReaderView {
   lang: string | null;
   dir: string | null;
   publishedTime: string | null;
-  /** The article as Readability cleaned it: an HTML fragment. */
   content: string;
-  /** The article's text, tags removed (what the library indexes). */
   textContent: string;
 }
 
-/** Where an archive image's data: URI stands while Readability works; restored in its output. */
 const IMAGE_TOKEN = "page-archiver-image:";
-/** What Readability's lazy-image fix takes for an image URL in another attribute. */
 const IMAGE_URL = /\.(jpg|jpeg|png|webp)/i;
 const IMAGE_TAGS = new Set(["img", "picture", "figure", "source"]);
 
-/** A shadow root's declarative <template> replaced by its content, so its text is article text. */
 function flattenShadowRoot(template: Element): void {
   const parent = template.parentNode;
   if (!parent) return;
@@ -39,13 +30,6 @@ function flattenShadowRoot(template: Element): void {
   parent.childNodes.splice(parent.childNodes.indexOf(template), 1, ...kids);
 }
 
-/**
- * The archive made ready for Readability: styles gone (jsdom would parse their CSS for nothing),
- * shadow roots flattened into their hosts, other templates gone, and images made safe from
- * Readability's lazy-image fix, which would otherwise write a data-src URL over the inlined
- * src (a network link in the reader copy) or drop a small data: src. Each data: src is swapped
- * for a token, kept in `images`.
- */
 function prepareForReader(html: string): { html: string; images: string[] } {
   const doc = parseDocument(html);
   const images: string[] = [];
@@ -70,7 +54,6 @@ function prepareForReader(html: string): { html: string; images: string[] } {
   return { html: serializeDocument(doc), images };
 }
 
-/** Readability's output with each image token put back as its data: URI. */
 function restoreImages(content: string, images: readonly string[]): string {
   return content.replace(new RegExp(`${IMAGE_TOKEN}(\\d+)`, "g"), (m, n: string) => {
     const uri = images[Number(n)];
@@ -83,13 +66,7 @@ const clean = (s: string | null | undefined): string | null => {
   return t ? t : null;
 };
 
-/**
- * Readability over an archive's HTML. `url` is the page's address (relative links resolve
- * against it). Null when Readability finds no article in the page.
- */
 export function extractReader(html: string, url: string): ReaderView | null {
-  // jsdom never runs the page's scripts or loads its resources unless told to; its console
-  // (CSS it cannot parse, and the like) goes nowhere
   const prepared = prepareForReader(html);
   const dom = new JSDOM(prepared.html, { url, virtualConsole: new VirtualConsole() });
   try {
@@ -115,7 +92,6 @@ export function extractReader(html: string, url: string): ReaderView | null {
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
-/** Typography for the reader copy; light and dark follow the reader's system setting. */
 export const READER_CSS = `
 :root { color-scheme: light dark; --bg: #fbfaf7; --fg: #1d1b16; --muted: #6b6455; --rule: #e2ddd0; --link: #1f5fa8; }
 @media (prefers-color-scheme: dark) { :root { --bg: #17171a; --fg: #e8e6e1; --muted: #a29d92; --rule: #33322f; --link: #8fbaf0; } }
@@ -136,12 +112,10 @@ a { color: var(--link); }
 `.trim();
 
 export interface ReaderPageInfo {
-  /** The page's address, linked from the header. */
   url: string;
   capturedAt: Date;
 }
 
-/** reader.html: the article in a plain, script-free page with the reader stylesheet. */
 export function renderReader(view: ReaderView, info: ReaderPageInfo): string {
   const attrs = [view.lang ? ` lang="${esc(view.lang)}"` : "", view.dir ? ` dir="${esc(view.dir)}"` : ""].join("");
   const when = info.capturedAt.toISOString();
@@ -160,6 +134,5 @@ export function renderReader(view: ReaderView, info: ReaderPageInfo): string {
     `<p class="pa-source"><a href="${esc(info.url)}">${esc(info.url)}</a> &middot; saved <time datetime="${esc(when)}">${esc(when.slice(0, 10))}</time></p>`,
   ].filter(Boolean).join("\n");
   const page = `<!doctype html>\n<html${attrs}>\n<head>\n${head}\n</head>\n<body>\n<article class="pa-reader">\n<header>\n${header}\n</header>\n<div class="pa-content">\n${view.content}\n</div>\n</article>\n</body>\n</html>\n`;
-  // the content came from a sanitized archive; sanitizing the finished page again costs little
   return sanitizeHtml(page);
 }

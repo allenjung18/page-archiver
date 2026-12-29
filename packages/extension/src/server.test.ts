@@ -7,7 +7,6 @@ const T1 = "a".repeat(48);
 const T2 = "b".repeat(48);
 const upload = { url: "https://site.test/p", html: "<!doctype html><p>x", tags: ["t"] };
 
-/** A stand-in for `pa serve`: its page carries `token`; saves need it. */
 function fakeServer(state: { token: string; down?: boolean; status?: number }) {
   const calls: Array<{ url: string; auth: string | null; body?: unknown }> = [];
   const fetchFn: Fetch = async (url, init) => {
@@ -44,7 +43,7 @@ describe("deliver", () => {
     expect(s.calls[1]!.body).toEqual(upload);
     expect(store.data[TOKEN_KEY]).toBe(T1);
     await deliver(s.fetchFn, store, upload);
-    expect(s.calls.map((c) => c.url)).toHaveLength(3); // no second pairing
+    expect(s.calls.map((c) => c.url)).toHaveLength(3);
   });
 
   it("pairs again when the token is refused (the server restarted), and uses the server set", async () => {
@@ -69,7 +68,6 @@ describe("deliver", () => {
     const clock = new AbortController();
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(clock.signal);
     let seen: RequestInit | undefined;
-    // a server that never answers: the request ends only when its signal aborts
     const hung: Fetch = (_url, init) =>
       new Promise((_resolve, reject) => {
         seen = init;

@@ -1,19 +1,10 @@
-// Web fonts, kept only as far as the page used them. A site's stylesheets often declare dozens of
-// @font-face rules (every weight, every unicode-range subset) of which the page loaded a few; the
-// browser's FontFaceSet says which. A rule whose face the page never loaded is dropped (its font
-// was never on screen); a rule the FontFaceSet does not know is kept, because dropping a font that
-// was used costs more than keeping one that was not. Of a kept rule's src list, only the url() the
-// browser actually fetched is inlined.
 import type { AtRule } from "postcss";
 import type { FontFaceInfo } from "@page-archiver/serializer";
 
 export type { FontFaceInfo };
 
-/** Decides per @font-face rule; built from a snapshot's font list. */
 export interface FontFilter {
-  /** "keep" | "drop" for a rule with these descriptors. */
   decide(rule: AtRule): "keep" | "drop";
-  /** How many rules were dropped. */
   dropped: number;
 }
 
@@ -60,7 +51,6 @@ export function normalizeStretch(s: string | undefined): string {
   return parts.join(" ");
 }
 
-/** A unicode-range as sorted, merged numeric ranges ("0-255,305-305"); the default covers everything. */
 export function normalizeUnicodeRange(s: string | undefined): string {
   const ranges: Array<[number, number]> = [];
   for (const raw of (s ?? "U+0-10FFFF").split(",")) {
@@ -92,13 +82,11 @@ function descriptor(rule: AtRule, name: string): string | undefined {
   return value;
 }
 
-/** A filter over a page's faces. With no font list (an older snapshot) every rule is kept. */
 export function createFontFilter(faces: readonly FontFaceInfo[] | undefined): FontFilter | undefined {
   if (!faces) return undefined;
   const status = new Map<string, boolean>();
   for (const f of faces) {
     const key = faceKey(f);
-    // "unloaded" was never asked for and "error" can never render; a face still loading is kept
     status.set(key, (status.get(key) ?? false) || (f.status !== "unloaded" && f.status !== "error"));
   }
   const filter: FontFilter = {
@@ -124,7 +112,6 @@ export function createFontFilter(faces: readonly FontFaceInfo[] | undefined): Fo
   return filter;
 }
 
-/** Splits a src descriptor into its comma-separated entries (commas inside quotes or parens stay). */
 export function splitSrc(value: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -147,11 +134,6 @@ export function splitSrc(value: string): string[] {
   return out.filter(Boolean);
 }
 
-/**
- * The src list with its url() entries narrowed to the first one the browser fetched (`fetched`
- * says, given a url() entry). local() entries stay. When none was fetched the list is unchanged.
- * `isUrl` tells a url() entry, whose name may be written with CSS escapes ("\75rl("), from the rest.
- */
 export function pruneFontSrc(value: string, fetched: (entry: string) => boolean, isUrl: (entry: string) => boolean = (e) => /^url\(/i.test(e)): string {
   const entries = splitSrc(value);
   const chosen = entries.find((e) => isUrl(e) && fetched(e));

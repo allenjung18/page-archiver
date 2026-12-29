@@ -70,7 +70,6 @@ describe("buildFrame: child frames", () => {
     );
     const { ctx, warnings } = context();
     const html = serializeDocument(await buildFrame(top, ctx));
-    // too deep (null): snapshotFrames already warned "left empty"; the other two warn here
     expect(warnings).toEqual([
       "iframe srcdoc: not captured; left empty, its srcdoc set aside",
       "iframe http://a.test/never.html: not loaded by the page; left empty, its srcdoc set aside",

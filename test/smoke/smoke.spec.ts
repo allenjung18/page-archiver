@@ -1,15 +1,3 @@
-// The real-site smoke run: every page in test/smoke-urls.txt captured from the live web, then put
-// through the offline assertion (test/e2e/offline.ts): zero blocked requests, zero CSP
-// violations, and the expected text present, which proves the archive holds the page and not a
-// bot wall or an error page. A resource the site would not give is set aside by the capture, so
-// it is never a request, and any violation fails the page. Each test writes one row, a
-// provisional one first so that a test that throws or times out is still reported; table.ts
-// assembles them into test-results/smoke.md, with each capture's warnings, after the run.
-//
-// Opt-in and never part of `npm test` or `npm run test:e2e`: it reaches the network.
-//
-//   npm run smoke                     every page
-//   npm run smoke -- -g recipe        one page, by label
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -33,7 +21,6 @@ for (const page of readSmokeList()) {
       mkdirSync(SMOKE_ROWS_DIR, { recursive: true });
       writeFileSync(join(SMOKE_ROWS_DIR, `${page.label}.json`), JSON.stringify(row));
     };
-    // overwritten below; stays only when the test throws or times out before it gets there
     writeRow({
       label: page.label,
       url: page.url,
@@ -62,7 +49,6 @@ for (const page of readSmokeList()) {
     }
     if (archive && opened) {
       if (opened.blocked.length) problems.push(`${opened.blocked.length} blocked: ${opened.blocked.slice(0, 3).join(", ")}`);
-      // every violation fails the page, as in the offline assertion
       const vs = opened.violations;
       if (vs.length) problems.push(`${vs.length} CSP violations: ${vs.slice(0, 3).map((x) => `${x.directive} ${x.blockedURI || x.sample}`).join(", ")}`);
       if (!normalizeText(text).includes(normalizeText(page.expect))) problems.push(`the archive does not contain ${JSON.stringify(page.expect)}`);

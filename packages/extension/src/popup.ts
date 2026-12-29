@@ -1,19 +1,13 @@
-// The toolbar popup: Save (with tags), the tab's last result (saved, downloaded instead, or
-// failed), "Open in library", and the server's address. The save itself runs in the service
-// worker, so closing the popup does not stop it. `popup.html?tab=<id>` targets that tab instead
-// of the active one (how the end-to-end test opens it in a tab of its own).
 import type { Chrome, Tab } from "./chrome.ts";
 import { resultKey, SERVER_KEY, type SaveMessage, type SaveResult } from "./protocol.ts";
 import { DEFAULT_SERVER, normalizeServer } from "./server.ts";
 
 declare const chrome: Chrome;
 
-/** Tags typed as "a, b c" (commas or spaces), trimmed, without empties or repeats. */
 export function parseTags(text: string): string[] {
   return [...new Set(text.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean))];
 }
 
-/** What the status line says about a result. */
 export function describe(result: SaveResult): string {
   const notes = result.kind !== "failed" && result.warnings.length ? ` (${result.warnings.length} warning${result.warnings.length === 1 ? "" : "s"})` : "";
   switch (result.kind) {
