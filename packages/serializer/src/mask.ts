@@ -6,6 +6,14 @@ const NO_SLOT = "page-archiver-no-slot-";
 const DATE_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week"]);
 const SECURITY = "-webkit-text-security";
 const CONTENT = "content-visibility";
+const LOOSE = {
+  transition: "none",
+  position: "absolute",
+  width: "max-content",
+  height: "max-content",
+  "min-width": "0px",
+  "min-height": "0px",
+};
 const SLOT_GUARD = `@layer{::slotted([${MASK_ATTRIBUTE}]){${SECURITY}:disc!important}::slotted([${MASK_ATTRIBUTE}=blank]){${CONTENT}:hidden!important}}`;
 
 export interface SecretMask {
@@ -60,21 +68,42 @@ function restyle(el: HTMLElement, styles: Record<string, string>, undo: (() => v
   }
 }
 
-function sizeOf(field: HTMLElement, style: CSSStyleDeclaration): string {
+function emptied(field: HTMLElement, style: CSSStyleDeclaration): Record<string, string> {
   const inner = (outer: number, ...padding: string[]) => `${padding.reduce((left, side) => left - parseFloat(side), outer)}px`;
-  return `${inner(field.clientWidth, style.paddingLeft, style.paddingRight)} ${inner(field.clientHeight, style.paddingTop, style.paddingBottom)}`;
+  const undo: (() => void)[] = [];
+  try {
+    restyle(field, LOOSE, undo);
+    return {
+      [CONTENT]: "hidden",
+      transition: "none",
+      "contain-intrinsic-width": inner(field.clientWidth, style.paddingLeft, style.paddingRight),
+      "contain-intrinsic-height": inner(field.clientHeight, style.paddingTop, style.paddingBottom),
+    };
+  } finally {
+    undo.forEach((back) => back());
+  }
+}
+
+function rulesOf(style: HTMLStyleElement): string | undefined {
+  const sheet = style.sheet;
+  if (!sheet || sheet.disabled || sheet.media.length > 0) return undefined;
+  return Array.from(sheet.cssRules, (rule) => rule.cssText).join("");
 }
 
 function setAttribute(el: Element, name: string, value: string, undo: (() => void)[]): void {
   const before = el.getAttribute(name);
-  undo.push(() => (before === null || before === value || before.startsWith(NO_SLOT) ? el.removeAttribute(name) : el.setAttribute(name, before)));
+  undo.push(() => {
+    if (el.getAttribute(name) !== value) return;
+    if (before === null || before === value || before.startsWith(NO_SLOT)) el.removeAttribute(name);
+    else el.setAttribute(name, before);
+  });
   el.setAttribute(name, value);
 }
 
 export function hideSecretFields(doc: Document = document): SecretMask {
   const view = doc.defaultView ?? window;
   const undo: (() => void)[] = [];
-  const guards = new Map<ShadowRoot, HTMLStyleElement>();
+  const guards = new Map<ShadowRoot, { style: HTMLStyleElement; rules: string | undefined }>();
   const noSlot = `${NO_SLOT}${Math.random().toString(36).slice(2)}`;
   const show = () => {
     for (const back of undo.splice(0).reverse()) {
@@ -93,14 +122,18 @@ export function hideSecretFields(doc: Document = document): SecretMask {
       style.textContent = SLOT_GUARD;
       undo.push(() => style.remove());
       root.prepend(style);
-      guards.set(root, style);
+      guards.set(root, { style, rules: rulesOf(style) });
     }
-    setAttribute(outer, "slot", noSlot, undo);
+    if (outer.getAttribute("slot") !== noSlot) setAttribute(outer, "slot", noSlot, undo);
+  };
+  const guarded = (root: ShadowRoot) => {
+    const guard = guards.get(root);
+    return guard?.rules !== undefined && root.firstChild === guard.style && rulesOf(guard.style) === guard.rules;
   };
   const slotsGuarded = (field: Element) => {
     if (inputType(field) === "password") return true;
     const { roots, outer } = slotsOf(field);
-    return outer.getAttribute("slot") === noSlot && roots.every((root) => root.firstChild === guards.get(root) && guards.get(root)?.sheet?.disabled === false);
+    return outer.getAttribute("slot") === noSlot && roots.every(guarded);
   };
   const holds = (el: HTMLElement, name: string, value: string) =>
     el.style.getPropertyValue(name) === value && el.style.getPropertyPriority(name) === "important" && view.getComputedStyle(el).getPropertyValue(name) === value;
@@ -108,7 +141,7 @@ export function hideSecretFields(doc: Document = document): SecretMask {
   try {
     for (const field of secretFields(doc)) {
       const blank = drawnByPage(field);
-      const box = blank ? { [CONTENT]: "hidden", "contain-intrinsic-size": sizeOf(field, view.getComputedStyle(field)) } : {};
+      const box = blank ? emptied(field, view.getComputedStyle(field)) : {};
       setAttribute(field, MASK_ATTRIBUTE, blank ? "blank" : "", undo);
       for (const part of parts(field)) restyle(part, { [SECURITY]: "disc", ...(part === field ? box : {}) }, undo);
       guardSlots(field);

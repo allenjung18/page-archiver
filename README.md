@@ -130,8 +130,11 @@ What the serializer freezes from the live page, not the HTML source:
   never emptied, so the page keeps what was typed. The dots win over any rule of the page,
   whatever it depends on (the width of the paper, a layer, a container). A date field, and a
   list whose options hold elements of their own, is drawn as an empty box that takes the
-  same room instead, and a field, other than a password field, that a closed shadow tree shows in one of its slots
-  is left out of the picture. A file input is left as it is, so the
+  same room instead, and a field, other than a password field, that is itself put
+  in a slot of a closed shadow tree is left out of the picture, with whatever else shares a
+  slot that passes it on to that tree. Where an open shadow tree shows such a field in a slot,
+  the tree gets a style element in front while the picture is made, so its own rules that count
+  elements, such as `:first-child`, can look different there. A file input is left as it is, so the
   name of a chosen file shows. A field inside a closed shadow tree is not reached, and one
   that such a tree places or keeps in a slot by script is only checked at the width of the window,
   not of the paper.

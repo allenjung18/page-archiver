@@ -691,6 +691,9 @@ test("a secret field that the page lays bare while the picture is made costs the
       [inSlot, "host.shadowRoot.prepend(document.createElement('style'))"],
       [inSlot, "host.shadowRoot.querySelector('style').sheet.disabled = true"],
       [inSlot, "host.shadowRoot.querySelector('style').type = 'text/plain'"],
+      [inSlot, "host.shadowRoot.querySelector('style').media = 'not all'"],
+      [inSlot, "host.shadowRoot.querySelector('style').textContent = ''"],
+      [inSlot, "host.shadowRoot.querySelector('style').sheet.cssRules[0].deleteRule(0)"],
       [plain, "pin.removeAttribute('slot')"],
       [plain, "pin.parentElement.insertAdjacentHTML('beforeend', '<div id=late></div>'); late.attachShadow({ mode: 'open' }).innerHTML = '<slot name=' + pin.slot + '></slot>'; late.append(pin)"],
     ] as const) {
@@ -713,8 +716,31 @@ test("a secret field that the page lays bare while the picture is made costs the
     });
     expect(hidden, "an emptied field keeps its size").toEqual(size);
     expect((await styles())[0], "and a style the page set meanwhile is kept").toBe("color: red; padding: 3px 7px; -webkit-text-security: circle !important; opacity: 0.9;");
-    await page.setContent(DATE.replace("value", 'style="width: 100%; padding: 3px 7px" value'));
-    expect(await withSecretsHidden(page, serializerBundle(), onPaper), "and a width the page sets follows the paper").toEqual(await onPaper());
+    const sized = (style: string) => DATE.replace("value", `style="padding: 3px 7px; ${style}" value`);
+    for (const html of [
+      sized("width: 100%"),
+      sized("min-width: 50%; transition: all 9s"),
+      `<table style="width: 100%"><tr><td>label</td><td style="width: 100%">${sized("width: 100%")}</td></tr></table>`,
+      `<div style="display: grid">${sized("justify-self: stretch")}</div>`,
+      `<table style="width: 100%"><tr><td><div style="display: flex">${sized("flex: 1")}</div></td></tr></table>`,
+      `<div style="display: grid; height: 50vh">${sized("height: 100%")}</div>`,
+      sized("min-height: 50vh"),
+    ]) {
+      await page.setContent(html);
+      const paper = await onPaper();
+      await page.setContent(html);
+      expect(await withSecretsHidden(page, serializerBundle(), onPaper), `${html}: a size the page sets follows the paper`).toEqual(paper);
+    }
+    const forwarded = `<div id="host">${plain}<input name="pin"></div><script>
+      const open = host.attachShadow({ mode: "open" });
+      open.innerHTML = '<div><slot slot="own"></slot></div>';
+      open.firstChild.attachShadow({ mode: "closed" }).innerHTML = '<slot name="own"></slot>';</script>`;
+    const slotNow = () => page.evaluate(() => document.getElementById("host")!.shadowRoot!.querySelector("slot")!.getAttribute("slot"));
+    await page.setContent(forwarded);
+    expect(await withSecretsHidden(page, serializerBundle(), slotNow)).toContain("no-slot");
+    expect(await slotNow(), "a slot that forwards two secret fields gets its name back").toBe("own");
+    await during(plain, "pin.slot = 'moved'")().catch(() => undefined);
+    expect(await page.evaluate(() => pin.slot), "a slot the page chose meanwhile is kept").toBe("moved");
     await page.setContent(plain);
     await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => (document.body.innerHTML += "")));
     await withSecretsHidden(page, serializerBundle(), async () => "shot");
@@ -724,6 +750,7 @@ test("a secret field that the page lays bare while the picture is made costs the
     expect(await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => pin.offsetWidth)), "and stays where a closed tree shows it").toBeGreaterThan(0);
     const manual = `<div id="host">${plain}</div><script>const root = host.attachShadow({ mode: "closed", slotAssignment: "manual" }); root.innerHTML = '<style>::slotted(input) { ${NONE} }</style><slot></slot>'; root.querySelector("slot").assign(pin)</script>`;
     await expect(during(manual, "0")(), "a slot no attribute undoes").rejects.toThrow(UNHIDDEN);
+    await expect(during(`<meta http-equiv="Content-Security-Policy" content="style-src 'none'">${inSlot}`, "0")(), "a slot guard the page's policy blocks").rejects.toThrow(UNHIDDEN);
   } finally {
     await context.close();
   }
