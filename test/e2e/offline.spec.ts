@@ -701,7 +701,7 @@ test("a secret field that the page lays bare while the picture is made costs the
     }
     expect(await during(plain, "document.title = 'x'")(), "a page that leaves the field alone").toBe("shot");
     const styles = () => page.evaluate(() => [pin.getAttribute("style"), pin.offsetWidth, pin.offsetHeight]);
-    await page.setContent(DATE.replace("value", 'style="color: red; padding: 3px 7px; -webkit-text-security: circle !important" value'));
+    await page.setContent(DATE.replace("value", 'style="color: red; padding: 3px 7px; transition-duration: 2s; -webkit-text-security: circle !important" value'));
     const [, ...size] = await styles();
     const onPaper = async () => {
       await page.setViewportSize({ width: 794, height: 600 });
@@ -715,7 +715,7 @@ test("a secret field that the page lays bare while the picture is made costs the
       return during;
     });
     expect(hidden, "an emptied field keeps its size").toEqual(size);
-    expect((await styles())[0], "and a style the page set meanwhile is kept").toBe("color: red; padding: 3px 7px; -webkit-text-security: circle !important; opacity: 0.9;");
+    expect((await styles())[0], "and a style the page set meanwhile is kept").toBe("color: red; padding: 3px 7px; transition-duration: 2s; -webkit-text-security: circle !important; opacity: 0.9;");
     const sized = (style: string) => DATE.replace("value", `style="padding: 3px 7px; ${style}" value`);
     for (const html of [
       sized("width: 100%"),
@@ -725,12 +725,39 @@ test("a secret field that the page lays bare while the picture is made costs the
       `<table style="width: 100%"><tr><td><div style="display: flex">${sized("flex: 1")}</div></td></tr></table>`,
       `<div style="display: grid; height: 50vh">${sized("height: 100%")}</div>`,
       sized("min-height: 50vh"),
+      `<div style="position: relative; width: 40px"><div style="width: 600px">${sized("max-width: 100%")}</div></div>`,
+      `<div style="position: relative; height: 5px"><div style="height: 300px">${sized("max-height: 100%")}</div></div>`,
     ]) {
       await page.setContent(html);
       const paper = await onPaper();
       await page.setContent(html);
       expect(await withSecretsHidden(page, serializerBundle(), onPaper), `${html}: a size the page sets follows the paper`).toEqual(paper);
     }
+    const scrolls = () => page.evaluate(() => {
+      const inner = (document.getElementById("host")?.shadowRoot?.getElementById("inner") ?? document.getElementById("inner"))!;
+      return [inner.scrollLeft, inner.scrollTop, scrollX, scrollY].map(Math.round);
+    });
+    const far = sized("display: block; width: 3000px; height: 900px");
+    const scroller = (inside: string) => `<div id="inner" style="width: 300px; height: 200px; overflow: auto; scroll-behavior: smooth">${inside}</div>`;
+    for (const html of [
+      scroller(far),
+      `<div id="host">${far}</div><script>host.attachShadow({ mode: "open" }).innerHTML = '${scroller("<slot></slot>")}'</script>`,
+      `${scroller('<div id="host"></div>')}<script>host.attachShadow({ mode: "open" }).innerHTML = '${far}'</script>`,
+      `<style>html { scroll-behavior: smooth }</style><div id="inner"></div>${far}`,
+      `<!doctype html><style>html { scroll-behavior: smooth }</style><div id="inner"></div>${far}`,
+    ]) {
+      await page.setContent(html);
+      await page.evaluate(() => {
+        const inner = (document.getElementById("host")?.shadowRoot?.getElementById("inner") ?? document.getElementById("inner"))!;
+        for (const box of [inner, window]) box.scrollTo({ left: 9999, top: 9999, behavior: "instant" });
+      });
+      const before = await scrolls();
+      expect(Math.max(...before)).toBeGreaterThan(600);
+      expect(await withSecretsHidden(page, serializerBundle(), scrolls), `${html}: the picture keeps the scroll position`).toEqual(before);
+      expect(await scrolls(), `${html}: and so does the page`).toEqual(before);
+    }
+    await page.setContent(slotted("::slotted(input) { transition: all 9s allow-discrete !important }", DATE));
+    expect(await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => getComputedStyle(pin).contentVisibility)), "a slotted field is emptied at once").toBe("hidden");
     const forwarded = `<div id="host">${plain}<input name="pin"></div><script>
       const open = host.attachShadow({ mode: "open" });
       open.innerHTML = '<div><slot slot="own"></slot></div>';

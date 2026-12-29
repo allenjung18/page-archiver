@@ -6,15 +6,18 @@ const NO_SLOT = "page-archiver-no-slot-";
 const DATE_INPUT_TYPES = new Set(["date", "datetime-local", "month", "time", "week"]);
 const SECURITY = "-webkit-text-security";
 const CONTENT = "content-visibility";
+const STILL = "transition-property";
 const LOOSE = {
-  transition: "none",
+  [STILL]: "none",
   position: "absolute",
   width: "max-content",
   height: "max-content",
   "min-width": "0px",
   "min-height": "0px",
+  "max-width": "none",
+  "max-height": "none",
 };
-const SLOT_GUARD = `@layer{::slotted([${MASK_ATTRIBUTE}]){${SECURITY}:disc!important}::slotted([${MASK_ATTRIBUTE}=blank]){${CONTENT}:hidden!important}}`;
+const SLOT_GUARD = `@layer{::slotted([${MASK_ATTRIBUTE}]){${SECURITY}:disc!important}::slotted([${MASK_ATTRIBUTE}=blank]){${CONTENT}:hidden!important;${STILL}:none!important}}`;
 
 export interface SecretMask {
   count: number;
@@ -68,19 +71,27 @@ function restyle(el: HTMLElement, styles: Record<string, string>, undo: (() => v
   }
 }
 
+function keepScroll(field: Element): () => void {
+  const kept: [Element, number, number][] = [];
+  for (let el: Element | null = field; el; el = el.assignedSlot ?? el.parentElement ?? (el.getRootNode() as Partial<ShadowRoot>).host ?? null) {
+    kept.push([el, el.scrollLeft, el.scrollTop]);
+  }
+  return () => kept.reverse().forEach(([el, left, top]) => el.scrollTo({ left, top, behavior: "instant" }));
+}
+
 function emptied(field: HTMLElement, style: CSSStyleDeclaration): Record<string, string> {
   const inner = (outer: number, ...padding: string[]) => `${padding.reduce((left, side) => left - parseFloat(side), outer)}px`;
-  const undo: (() => void)[] = [];
+  const undo = [keepScroll(field)];
   try {
     restyle(field, LOOSE, undo);
     return {
       [CONTENT]: "hidden",
-      transition: "none",
+      [STILL]: "none",
       "contain-intrinsic-width": inner(field.clientWidth, style.paddingLeft, style.paddingRight),
       "contain-intrinsic-height": inner(field.clientHeight, style.paddingTop, style.paddingBottom),
     };
   } finally {
-    undo.forEach((back) => back());
+    undo.reverse().forEach((back) => back());
   }
 }
 
