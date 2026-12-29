@@ -407,7 +407,7 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   versions, numbered from the captures' URLs and times every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
-  indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
+  indexes it (a folder it cannot finish is erased again; an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
   first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
   removed once the page is listed. One that is left means a killed or failed save, and is settled
@@ -435,7 +435,7 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   and drops its rows. If that fails, the folder is renamed back, before the lock is freed unless
   SQLite has already rolled back. Once it is committed, the folder is renamed, under the write lock,
   to `.deleted-<id>-<time>` and erased, or deleted again if another process has listed the page
-  meanwhile. Only a `.deleted-*` folder is ever erased: the index can be rebuilt at any time, so a
+  meanwhile. Apart from the folder of a save that failed, only a `.deleted-*` folder is ever erased: the index can be rebuilt at any time, so a
   page missing from it proves nothing. The page is looked up once, and each of the two steps then goes
   through `Index.run` by its id: a step that meets a damaged or replaced index runs again on the new
   one, after its folder was put back and listed there. What a killed delete left is settled by the

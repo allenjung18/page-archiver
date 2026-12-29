@@ -451,13 +451,17 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     if (existsSync(abs)) throw new Error(`${dir} already exists in the library`);
     const mark = `.saving-${archive.meta.id}-${process.pid}`;
     writeFileSync(join(root, mark), dir, "utf8");
+    let ours = false;
     try {
+      mkdirSync(dirname(abs), { recursive: true });
+      mkdirSync(abs);
+      ours = true;
       archive.files = await writeCapture(abs, archive);
     } catch (err) {
       try {
-        eraseMarked(root, dir);
+        if (ours) eraseMarked(root, dir);
       } catch (left) {
-        if (existsSync(abs)) throw new Error(`${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
+        throw new Error(`${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
       } finally {
         eraseMarked(root, mark);
       }

@@ -258,6 +258,19 @@ describe("a save whose files cannot all be written", () => {
     expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
   });
 
+  it("leaves the folder to another save that is writing it", async () => {
+    const archive = await importHtml(page());
+    const full = {
+      get html(): string {
+        throw new Error("no space left on device");
+      },
+    };
+    const [first, second] = await Promise.allSettled([lib.add(archive), lib.add({ ...archive, reader: full as never })]);
+    expect(first.status).toBe("fulfilled");
+    expect(second.status).toBe("rejected");
+    expect(lib.list().map((p) => p.id)).toEqual([archive.meta.id]);
+  });
+
   it("says so when the part that was written cannot be erased", async () => {
     const archive = await importHtml(page());
     const month = join(root, "2026", "05");
