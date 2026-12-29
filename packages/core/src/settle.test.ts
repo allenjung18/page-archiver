@@ -116,12 +116,13 @@ describe("settle", () => {
     expect(warnings, "settle still waiting on document.fonts.ready").toEqual(["web fonts not ready after 5 s; captured anyway"]);
   });
 
-  it("scrolls to the end of a page that replaces its root element on the way", async () => {
+  it("scrolls to the end of a page that replaces its root element on the way, and has none for a moment", async () => {
     const scrolled: number[] = [];
     vi.stubGlobal("window", { innerHeight: 800, scrollTo: (_x: number, y: number) => scrolled.push(y) });
     stubDocument({
       get documentElement() {
         const readAfter = scrolled.length;
+        if (readAfter === 2) return null;
         return { get scrollHeight() { return scrolled.length > readAfter ? 0 : 4_000; } };
       },
       fonts: { ready: Promise.resolve() },
