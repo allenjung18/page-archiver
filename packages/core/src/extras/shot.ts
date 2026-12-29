@@ -37,7 +37,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
   };
   const show = (mask: JSHandle<SecretMask>) => intime(mask.evaluate((m) => m.show())).catch(() => undefined);
-  const hide = async (frame: Frame) => {
+  const hide = async (frame: Frame, again: boolean) => {
     const end = Date.now() + deadlineMs;
     for (;;) {
       try {
@@ -52,7 +52,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
         return await intime(making, UNHIDDEN, end - Date.now());
       } catch (err) {
         if (frame.isDetached()) return 0;
-        if (err instanceof Overdue || !RELOADED.test(String(err))) throw err;
+        if (!again || err instanceof Overdue || !RELOADED.test(String(err))) throw err;
       }
     }
   };
@@ -63,15 +63,15 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
         if (err instanceof Overdue) throw err;
         return undefined;
       });
-      if (hidden === false || (hidden === undefined && (await hide(frame)) > 0)) throw new Error(UNHIDDEN);
+      if (hidden === false || (hidden === undefined && (await hide(frame, false)) > 0)) throw new Error(UNHIDDEN);
     }
   };
   try {
     if (media) await intime(page.emulateMedia({ media }), STALLED);
-    for (const frame of page.frames()) await hide(frame);
+    for (const frame of page.frames()) await hide(frame, true);
     const shot = await intime(shoot(), STALLED, deadlineMs * SHOT_DEADLINES);
     for (const frame of page.frames()) {
-      if (!masks.has(frame) && (await hide(frame)) > 0) throw new Error(UNHIDDEN);
+      if (!masks.has(frame) && (await hide(frame, false)) > 0) throw new Error(UNHIDDEN);
     }
     await check();
     return shot;
