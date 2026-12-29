@@ -409,6 +409,11 @@ describe("a library that must be there already", () => {
     ["no folder", () => {}],
     ["an empty folder", (dir: string) => mkdirSync(dir)],
     ["a folder of other files", (dir: string) => mkdirSync(join(dir, "2026", "holiday"), { recursive: true })],
+    ["photos kept by year and month", (dir: string) => mkdirSync(join(dir, "2026", "05", "holiday"), { recursive: true })],
+    ["a copy of an index under another name", (dir: string) => {
+      mkdirSync(dir);
+      writeFileSync(join(dir, `${DB_FILE}.backup`), "x");
+    }],
     ["a file", (dir: string) => writeFileSync(dir, "x")],
   ])("is refused, and not made, when the path has %s", (_, make) => {
     const dir = join(tmp, "typo");
@@ -426,6 +431,14 @@ describe("a library that must be there already", () => {
       renameSync(join(lib.root, page.dir), join(lib.root, `.deleting-${page.id}-1`));
       readdirSync(lib.root).forEach((n) => n.startsWith(".") || rmSync(join(lib.root, n), { recursive: true }));
     }, 1],
+    ["only a delete that was cut short while it erased", () => {
+      readdirSync(lib.root).forEach((n) => rmSync(join(lib.root, n), { recursive: true }));
+      mkdirSync(join(lib.root, ".deleted-0half0half00-1"));
+    }, 0],
+    ["only a save that was killed", () => {
+      readdirSync(lib.root).forEach((n) => rmSync(join(lib.root, n), { recursive: true }));
+      writeFileSync(join(lib.root, ".saving-0half0half00-999999"), "2026/05/half-0half0half00");
+    }, 0],
   ])("opens with %s", (_, strip, pages) => {
     lib.close();
     const { root } = lib;
@@ -434,6 +447,13 @@ describe("a library that must be there already", () => {
     lib.close();
     lib = openLibrary(root, { mustExist: true });
     expect(lib.list()).toHaveLength(pages);
+  });
+
+  it("names the file an index left behind, when that is all there is", () => {
+    const dir = join(tmp, "left");
+    mkdirSync(dir);
+    writeFileSync(join(dir, `${DB_FILE}-journal`), "x");
+    expect(() => openLibrary(dir, { mustExist: true })).toThrow(`${DB_FILE}-journal is there without ${DB_FILE}`);
   });
 });
 

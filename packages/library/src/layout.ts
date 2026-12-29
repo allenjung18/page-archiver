@@ -73,7 +73,11 @@ export function listCaptureFolders(root: string): string[] {
 }
 
 export function isLibrary(root: string): boolean {
-  return isDir(root) && (readdirSync(root).some((n) => /^(library\.db|\.(deleting|deleted|saving)-)/.test(n)) || listCaptureFolders(root).length > 0);
+  if (!isDir(root)) return false;
+  return (
+    readdirSync(root).some((n) => /^(library\.db(-journal|-wal|-shm)?$|\.(deleting|deleted|saving)-)/.test(n)) ||
+    listCaptureFolders(root).some((dir) => existsSync(join(root, dir, META_FILE)))
+  );
 }
 
 function checkMeta(value: unknown): PageMeta {
