@@ -185,7 +185,7 @@ function holds(db: Database.Database, check: (db: Database.Database) => boolean)
 }
 
 function hasBrokenText(db: Database.Database): boolean {
-  const listed = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'pages_fts' AND sql LIKE 'CREATE VIRTUAL TABLE%USING fts5%'").get() !== undefined;
+  const listed = db.prepare("SELECT 1 FROM sqlite_master WHERE sql GLOB 'CREATE VIRTUAL TABLE pages_fts USING fts5 (*'").get() !== undefined;
   if (!listed || !isOurs(db)) return false;
   try {
     db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get();

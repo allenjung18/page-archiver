@@ -562,17 +562,22 @@ describe("an index that cannot be used", () => {
   it.each([
     ["in another table", ""],
     ["in a plain table of that name", "CREATE TABLE pages_fts (note TEXT PRIMARY KEY) WITHOUT ROWID;"],
+    ["in an FTS5 table of another name", "CREATE VIRTUAL TABLE body_fts USING fts5 (note);"],
   ])("is left alone by a failed search when a later version keeps its text %s", (_, sql) => {
     damage(`DROP TABLE pages_fts; ${sql} PRAGMA user_version = 99`);
     expect(() => lib.search("quillet")).toThrow(/no such (table|column)/);
     expect(setAside()).toEqual([]);
   });
 
-  it("is left alone when a later version keeps its text in a table that is not FTS5, even one that fails a read", () => {
+  it.each([
+    ["fts4", "fts4 (note, content=nowhere)"],
+    ["fts4 with the words of an FTS5 table in it", 'fts4 ("x USING fts5 (", content=nowhere)'],
+    ["fts5vocab", "fts5vocab (nowhere, row)"],
+  ])("is left alone when a later version's pages_fts is %s and fails a read", (_, table) => {
     const index = openIndex(lib.root);
     try {
-      damage("DROP TABLE pages_fts; CREATE VIRTUAL TABLE pages_fts USING fts4 (note, content=nowhere); PRAGMA user_version = 99");
-      expect(() => index.run((db) => db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get())).toThrow(/SQL logic error/);
+      damage(`DROP TABLE pages_fts; CREATE VIRTUAL TABLE pages_fts USING ${table}; PRAGMA user_version = 99`);
+      expect(() => index.run((db) => db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get())).toThrow(/SQL logic error|no such fts5 table/);
     } finally {
       index.close();
     }
