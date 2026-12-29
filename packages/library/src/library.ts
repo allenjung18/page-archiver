@@ -105,13 +105,15 @@ const listedDir = (db: Database.Database, id: string): string | null => {
 
 function markDeleted(db: Database.Database, root: string, name: string, id: string): string | null {
   const marked = name.replace("deleting", "deleted");
-  const mark = db.transaction(() => {
-    if (listedDir(db, id)) return null;
-    renameSync(join(root, name), join(root, marked));
-    return marked;
-  });
   try {
-    return mark.immediate();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (listedDir(db, id)) return null;
+      renameSync(join(root, name), join(root, marked));
+      return marked;
+    } finally {
+      db.exec("ROLLBACK");
+    }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw new Error(`the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back`, { cause: err });

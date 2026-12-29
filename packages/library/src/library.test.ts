@@ -597,6 +597,25 @@ describe("remove", () => {
     expect(lib.list()).toHaveLength(2);
   });
 
+  it("erases the files though another process starts reading the index once the delete is committed", () => {
+    reopen({ busyTimeoutMs: 100 });
+    const page = lib.search("zanzibarite")[0]!;
+    const other = new Database(join(lib.root, DB_FILE));
+    const exec = lib.db.exec.bind(lib.db);
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT") other.exec("BEGIN; SELECT * FROM pages");
+      return lib.db;
+    };
+    try {
+      expect(lib.remove(page.id).id).toBe(page.id);
+    } finally {
+      other.close();
+    }
+    expect(leftovers()).toEqual([]);
+    expect(lib.list()).toHaveLength(2);
+  });
+
   it("says why when the index is locked before the folder is marked deleted, and the next open brings the page back", () => {
     reopen({ busyTimeoutMs: 100 });
     const page = lib.search("zanzibarite")[0]!;
