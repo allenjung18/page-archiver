@@ -220,11 +220,16 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   `pa serve` of the default port. For a file saved from such a URL, give `import` the URL
   without them (`--url`). `import` also takes a user name or password out of the http and https
   URLs of the page's own host in the file, links and text, share links that hold one included;
-  one written in another way (on its own, without `http:` or encoded twice) stays.
+  one written in another way (on its own, encoded twice, or without `http:` anywhere but in a
+  link, a `srcset` or CSS) stays.
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
   and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
   added to the page already there.
+- `save -d` on a folder that holds an earlier capture replaces it once the new files are all
+  written; a save that fails leaves the earlier one as it was. One that is killed can leave a
+  `.page-archiver-…` folder there; when no `meta.json` is left beside that folder, the earlier
+  capture's files are in its `earlier` folder, apart from any that had not been moved yet.
 - A save or import that is killed is settled by the next command: if all its files were written the
   page is listed, once; if not, the page is not listed, and saving it again works as usual.
 
@@ -309,7 +314,9 @@ address is a setting in the popup (default `http://127.0.0.1:47320/`).
 
 When the server is not running, the extension downloads the archive instead, as
 `page-archiver/<host>-<title>-<time>.html` in the download folder; `pa import` adds it to the
-library later. The extension never sends a page anywhere but the server address you set.
+library later. A page whose URL holds a user name or password, or one of the library server
+itself, is neither saved nor downloaded, whether the server runs or not: the popup says why. The
+same goes for a page whose address the server refuses. The extension never sends a page anywhere but the server address you set.
 
 ## Layout
 

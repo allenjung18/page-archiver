@@ -100,7 +100,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   browser opener installed; `pa serve` with a save running: finished before it stops on SIGINT, SIGTERM and
   SIGHUP, cut off by a second signal or after 10 seconds; `pa reindex` with a killed save and an older copy put back by hand; a save
   refused when the page ends on the server or on a URL with a password; `pa import` refusing a file
-  saved from such a URL, and a URL in place of a file.
+  saved from such a URL, and a URL in place of a file; `pa list` and `pa open` given a URL do not print it.
 - **`extras.spec.ts`**: `pa save -d <dir>` writes the archive, the reader copy, MHTML, PNG, PDF
   and a `meta.json` valid against `META_SCHEMA`; the reader and MHTML copies open offline; the PNG
   is as tall as the live page, and `printPdf` keeps a page's backgrounds (read from the PDF's
@@ -118,7 +118,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   popup saves a fixture into a test library through `pa serve`, and with no server the download
   fallback's `archive.html` passes the offline assertion; a page whose text only the tab holds
   (`sessionStorage`) is saved with that text, so the extension's own capture, not the server's
-  fetch, is what is archived.
+  fetch, is what is archived; a page whose URL holds a password and one of the library server are
+  neither saved nor downloaded.
 
 Run one spec: `npx playwright test test/e2e/offline.spec.ts -g media` after `npm run build`.
 

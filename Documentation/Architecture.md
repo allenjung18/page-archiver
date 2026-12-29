@@ -115,13 +115,16 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    limit too and is given up without a warning. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
-9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, after removing an
-   earlier capture's files, flushes each to the disk before the next and renames `meta.json` into
-   place once it is whole, so a folder with a `meta.json` is complete; or `outFile` gets the archive alone.
+9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, flushes each to the
+   disk before the next and renames `meta.json` into place once it is whole, so a folder with a
+   `meta.json` is complete; or `outFile` gets the archive alone. When the folder holds a `meta.json`
+   already, `replaceCapture` writes the new files to a `.page-archiver-…` folder inside it, then
+   moves the earlier files into that one's `earlier` (`meta.json` first) and the new ones out of it
+   (`meta.json` last); an error undoes the moves in reverse, so the earlier capture stays.
 
-`pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI
-and the server: it refuses what is not http or https, a URL with a user name or a password, and a
-page of the server it is given (`capture` and the server give one; `importHtml` and the CLI's check
+`pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI,
+the server and the extension: it refuses what is not http or https, a URL with a user name or a password, and a
+page of the server it is given (`capture`, the server and the extension give one; `importHtml` and the CLI's check
 of its arguments do not). `refuseEnd` checks the page's own address for the last two: where it was
 when its text was read, and where it is after the extras, since a page can redirect or move
 meanwhile; both come from the browser, as the page's `location` leaves the password out. Both throw `RefusedUrlError`,
@@ -516,7 +519,8 @@ sets a refused resource aside with a warning ending `; set aside`. core's `assem
 `node:crypto` replaced by a plain SHA-256 (`shims/node-crypto.ts`, `sha256.ts`). `deliver`
 (`server.ts`) posts it to `pa serve` at the address in the popup (`DEFAULT_SERVER`), pairing by
 reading the token from the UI page (`tokenFromPage`) and waiting at most `ANSWER_TIMEOUT_MS`
-(120 s); when the server is not there, the archive is downloaded instead (`downloadName`). One
+(120 s); when the server is not there or fails, the archive is downloaded instead (`downloadName`),
+but a 400 with a reason is a refusal of the page's own address: `saveTab` reports it and downloads nothing. One
 save per tab runs at a time (`install`, `background.ts`); one not finished in `SAVE_TIMEOUT_MS`
 (5 minutes) is reported as failed (under the tab's URL, so the popup shows it) and aborted: it
 neither posts nor downloads after that, though a post already sent may still land. The tab can
