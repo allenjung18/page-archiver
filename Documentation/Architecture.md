@@ -95,10 +95,17 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    (`extras/mhtml.ts`, CDP `Page.captureSnapshot`), `screenshotPng` and `printPdf`
    (`extras/shot.ts`; no PDF when headed), each inside `withSecretsHidden`, which runs the
    serializer's `hideSecretFields` (`mask.ts`) in every frame and undoes it afterwards: the
-   fields `hidesValue` matches, file inputs aside, get a marker attribute and an adopted
-   sheet that draws them and what is inside them as dots. After the picture (for the PDF
+   fields `hidesValue` matches, file inputs aside, get a marker attribute and inline
+   `!important` styles that draw them and what is inside them as dots, which no rule of the
+   page in the same tree can beat, so the check need not know the paper's size. Page rules can
+   still reach the parts of a date field and elements inside an option, so those fields are
+   emptied with `content-visibility`, at their size. A `::slotted` rule beats an inline style:
+   each open shadow tree that slots a field gets a first style element whose layer comes before
+   the page's own, and the field, or the last slot that forwards it, gets a `slot` name nothing
+   has, which takes it out of a closed tree. After the picture (for the PDF
    under emulated print media) it asks each mask whether every secret field still has the
-   marker and is still drawn as dots, masks again a frame whose page was replaced, and
+   marker and those styles, masks again a frame whose page was replaced (trying again within
+   the limit when it reloads meanwhile), and
    looks for secret fields in frames that arrived meanwhile; a field found unhidden, or
    a frame that does not answer within `MASK_DEADLINE_MS`, drops the picture with a
    warning (`UNHIDDEN`). Switching to the print styles has the same limit and the picture

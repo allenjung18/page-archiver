@@ -5,7 +5,7 @@ import { expect, test, type Browser, type Route } from "@playwright/test";
 import { PNG } from "pngjs";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
-import { screenshotPng, STALLED, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
+import { printPdf, screenshotPng, STALLED, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
 import { diffScreenshots } from "./compare.ts";
 import { fixtureUrl, VIEWPORT } from "./env.ts";
@@ -64,7 +64,7 @@ const FIXTURES: Record<string, Fixture> = {
   },
   "secret-field": {
     check(html) {
-      expect(html, "the typed PIN is withheld").not.toContain("2580");
+      expect(html, "the typed PIN is withheld").not.toContain("25-80");
     },
   },
   "shadow-dom": {
@@ -491,13 +491,12 @@ test("secret fields in a frame, in a shadow tree and in a select are hidden, and
           option: of(document.querySelector("#pick option")!),
           frame: of(frame.querySelector("input")!),
           shadow: of(shadow.querySelector("input")!),
-          sheets: [document, frame, shadow].map((root) => root.adoptedStyleSheets.length),
         };
       });
-    const shown = { fields: ["top: none", "city: none", "empty: none", "box: none", "send: none", "file: none", "area: none", "pick: none", "named: none"], option: "none", frame: "none", shadow: "none", sheets: [0, 0, 0] };
+    const shown = { fields: ["top: none", "city: none", "empty: none", "box: none", "send: none", "file: none", "area: none", "pick: none", "named: none"], option: "none", frame: "none", shadow: "none" };
     expect(await security()).toEqual(shown);
     const during = await withSecretsHidden(page, serializerBundle(), security);
-    expect(during).toEqual({ fields: ["top: disc", "city: none", "empty: disc", "box: none", "send: none", "file: none", "area: disc", "pick: disc", "named: disc"], option: "disc", frame: "disc", shadow: "disc", sheets: [1, 1, 1] });
+    expect(during).toEqual({ fields: ["top: disc", "city: none", "empty: disc", "box: none", "send: none", "file: none", "area: disc", "pick: disc", "named: disc"], option: "disc", frame: "disc", shadow: "disc" });
     expect(await security()).toEqual(shown);
 
     let shot = false;
@@ -604,15 +603,138 @@ test("a picture in which a secret field could show is not made, and the capture 
   const of = async (mode: string) => {
     const a = await capture(`${fixtureUrl("secret-field")}#${mode}`, { outDir: testInfo.outputPath(mode), browser, extras: { reader: false, mhtml: false, png: true, pdf: true } });
     expect(a.html).toContain("A secret field the page keeps hold of");
-    expect(a.html).not.toContain("2580");
+    expect(a.html).not.toContain("25-80");
+    if (a.pdf) expect(pdfCharacters(a.pdf), mode).not.toMatch(/\d/);
     return { png: a.png !== undefined, pdf: a.pdf !== undefined, warnings: a.warnings };
   };
-  expect(await of("plain")).toEqual({ png: true, pdf: true, warnings: [] });
-  expect(await of("forced")).toEqual({ png: false, pdf: false, warnings: [`no screenshot: ${UNHIDDEN}`, `no PDF: ${UNHIDDEN}`] });
-  expect(await of("frozen")).toEqual({ png: false, pdf: false, warnings: ["no screenshot: frame.evaluateHandle: Error: style sheets are frozen", "no PDF: frame.evaluateHandle: Error: style sheets are frozen"] });
-  expect(await of("printed")).toEqual({ png: true, pdf: false, warnings: [`no PDF: ${UNHIDDEN}`] });
-  expect(await of("listed")).toEqual({ png: false, pdf: false, warnings: [`no screenshot: ${UNHIDDEN}`, `no PDF: ${UNHIDDEN}`] });
+  for (const mode of ["plain", "forced", "printed", "paper", "listed"]) expect(await of(mode), mode).toEqual({ png: true, pdf: true, warnings: [] });
+  expect(await of("frozen")).toEqual({ png: false, pdf: false, warnings: ["no screenshot: frame.evaluateHandle: Error: styles are frozen", "no PDF: frame.evaluateHandle: Error: styles are frozen"] });
   expect(await of("print")).toEqual({ png: true, pdf: false, warnings: [`no PDF: ${UNHIDDEN}`] });
+});
+
+declare const pin: HTMLInputElement;
+
+const NONE = "-webkit-text-security: none !important";
+const PAPER = "@media print and (max-width: 900px)";
+const PIN = '<input id="pin" name="pin" value="2580" style="color: red">';
+const DATE = '<input id="pin" name="pin" type="date" value="2580-02-08">';
+const styled = (css: string, field = PIN) => `<style>${css}</style>${field}`;
+const slotted = (css: string, field = PIN, init = 'mode: "open"') =>
+  `<div id="host">${field}</div><script>host.attachShadow({ ${init} }).innerHTML = '<style>${css}</style><slot slot="kept"></slot>'</script>`;
+const RULES: [string, string, RegExp][] = [
+  ["the paper's width", styled(`${PAPER} { #pin { ${NONE} } }`), /•/],
+  ["the paper's height", styled(`@media print and (min-height: 1000px) { #pin { ${NONE} } }`), /•/],
+  ["the paper's orientation", styled(`@media print and (orientation: portrait) { #pin { ${NONE} } }`), /•/],
+  ["a layer", styled(`@layer a { ${PAPER} { #pin { all: unset !important } } }`), /•/],
+  ["a container's width", styled(`body { container-type: inline-size } @container (max-width: 900px) { #pin { ${NONE} } }`), /•/],
+  ["its own style attribute", `<input id="pin" name="pin" value="2580" style="-webkit-text-security: if(media(max-width: 900px): none; else: disc) !important">`, /•/],
+  ["an option of a list", styled(`${PAPER} { option { ${NONE} } }`, '<select id="pin" name="pin" size="2"><option>2580</option></select>'), /•/],
+  ["the parts of a date", styled(`${PAPER} { #pin::-webkit-datetime-edit { ${NONE} } }`, DATE), /^[^•]*$/],
+  ["what is inside an element of an option", `<select id="pin" name="pin" size="2"><option><x-y>2580</x-y></option></select><script>customElements.define("x-y", class extends HTMLElement {
+      connectedCallback() { this.attachShadow({ mode: "closed" }).innerHTML = "<style>${PAPER} { :host { ${NONE} } }</style><slot></slot>"; } })</script>`, /^[^•]*$/],
+  ["a slot", slotted(`${PAPER} { ::slotted(input) { ${NONE} } }`, `${PIN}<input name="pin" value="2580">`), /•/],
+  ["a slot, in a layer", slotted(`@layer a { ${PAPER} { ::slotted(input) { all: unset !important } } }`), /•/],
+  ["a slot that holds a date", slotted(`${PAPER} { ::slotted(input) { all: unset !important } }`, DATE), /^[^•]*$/],
+  ["a slot in a slot", `<div id="host">${PIN}</div><script>host.attachShadow({ mode: "open" }).innerHTML = "<div><slot></slot></div>";
+      host.shadowRoot.firstChild.attachShadow({ mode: "open" }).innerHTML = "<style>${PAPER} { ::slotted(*) { ${NONE} } }</style><slot></slot>"</script>`, /•/],
+  ["a slot of a closed tree", slotted(`${PAPER} { ::slotted(input) { ${NONE} } }`, PIN, 'mode: "closed"'), /^[^•]*$/],
+  ["a slot of a closed tree inside an open one", `<div id="host">${PIN}</div><script>host.attachShadow({ mode: "open" }).innerHTML = "<div><slot></slot></div>";
+      host.shadowRoot.firstChild.attachShadow({ mode: "closed" }).innerHTML = "<style>${PAPER} { ::slotted(*) { ${NONE} } }</style><slot></slot>"</script>`, /^[^•]*$/],
+];
+
+test("no rule of the page, whatever it depends on, prints a secret field in the PDF", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: VIEWPORT, bypassCSP: true });
+  try {
+    const page = await context.newPage();
+    const markup = () => page.evaluate(() => document.documentElement.outerHTML + (document.getElementById("host")?.shadowRoot?.innerHTML ?? ""));
+    for (const [rule, html, drawn] of RULES) {
+      await page.setContent(`<!doctype html>${html}<p>kept</p>`);
+      const before = await markup();
+      if (rule !== "its own style attribute") expect(pdfCharacters(await printPdf(page)), `${rule}: printed as it is`).toMatch(/8/);
+      const printed = pdfCharacters(await withSecretsHidden(page, serializerBundle(), () => printPdf(page), "print"));
+      expect(printed, rule).not.toMatch(/\d/);
+      expect(printed, rule).toMatch(drawn);
+      expect(printed, rule).toContain("k");
+      expect(await markup(), `${rule}: the page is as it was`).toBe(before);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("a secret field that the page lays bare while the picture is made costs the picture", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: VIEWPORT });
+  try {
+    const page = await context.newPage();
+    const during = (html: string, change: string) => async () => {
+      await page.setContent(`<!doctype html>${html}`);
+      return withSecretsHidden(page, serializerBundle(), async () => {
+        await page.evaluate(change);
+        return "shot";
+      });
+    };
+    const plain = '<input id="pin" name="pin" value="2580">';
+    const inSlot = slotted("", plain);
+    const list = '<select id="pin" name="pin" size="2"><option>2580</option></select>';
+    for (const [html, change] of [
+      [plain, "pin.removeAttribute('style')"],
+      [plain, "pin.style.setProperty('-webkit-text-security', 'disc')"],
+      [`<div style="-webkit-text-security: disc">${plain}</div>`, "pin.style.setProperty('-webkit-text-security', 'inherit', 'important')"],
+      [inSlot, "pin.removeAttribute('data-page-archiver-masked')"],
+      [list, "pin.add(new Option('2580'))"],
+      [DATE, "pin.style.removeProperty('content-visibility')"],
+      [plain, "pin.type = 'date'"],
+      [inSlot, "host.shadowRoot.querySelector('style').remove()"],
+      [inSlot, "host.shadowRoot.prepend(document.createElement('style'))"],
+      [plain, "pin.removeAttribute('slot')"],
+      [plain, "pin.parentElement.insertAdjacentHTML('beforeend', '<div id=late></div>'); late.attachShadow({ mode: 'open' }).innerHTML = '<slot name=page-archiver-no-slot></slot>'; late.append(pin)"],
+    ] as const) {
+      await expect(during(html, change)(), change).rejects.toThrow(UNHIDDEN);
+    }
+    expect(await during(plain, "document.title = 'x'")(), "a page that leaves the field alone").toBe("shot");
+    const styles = () => page.evaluate(() => [pin.getAttribute("style"), pin.offsetWidth, pin.offsetHeight]);
+    await page.setContent(DATE.replace("value", 'style="color: red; box-sizing: content-box !important" value'));
+    const [, ...size] = await styles();
+    const hidden = await withSecretsHidden(page, serializerBundle(), async () => {
+      const [, ...during] = await styles();
+      await page.evaluate(() => (pin.style.opacity = "0.9"));
+      return during;
+    });
+    expect(hidden, "an emptied field keeps its size").toEqual(size);
+    expect((await styles())[0], "and a style the page set meanwhile is kept").toBe("color: red; box-sizing: content-box !important; opacity: 0.9;");
+    await page.setContent(plain);
+    await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => (document.body.innerHTML += "")));
+    await withSecretsHidden(page, serializerBundle(), async () => "shot");
+    expect(await page.evaluate(() => [pin.hasAttribute("data-page-archiver-masked"), pin.hasAttribute("slot")]), "a mark the page copied is taken off").toEqual([false, false]);
+    expect(await during('<input id="pin" type="password" value="2580">', "pin.removeAttribute('slot')")(), "a password field is dots in any slot").toBe("shot");
+    await page.setContent(slotted("", '<input id="pin" type="password" value="2580">', 'mode: "closed"'));
+    expect(await withSecretsHidden(page, serializerBundle(), () => page.evaluate(() => pin.offsetWidth)), "and stays where a closed tree shows it").toBeGreaterThan(0);
+    const manual = `<div id="host">${plain}</div><script>const root = host.attachShadow({ mode: "closed", slotAssignment: "manual" }); root.innerHTML = '<style>::slotted(input) { ${NONE} }</style><slot></slot>'; root.querySelector("slot").assign(pin)</script>`;
+    await expect(during(manual, "0")(), "a slot no attribute undoes").rejects.toThrow(UNHIDDEN);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a frame that reloads while its fields are being hidden is tried again, until its time is up", async ({ browser }) => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.setContent("<iframe srcdoc='<input name=pin>'></iframe>");
+    await page.frameLocator("iframe").locator("input").waitFor();
+    const reloading = (times: number) => `${serializerBundle()};
+      const real = PageArchiverSerializer.hideSecretFields;
+      PageArchiverSerializer = { hideSecretFields: () => {
+        if (top === window || (top.reloads = (top.reloads ?? 0) + 1) > ${times}) return real();
+        frameElement.srcdoc += " ";
+        return new Promise(() => undefined);
+      } };`;
+    const masked = () => page.frameLocator("iframe").locator("[data-page-archiver-masked]").count();
+    expect(await withSecretsHidden(page, reloading(3), masked), "hidden once the frame stays").toBe(1);
+    await expect(withSecretsHidden(page, reloading(Infinity), masked, undefined, 700)).rejects.toThrow(UNHIDDEN);
+  } finally {
+    await context.close();
+  }
 });
 
 test("the screenshot and the PDF are each made without the other, and no PDF in a headed browser", async ({ browser }, testInfo) => {

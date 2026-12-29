@@ -486,23 +486,20 @@ describe("shadow DOM", () => {
 describe("hiding secret fields for a picture of the page", () => {
   const marked = () => Array.from(document.querySelectorAll(`[${MASK_ATTRIBUTE}]`), (el) => el.id);
 
-  it("marks the fields whose value is withheld, styles them with a sheet of its own, and undoes both", () => {
+  it("marks the fields whose value is withheld, and takes the mark off again", () => {
     document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="city"><input id="c"><textarea id="d" name="passcode"></textarea>
       <select id="e" autocomplete="cc-exp-month"><option>07</option></select><input id="f" type="checkbox" name="pin">
-      <input id="g" type="submit" name="pin" value="Send"><textarea id="h"></textarea><textarea id="i"></textarea><input id="j" type="file">`;
+      <input id="g" type="submit" name="pin" value="Send"><textarea id="h"></textarea><textarea id="i"></textarea><input id="j" type="file">
+      <textarea id="k" name="pin" type="file" style="color:red"></textarea><select id="l" name="pin" type="file"><option>07</option></select>`;
     (document.getElementById("h") as unknown as HTMLTextAreaElement).value = "4111-1111-1111-1111";
     (document.getElementById("i") as unknown as HTMLTextAreaElement).value = "4111-1111-1111-1112";
     (document.getElementById("c") as unknown as HTMLInputElement).value = "4111 1111 1111 1111";
-    const own = new CSSStyleSheet();
-    document.adoptedStyleSheets = [own];
+    const before = document.body.innerHTML;
     const mask = hideSecretFields();
-    expect(marked()).toEqual(["a", "c", "d", "e", "h"]);
-    expect(mask.count).toBe(5);
-    expect(document.adoptedStyleSheets).toHaveLength(2);
-    expect(document.adoptedStyleSheets[0]).toBe(own);
+    expect(marked()).toEqual(["a", "c", "d", "e", "h", "k", "l"]);
+    expect(mask.count).toBe(7);
     mask.show();
-    expect(marked()).toEqual([]);
-    expect(document.adoptedStyleSheets).toEqual([own]);
+    expect(document.body.innerHTML).toBe(before);
   });
 
   it.each([
@@ -520,17 +517,19 @@ describe("hiding secret fields for a picture of the page", () => {
     document.body.innerHTML = `<input name="city" value="typed">`;
     const before = document.documentElement.outerHTML;
     expect(hideSecretFields().count).toBe(0);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
     expect(document.documentElement.outerHTML).toBe(before);
   });
 
   it("undoes what it marked when it fails partway", () => {
-    document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="pin">`;
-    document.getElementById("b")!.setAttribute = () => {
-      throw new Error("frozen element");
+    document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="pin" type="date">`;
+    const before = document.body.innerHTML;
+    const style = document.getElementById("b")!.style;
+    const set = style.setProperty.bind(style);
+    style.setProperty = (name: string, ...rest: [string, string?]) => {
+      if (name === "content-visibility") throw new Error("frozen element");
+      set(name, ...rest);
     };
     expect(() => hideSecretFields()).toThrow("frozen element");
-    expect(marked()).toEqual([]);
-    expect(document.adoptedStyleSheets).toHaveLength(0);
+    expect(document.body.innerHTML.replaceAll(' style=""', "")).toBe(before);
   });
 });
