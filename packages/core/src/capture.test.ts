@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
-import { buildFrame, fetchForPage, writeCapture, type BuildContext } from "./capture.ts";
+import { buildFrame, capture, fetchForPage, writeCapture, type BuildContext } from "./capture.ts";
 import { serializeDocument } from "./dom.ts";
 import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
 import { importHtml } from "./import.ts";
@@ -127,7 +127,7 @@ describe("fetchForPage", () => {
     const { request, asked } = requester({
       "https://cdn.example/a.png": { status: 302, headers: { location: "/b.png" } },
       "https://cdn.example/b.png": { status: 200, headers: { "content-type": "image/png" }, body: "png" },
-      "https://cdn.example/evil.png": { status: 301, headers: { location: "http://192.168.1.1/admin" } },
+      "https://cdn.example/evil.png": { status: 301, headers: { location: "http://bob:s3cret@192.168.1.1/admin" } },
     });
     await expect(fetchForPage(request, "https://cdn.example/a.png", page)).resolves.toMatchObject({ status: 200, mime: "image/png" });
     await expect(fetchForPage(request, "https://cdn.example/evil.png", page)).rejects.toThrow(/^refused: redirected to http:\/\/192\.168\.1\.1\/admin, a private network address/);
@@ -140,7 +140,32 @@ describe("fetchForPage", () => {
   });
 });
 
+describe("capture", () => {
+  it("refuses a URL it may not save before it starts a browser", async () => {
+    const browser = { newContext: () => Promise.reject(new Error("a browser was started")) } as never;
+    for (const url of ["https://bob:s3cret@a.test/", "ftp://a.test/s3cret", "http://localhost:47320/s3cret"]) {
+      await expect(capture(url, { browser, server: "http://127.0.0.1:47320/" })).rejects.toThrow(/^(?!.*s3cret)(?!a browser)/);
+    }
+  });
+});
+
 describe("writeCapture", () => {
+  it("leaves no meta.json when it stops before that file is whole", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
+    const archive = importHtml("<!doctype html><title>Kelp</title><p>Kelp.</p>", { url: "https://blog.example/kelp", reader: false });
+    const probe = await open(join(dir, "probe"), "w");
+    const spy = vi.spyOn(Object.getPrototypeOf(probe) as typeof probe, "sync").mockResolvedValueOnce().mockRejectedValueOnce(new Error("no space left"));
+    await probe.close();
+    try {
+      await expect(writeCapture(dir, archive)).rejects.toThrow("no space left");
+      expect(existsSync(join(dir, "archive.html"))).toBe(true);
+      expect(existsSync(join(dir, "meta.json"))).toBe(false);
+    } finally {
+      spy.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   const unwritable = 1 as never;
 
   it.each([

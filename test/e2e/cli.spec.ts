@@ -322,11 +322,32 @@ test("a page is refused by where it was when its text was read and by where it i
   }
 });
 
-test("capture refuses a URL it may not save before it starts a browser", async () => {
-  const browser = { newContext: () => Promise.reject(new Error("a browser was started")) } as never;
-  for (const url of ["https://bob:s3cret@a.test/", "ftp://a.test/s3cret", "http://localhost:47320/s3cret"]) {
-    await expect(capture(url, { browser, server: "http://127.0.0.1:47320/" })).rejects.toThrow(/^(?!.*s3cret)(?!a browser)/);
-  }
+test("a page that leaves a URL with a password while its frames are read is refused", async ({ browser }) => {
+  const host = await site((req, res) => {
+    if (req.url === "/") return void res.writeHead(302, { Location: `http://bob:s3cret@${req.headers.host}/signed-in` }).end();
+    res.writeHead(200, HTML).end(`<!doctype html><title>${req.url}</title><a href="next">Next</a>${req.url === "/signed-in" ? '<iframe srcdoc="<p>Frame.</p>"></iframe>' : ""}`);
+  });
+  let left = false;
+  const leaving = {
+    newContext: async (options: object) => {
+      const context = await browser.newContext(options);
+      context.on("page", (page) =>
+        page.on("frameattached", (frame) => {
+          const evaluate = frame.evaluate.bind(frame) as (...args: unknown[]) => Promise<unknown>;
+          frame.evaluate = (async (...args: unknown[]) => {
+            if (String(args[0]).includes("PageArchiverSerializer.snapshot")) {
+              await page.goto(`http://${host}/clean`);
+              left = true;
+            }
+            return evaluate(...args);
+          }) as typeof frame.evaluate;
+        }),
+      );
+      return context;
+    },
+  } as unknown as typeof browser;
+  await expect(capture(`http://${host}/`, { browser: leaving })).rejects.toThrow(/^the page ends on a URL with a user name or a password/);
+  expect(left).toBe(true);
 });
 
 test("pa import refuses a file saved from a URL with a password, and a URL in place of a file, and takes the others", async () => {
@@ -337,11 +358,12 @@ test("pa import refuses a file saved from a URL with a password, and a URL in pl
   };
   const bad = file("signed-in.html", "https://bob:s3cret@import.example/a");
   const good = file("good.html", "https://import.example/b");
-  const res = await pa(["import", "https://bob:s3cret@import.example/", bad, good]);
+  const res = await pa(["import", "https://bob:s3cret@import.example/", "ftp://bob:s3cret@import.example/", bad, good]);
   expect(res.code).toBe(1);
   expect(res.stdout).toMatch(/^imported \S*good\.html as .*\n$/);
   expect(res.stderr).toContain("pa: import takes saved files, not URLs");
   expect(res.stderr).toContain(`pa: ${bad}: the file was saved from a URL with a user name or a password`);
   expect(res.stderr).not.toContain("s3cret");
   expect((await pa(["import", bad, "--url", "https://import.example/a"])).code).toBe(0);
+  expect(await pa(["https://bob:s3cret@import.example/"])).toEqual({ code: 2, stdout: "", stderr: "pa: a URL is not a command: pa save <url> captures a page\n" });
 });

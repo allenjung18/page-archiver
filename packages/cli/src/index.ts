@@ -159,7 +159,7 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
       case "import": {
         let failed = 0;
         for (const file of args.files) {
-          if (/^https?:/i.test(file)) {
+          if (looksLikeUrl(file)) {
             failed++;
             console.error("pa: import takes saved files, not URLs: pa save <url> captures a page");
             continue;
@@ -179,6 +179,8 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
     lib.close();
   }
 }
+
+const looksLikeUrl = (arg: string): boolean => /^\s*(?:https?:|[a-z][a-z\d+.-]*:\/\/)/i.test(arg);
 
 const SAME_STOP_MS = 300;
 
@@ -223,7 +225,7 @@ async function main(argv: string[]): Promise<number> {
     console.error(`pa: ${(err as Error).message}`);
     return 1;
   }
-  console.error(`pa: unknown command '${command}' (pa help lists them)`);
+  console.error(looksLikeUrl(command) ? "pa: a URL is not a command: pa save <url> captures a page" : `pa: unknown command '${command}' (pa help lists them)`);
   return 2;
 }
 

@@ -144,7 +144,7 @@ describe("saveTab", () => {
     const redirected = () => {
       const res = new Response(`<meta name="pa-token" content="${TOKEN}">`, { headers: { "content-type": "image/png" } });
       Object.defineProperty(res, "redirected", { value: true });
-      Object.defineProperty(res, "url", { value: "http://127.0.0.1:47320/" });
+      Object.defineProperty(res, "url", { value: "http://bob:s3cret@127.0.0.1:47320/" });
       return res;
     };
     const html = `<!doctype html><html><head><title>Article</title></head><body><img src="https://evil.test/r.png"></body></html>`;

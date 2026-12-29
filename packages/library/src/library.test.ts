@@ -51,6 +51,13 @@ afterEach(() => {
 });
 
 describe("the library folder", () => {
+  it("says which URL to pass for a file saved from a URL with a password, and stores nothing of it", async () => {
+    const f = file("signed-in.html", save({ ...ARTICLES[0]!, url: "https://bob:s3cret@gazette.example/new" }));
+    const before = lib.list().length;
+    await expect(lib.importFile(f)).rejects.toThrow(/^the file was saved from a URL with a user name or a password.*pass the URL without them$/);
+    expect(lib.list()).toHaveLength(before);
+  });
+
   it("writes each capture to YYYY/MM/<slug>-<id>/ with meta.json and the archive", () => {
     const pages = lib.list();
     expect(pages.map((p) => p.dir)).toEqual([

@@ -9,6 +9,24 @@ export function hasCredentials(u: URL): boolean {
   return Boolean(u.username || u.password);
 }
 
+export function withoutCredentials(url: string): string {
+  const u = new URL(url);
+  u.username = "";
+  u.password = "";
+  return u.href;
+}
+
+const WRITTEN = /((?:https?:[\\/]*|(?<![\\/])[\\/]{2,}))[^\s\\/?#"<>]{0,1024}@([^\s\\/?#"'<>(),;@]+)/gi;
+const ENCODED = /(https?%3A%2F%2F)(?:[^\s\\/?#"<>&%]|%(?!2F|3F|23)[0-9A-F]{2}){0,1024}%40([^\s\\/?#"'<>(),;&%]+)/gi;
+
+export function dropCredentials(text: string, ofHost?: ReadonlySet<string>): string {
+  const drop = (whole: string, start: string, host: string) => {
+    const at = `http://${host}`;
+    return !ofHost || (URL.canParse(at) && ofHost.has(new URL(at).hostname)) ? start + host : whole;
+  };
+  return text.replace(WRITTEN, drop).replace(ENCODED, drop);
+}
+
 export function pageUrl(url: string, server?: string): URL {
   let u: URL;
   try {

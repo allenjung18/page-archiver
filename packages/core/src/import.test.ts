@@ -89,6 +89,17 @@ describe("importHtml", () => {
     expect(JSON.stringify(a)).not.toContain("s3cret");
   });
 
+  it("takes the password out of the page's own links, however the file writes them, and leaves the rest alone", () => {
+    const html = (url: string) =>
+      `<!doctype html><html><!--\n Page saved with SingleFile\n url: ${url}\n--><head><title>T</title><style>p{background:url(https://bob:s3cret@a.test/i.png)}</style></head><body><!-- https://bob:s3cret@a.test/c --><a href="https://bob:s&#51;cr&#101;t@a.test/n">n</a><template><a href="//bob:s3cret@a.test/t">t</a></template><p>Write to bob@a.test or //bob@b.test</p></body></html>`;
+    expect(importHtml(html("https://old.test/k"), { url: "https://a.test/k" }).html).not.toContain("s3cret");
+    for (const [from, given] of [["https://a.test/k", undefined], ["https://bob:s3cret@a.test/k", "https://b.example/k"], ["https:bob@a.test/", "https://a.test/k"], ["https://bob:s3cret@a.test:99999/", "https://a.test/k"]] as const) {
+      const a = importHtml(html(from), { url: given });
+      expect(JSON.stringify(a), from).not.toContain("s3cret");
+      expect(a.html).toContain('<a href="https://a.test/n">n</a><template><a href="//a.test/t">t</a></template><p>Write to bob@a.test or //bob@b.test</p>');
+    }
+  });
+
   it("takes the URL given when the one in the file cannot be read", () => {
     const html = "<!doctype html><!--\n Page saved with SingleFile\n url: nowhere\n--><title>T</title><p>x</p>";
     expect(() => importHtml(html)).toThrow(/^not a URL/);

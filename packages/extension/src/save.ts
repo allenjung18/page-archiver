@@ -1,4 +1,4 @@
-import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH } from "@page-archiver/core/portable";
+import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, withoutCredentials } from "@page-archiver/core/portable";
 import type { Chrome, InjectionResult } from "./chrome.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
 import type { ContentApi, FrameReport, MarkedFrame, SaveResult } from "./protocol.ts";
@@ -33,7 +33,7 @@ export async function fetchResource(fetchFn: Fetch, url: string, page: FetchFor)
   const after = res.redirected && res.url ? refusal(res.url, page.pageUrl, page.server) : null;
   if (after) {
     await res.body?.cancel().catch(() => undefined);
-    throw new Error(`refused: redirected to ${res.url}, ${after}`);
+    throw new Error(`refused: redirected to ${withoutCredentials(res.url)}, ${after}`);
   }
   return { status: res.status, mime: res.headers.get("content-type") ?? "", bytes: new Uint8Array(await res.arrayBuffer()) };
 }

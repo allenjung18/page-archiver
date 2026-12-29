@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
@@ -14,7 +14,7 @@ import { PDF_FILE, PNG_FILE, printPdf, screenshotPng, withSecretsHidden } from "
 import { MAX_FRAME_DEPTH, snapshotFrames } from "./frames.ts";
 import { refusal } from "./hosts.ts";
 import { META_FILE, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
-import { pageUrl, refuseEnd } from "./page-url.ts";
+import { pageUrl, refuseEnd, withoutCredentials } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
 import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
@@ -99,7 +99,7 @@ export async function fetchForPage(
   let target = url;
   for (let hop = 0; ; hop++) {
     const why = refusal(target, page.pageUrl, page.server);
-    if (why) throw new Error(`refused: ${hop ? `redirected to ${target}, ` : ""}${why}`);
+    if (why) throw new Error(`refused: ${hop ? `redirected to ${withoutCredentials(target)}, ` : ""}${why}`);
     const res = await request.get(target, { timeout: 30_000, failOnStatusCode: false, maxRedirects: 0 });
     const location = res.headers()["location"];
     if (res.status() >= 300 && res.status() < 400 && location) {
@@ -148,7 +148,7 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
       warn: (m) => warnings.push(m),
     });
     const snap = tree.snap;
-    refuseEnd(page.url(), opts.server);
+    refuseEnd(tree.url, opts.server);
 
     const resolver = createResolver({
       recorder,
@@ -248,7 +248,9 @@ export async function writeCapture(dir: string, archive: Archive): Promise<NonNu
   if (archive.mhtml !== undefined) await put((files.mhtml = join(dir, MHTML_FILE)), archive.mhtml);
   if (archive.png) await put((files.png = join(dir, PNG_FILE)), archive.png);
   if (archive.pdf) await put((files.pdf = join(dir, PDF_FILE)), archive.pdf);
-  await put(files.meta, serializeMeta(archive.meta));
+  const unfinished = `${files.meta}.tmp`;
+  await put(unfinished, serializeMeta(archive.meta));
+  await rename(unfinished, files.meta);
   return files;
 }
 

@@ -218,7 +218,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 - `save` and `import` refuse a URL with a user name or password in it, which the archive would
   keep, and do not print it. `save` also refuses a page that ends on such a URL, or on the
   `pa serve` of the default port. For a file saved from such a URL, give `import` the URL
-  without them (`--url`): they are then taken out of the file's own links too.
+  without them (`--url`). `import` also takes a user name or password out of every link in the
+  file to the page's own host; a password the page shows in its text stays.
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
   and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
