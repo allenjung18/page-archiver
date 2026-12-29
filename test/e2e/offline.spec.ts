@@ -394,6 +394,11 @@ test("the browser, not the page, says which host a page's resources are checked 
   const pages = new Map<string, string>();
   const asked: string[] = [];
   const server = createServer((req, res) => {
+    if (req.url!.startsWith("/moved/")) {
+      res.writeHead(302, { location: `${own}${req.url!.slice("/moved".length)}` });
+      res.end();
+      return;
+    }
     const page = pages.get(req.url!);
     if (page === undefined) asked.push(`http://${req.headers.host}${req.url}`);
     res.writeHead(200, { "content-type": page === undefined ? "image/svg+xml" : "text/html; charset=utf-8" });
@@ -426,7 +431,9 @@ test("the browser, not the page, says which host a page's resources are checked 
     ["a public page", site, lying(`${other}/`), false],
     ["a frame of the page's host", own, (n) => `<iframe src="${own}/frame-${n}"></iframe>`, false, lying(`${other}/`)],
     ["a frame of the other host", own, (n) => `<iframe src="${other}/frame-${n}"></iframe>`, false, lying(`${other}/`)],
+    ["a page whose base is on the other host", own, (n) => `<base href="${other}/">${hidden(other)(n)}`, false],
     ["a page's own image", own, mine, true],
+    ["a page's own image after a redirect from the other host", `${other}/moved`, mine, true],
     ["a page's own image after pushState", own, (n) => `${mine(n)}<script>history.pushState(null, "", "/moved?a=1#b")</script>`, true],
     ["a page's own image in a srcdoc frame", own, (n) => `<iframe srcdoc='${mine(n)}'></iframe>`, true],
     ["a page's own image in an about:blank frame", own, (n) => `<iframe id="blank"></iframe><script>blank.contentDocument.body.innerHTML = '${mine(n)}'</script>`, true],
@@ -437,6 +444,8 @@ test("the browser, not the page, says which host a page's resources are checked 
     const archive = await capture(`${origin}/page-${n}`, { browser: routed });
     const refused = archive.warnings.filter((w) => w === `${other}/secret-${n}.svg: fetch failed (refused: a loopback address other than the page's own host); set aside`).length;
     const got = { asked: asked.filter((a) => a.endsWith(`/secret-${n}.svg`)), refused, kept: archive.html.includes(Buffer.from(secretSvg).toString("base64")) };
+    const claimed = /o\.url = "(.*)"/.exec(body(n))?.[1];
+    if (claimed !== undefined) expect.soft(archive.finalUrl, `${what}: the address it gave`).toBe(claimed);
     expect.soft(got, what).toEqual(fetched ? { asked: [`${own}/secret-${n}.svg`], refused: 0, kept: true } : { asked: [], refused: 1, kept: false });
   };
   try {
