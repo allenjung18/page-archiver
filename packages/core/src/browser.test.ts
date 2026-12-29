@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 const context = { close: async () => {} } as never;
-const HANDLED = { handleSIGINT: false, handleSIGTERM: false };
+const HANDLED = { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
 
 it.each([
   ["a new browser", {}],

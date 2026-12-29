@@ -113,7 +113,7 @@ function openInBrowser(path: string): Promise<string | null> {
 }
 
 async function libraryCommand(args: LibraryArgs): Promise<number> {
-  const lib = openLibrary(resolveLibraryDir(args.library));
+  const lib = openLibrary(resolveLibraryDir(args.library), { settleOnOpen: args.command !== "reindex" });
   try {
     switch (args.command) {
       case "list": {
@@ -175,6 +175,8 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
   }
 }
 
+const SAME_STOP_MS = 300;
+
 async function serve(args: ServeArgs): Promise<number> {
   const root = resolveLibraryDir(args.library);
   const server = await startServer({ library: root, port: args.port });
@@ -185,14 +187,14 @@ async function serve(args: ServeArgs): Promise<number> {
     const failed = await openInBrowser(server.url);
     if (failed) console.error(`pa: could not open a browser (${failed}); open ${server.url}`);
   }
-  let stopping = false;
+  let stoppedAt = 0;
   await new Promise<void>((resolve) => {
     const stop = () => {
-      if (stopping) process.exit(130);
-      stopping = true;
+      if (stoppedAt && Date.now() - stoppedAt > SAME_STOP_MS) process.exit(130);
+      stoppedAt ||= Date.now();
       resolve();
     };
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop);
   });
   await server.close();
   return process.exit(0);

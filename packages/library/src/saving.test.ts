@@ -145,9 +145,38 @@ describe("a save cut off before the page was listed", () => {
     expect(hidden()).toEqual([]);
   });
 
+  it("is taken off the list when its drop was cut off after another process had cleared its mark", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const twin = twinOf(saved);
+    lib.reindex();
+    renameSync(join(root, twin.dir), join(root, `.deleted-${twin.id}-${DEAD}`));
+    reopen();
+    expect(lib.list({ allVersions: true }).map((p) => p.id)).toEqual([saved.id]);
+    expect(hidden()).toEqual([]);
+  });
+
+  it("stays listed when files of an earlier delete of it are left", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    mkdirSync(join(root, `.deleted-${saved.id}-${DEAD}`));
+    reopen();
+    expect(lib.list().map((p) => p.id)).toEqual([saved.id]);
+    expect(hidden()).toEqual([]);
+  });
+
+  it("is listed once by a reindex in a library opened for it, when the index was lost", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    mark(twinOf(saved));
+    removeIndexed(lib.db, saved.id);
+    lib.close();
+    lib = openLibrary(root, { settleOnOpen: false });
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+  });
+
   it.each([
     ["its folder has lost its meta.json", (saved: PageRecord) => rmSync(join(root, saved.dir, META_FILE)), (saved: PageRecord) => saved.dir],
     ["the mark names another folder, which is gone", () => {}, (saved: PageRecord) => `2026/04/kelp-${saved.id}`],
+    ["its folder was renamed", (saved: PageRecord) => renameSync(join(root, saved.dir), join(root, "2026/05/renamed")), (saved: PageRecord) => saved.dir],
   ])("stays listed when %s", async (_, damage, dir) => {
     const { page: saved } = await lib.importHtml(page());
     damage(saved);
@@ -236,6 +265,13 @@ describe("a save cut off while its files were being written", () => {
     expect(hidden()).toEqual([`.saving-${unfinished.id}-${pid}`]);
   });
 
+  it("is not reported by a reindex when its writer is still writing the meta.json", () => {
+    writeFileSync(join(root, unfinished.dir, META_FILE), '{"id": "0ha');
+    mark(unfinished, process.pid);
+    expect(lib.reindex().skipped.map((s) => s.dir)).toEqual([unfinished.dir]);
+    expect(hidden()).toHaveLength(1);
+  });
+
   it("is reported by a reindex, and keeps its mark, when its meta.json cannot be read", () => {
     writeFileSync(join(root, unfinished.dir, META_FILE), '{"id": "0ha');
     mark(unfinished);
@@ -297,6 +333,27 @@ describe("a killed delete and a new import", () => {
   });
 });
 
+describe("a killed delete of a page that is saved again already", () => {
+  it("ends as a delete", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const twin = twinOf(saved);
+    renameSync(join(root, twin.dir), join(root, `.deleting-${twin.id}-${DEAD}`));
+    reopen();
+    expect(lib.list({ allVersions: true }).map((p) => p.id)).toEqual([saved.id]);
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+    expect(hidden()).toEqual([]);
+  });
+});
+
+describe("a listed page that has lost its folder", () => {
+  it("can be imported again", async () => {
+    const { page: lost } = await lib.importHtml(page());
+    rmSync(join(root, lost.dir), { recursive: true });
+    const { page: again } = await lib.importHtml(page());
+    expect(existsSync(lib.pathOf(again))).toBe(true);
+  });
+});
+
 describe("the same page imported twice at once", () => {
   it("is stored once, and the other import is refused with the listed page's id", async () => {
     const results = await Promise.allSettled([lib.importHtml(page()), lib.importHtml(page())]);
@@ -328,6 +385,16 @@ describe("the same page imported twice at once", () => {
     });
     await expect(lib.add(second)).rejects.toThrow(`already in the library as ${saved.id}`);
     expect(listCaptureFolders(root)).toEqual([saved.dir]);
+  });
+
+  it("does not promise that a reindex adds a page that was deleted before it was listed", async () => {
+    const archive = importHtml(page());
+    Object.defineProperty(archive, "files", {
+      get: () => ({ archive: "" }),
+      set: () => rmSync(join(root, "2026"), { recursive: true }),
+    });
+    await expect(lib.add(archive)).rejects.toThrow(/^not saved: .* is gone/);
+    expect(hidden()).toEqual([]);
   });
 
   const whenLookingForACopy = (use: () => void) => {

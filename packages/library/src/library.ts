@@ -42,6 +42,7 @@ export class AlreadySavedError extends Error {
 export interface LibraryOptions {
   capture?: typeof capture | undefined;
   busyTimeoutMs?: number | undefined;
+  settleOnOpen?: boolean | undefined;
 }
 
 export interface Library {
@@ -142,6 +143,7 @@ function listAgain(db: Database.Database, root: string, name: string, id: string
   if (listedDir(db, id)) return;
   refuseIfAnother(root, name, id);
   const entry = readCaptureFolder(root, name);
+  if (listedTwin(db, root, entry.meta)) return renameSync(join(root, name), join(root, name.replace("deleting", "deleted")));
   const dir = captureFolder(entry.meta);
   refuseIfTaken(root, dir);
   indexEntry(db, { ...entry, dir });
@@ -154,6 +156,11 @@ function putBack(db: Database.Database, root: string, name: string, id: string):
   refuseIfTaken(root, dir);
   mkdirSync(dirname(join(root, dir)), { recursive: true });
   renameSync(join(root, name), join(root, dir));
+}
+
+function unlistMissing(db: Database.Database, root: string, id: string): void {
+  const dir = listedDir(db, id);
+  if (dir && !existsSync(join(root, dir))) removeIndexed(db, id);
 }
 
 function settleDeletes(db: Database.Database, root: string): Skipped[] {
@@ -171,10 +178,12 @@ function settleDeletes(db: Database.Database, root: string): Skipped[] {
   });
   const move = db.transaction(() => {
     for (const { name, id } of listMarked(root, "deleting")) attempt(name, () => putBack(db, root, name, id));
-    for (const { name } of listMarked(root, "deleted")) attempt(name, () => eraseMarked(root, name));
+    const deleted = listMarked(root, "deleted");
+    for (const { id } of deleted) unlistMissing(db, root, id);
+    return deleted;
   });
   list.immediate();
-  move.immediate();
+  for (const { name } of move.immediate()) attempt(name, () => eraseMarked(root, name));
   return failed;
 }
 
@@ -222,15 +231,6 @@ function listSaved(db: Database.Database, root: string, dir: string, meta: PageM
   return twin;
 }
 
-function unlistMissing(db: Database.Database, root: string, dir: string, id: string): boolean {
-  const unlist = db.transaction(() => {
-    if (listedDir(db, id) !== dir || existsSync(join(root, dir))) return false;
-    removeIndexed(db, id);
-    return true;
-  });
-  return unlist.immediate();
-}
-
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
   const dir = readFileSync(join(root, name), "utf8");
   const running = isRunning(pid);
@@ -238,7 +238,7 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
     const meta = readMeta(root, dir);
     if (meta.id !== id) throw new Error(`${dir} holds page ${meta.id}`);
     listSaved(db, root, dir, meta);
-  } else if (!unlistMissing(db, root, dir, id) && running) return;
+  } else if (running) return;
   eraseMarked(root, name);
 }
 
@@ -250,7 +250,7 @@ function settleSaves(db: Database.Database, root: string): Skipped[] {
       settleSave(db, root, name, id, Number(pid));
       return [];
     } catch (err) {
-      if (!existsSync(join(root, name))) return [];
+      if (!existsSync(join(root, name)) || isRunning(Number(pid))) return [];
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
   });
@@ -345,7 +345,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
-  settleUnlessBusy(index.db, root);
+  if (options.settleOnOpen !== false) settleUnlessBusy(index.db, root);
   let settled = index.db;
   const run: Index["run"] = (use) =>
     index.run((db) => {
@@ -375,6 +375,10 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     try {
       twin = run((db) => listSaved(db, root, dir, archive.meta));
     } catch (err) {
+      if (!existsSync(abs)) {
+        eraseMarked(root, mark);
+        throw new Error(`not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
+      }
       throw new Error(`saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     eraseMarked(root, mark);
@@ -390,8 +394,6 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const prev = url ? run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
     const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
     const archive = importHtml(html, { url, savedAt, tags, source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
-    const same = run((db) => db.prepare("SELECT id FROM pages WHERE url_key = ? AND sha256 = ?").get(urlKey(archive.meta.url), archive.sha256)) as { id: string } | undefined;
-    if (same) throw new AlreadySavedError(same.id);
     return { archive, page: await add(archive) };
   }
 

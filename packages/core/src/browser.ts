@@ -19,7 +19,7 @@ export interface BrowserSession {
 }
 
 export async function openBrowser(opts: BrowserOptions = {}): Promise<BrowserSession> {
-  const signals = opts.keepOnSignal ? { handleSIGINT: false, handleSIGTERM: false } : {};
+  const signals = opts.keepOnSignal ? { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false } : {};
   if (opts.profileDir) {
     const context = await chromium.launchPersistentContext(opts.profileDir, { ...contextOptions(), ...signals, headless: !opts.headed });
     return { context, close: () => context.close() };

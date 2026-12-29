@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { promisify } from "node:util";
@@ -58,6 +58,12 @@ test("pa serve with no browser opener installed says so and keeps serving", asyn
   expect(await exited).toBe(0);
 });
 
+let cleanUp: Array<() => void> = [];
+test.afterEach(() => {
+  for (const clean of cleanUp) clean();
+  cleanUp = [];
+});
+
 async function serveWhileSaving() {
   let loading: () => void;
   const started = new Promise<void>((resolve) => (loading = resolve));
@@ -70,6 +76,11 @@ async function serveWhileSaving() {
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   const library = test.info().outputPath("lib");
   const child = spawn(process.execPath, [PA, "serve", "--port", "0", "--no-open", "--library", library], { stdio: ["ignore", "pipe", "inherit"] });
+  cleanUp.push(() => {
+    child.kill("SIGKILL");
+    site.closeAllConnections();
+    site.close();
+  });
   let stdout = "";
   child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
   const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
@@ -89,11 +100,6 @@ async function serveWhileSaving() {
     release: () => release(),
     library,
     browsersLeft: () => browser.trim().split("\n").filter((pid) => isAlive(Number(pid))),
-    done: () => {
-      child.kill("SIGKILL");
-      site.closeAllConnections();
-      site.close();
-    },
   };
 }
 
@@ -105,50 +111,68 @@ function isAlive(pid: number): boolean {
   }
 }
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   test(`pa serve finishes the save of a URL before it stops on ${signal}`, async () => {
     const serving = await serveWhileSaving();
-    try {
-      serving.signal(signal);
-      await new Promise((r) => setTimeout(r, 500));
-      serving.release();
-      expect(await serving.answer).toBe(201);
-      expect(await serving.exited).toBe(0);
-      expect((await run(process.execPath, [PA, "list", "--library", serving.library])).stdout).toContain("Slow");
-      expect(serving.browsersLeft()).toEqual([]);
-    } finally {
-      serving.done();
-    }
+    serving.signal(signal);
+    await new Promise((r) => setTimeout(r, 500));
+    serving.release();
+    expect(await serving.answer).toBe(201);
+    expect(await serving.exited).toBe(0);
+    expect((await run(process.execPath, [PA, "list", "--library", serving.library])).stdout).toContain("Slow");
+    expect(serving.browsersLeft()).toEqual([]);
   });
 }
 
+test("pa serve takes a signal that a launcher sends on at once as the same stop", async () => {
+  const serving = await serveWhileSaving();
+  serving.signal("SIGINT");
+  await new Promise((r) => setTimeout(r, 50));
+  serving.signal("SIGINT");
+  await new Promise((r) => setTimeout(r, 500));
+  serving.release();
+  expect(await serving.answer).toBe(201);
+  expect(await serving.exited).toBe(0);
+});
+
 test("pa serve stops at once on a second signal, and takes the browser with it", async () => {
   const serving = await serveWhileSaving();
-  try {
-    serving.signal("SIGINT");
-    await new Promise((r) => setTimeout(r, 500));
-    const asked = Date.now();
-    serving.signal("SIGINT");
-    expect(await serving.exited).toBe(130);
-    expect(Date.now() - asked).toBeLessThan(5_000);
-    await expect.poll(serving.browsersLeft).toEqual([]);
-  } finally {
-    serving.done();
-  }
+  serving.signal("SIGINT");
+  await new Promise((r) => setTimeout(r, 500));
+  const asked = Date.now();
+  serving.signal("SIGINT");
+  expect(await serving.exited).toBe(130);
+  expect(Date.now() - asked).toBeLessThan(5_000);
+  await expect.poll(serving.browsersLeft).toEqual([]);
 });
 
 test("pa serve stops 10 seconds after the signal when a save does not end, and takes the browser with it", async () => {
   test.setTimeout(60_000);
   const serving = await serveWhileSaving();
-  try {
-    const asked = Date.now();
-    serving.signal("SIGTERM");
-    expect(await serving.exited).toBe(0);
-    expect(Date.now() - asked).toBeLessThan(15_000);
-    await expect.poll(serving.browsersLeft).toEqual([]);
-  } finally {
-    serving.done();
-  }
+  const asked = Date.now();
+  serving.signal("SIGTERM");
+  expect(await serving.exited).toBe(0);
+  expect(Date.now() - asked).toBeLessThan(15_000);
+  await expect.poll(serving.browsersLeft).toEqual([]);
+});
+
+test("pa reindex lists a page once when a second copy of it was not listed yet and the first was put back by hand", async () => {
+  const library = test.info().outputPath("lib");
+  const file = fileURLToPath(new URL("../../fixtures/import/moss-garden.html", import.meta.url));
+  const { stdout } = await run(process.execPath, [PA, "import", file, "--library", library]);
+  const [, id, dir] = /as ([0-9a-z]{12}) .* (\S+)$/m.exec(stdout)!;
+  const copy = dir!.replace(id!, "0twin0twin00");
+  cpSync(`${library}/${dir}`, `${library}/${copy}`, { recursive: true });
+  writeFileSync(`${library}/${copy}/meta.json`, readFileSync(`${library}/${dir}/meta.json`, "utf8").replace(`"id": "${id}"`, '"id": "0twin0twin00"'));
+  renameSync(`${library}/${dir}`, `${library}/away`);
+  renameSync(`${library}/${copy}`, `${library}/copy-away`);
+  rmSync(`${library}/library.db`);
+  await run(process.execPath, [PA, "list", "--library", library]);
+  renameSync(`${library}/away`, `${library}/${dir}`);
+  renameSync(`${library}/copy-away`, `${library}/${copy}`);
+  writeFileSync(`${library}/.saving-0twin0twin00-999999999`, copy);
+  const reindexed = await run(process.execPath, [PA, "reindex", "--library", library]);
+  expect(reindexed.stdout).toMatch(/^indexed 1 page /);
 });
 
 test("pa open with no browser opener installed fails without saying it opened the page", async () => {
