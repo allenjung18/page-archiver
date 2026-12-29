@@ -3,7 +3,11 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
 }
 
 export function nodeProperty<K extends "childNodes" | "nodeType" | "getAttribute" | "getRootNode">(node: Node, name: K): Element[K] {
-  return Reflect.get(Object.getPrototypeOf(node), name, node) as Element[K];
+  let owner = node as object;
+  for (let p = Object.getPrototypeOf(node) as object | null; p; p = Object.getPrototypeOf(p) as object | null) {
+    if (Object.hasOwn(p, name)) owner = p;
+  }
+  return Reflect.get(owner, name, node) as Element[K];
 }
 
 export function elementById(field: Element, id: string): Element | null {

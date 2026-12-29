@@ -343,6 +343,17 @@ describe("form state", () => {
       expect(snapshot().html).not.toContain("typed-secret");
     });
 
+    it.each([["childNodes", []], ["nodeType", "input"]])("withholds a field when an element in its label has its own %s", (name, value) => {
+      const { label } = labelled("");
+      const tag = `x-${crypto.randomUUID()}`;
+      customElements.define(tag, class extends HTMLElement {});
+      const part = document.createElement(tag);
+      Object.defineProperty(Object.getPrototypeOf(part), name, { get: () => value });
+      part.textContent = "Password";
+      label.append(part);
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
     it("withholds a field its label marks as secret on a page with its own Node and Element", () => {
       labelled("Password");
       const clone = document.createElement("input");
