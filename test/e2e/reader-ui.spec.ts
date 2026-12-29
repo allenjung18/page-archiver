@@ -551,7 +551,7 @@ test("a list that cannot be loaded says so and can be tried again, and a failed 
 
 test("filters that cannot be loaded say so and can be tried again", async ({ page }) => {
   const s = await start();
-  await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 500, json: { error: "no filters today" } }), { times: 1 });
+  await page.route(/\/api\/facets$/, (route) => route.fulfill({ status: 500, json: { error: "no filters today" } }));
   await openApp(page, s);
   await expect(page.getByRole("alert")).toContainText("no filters today");
   const again = await hold(page, /\/api\/facets$/);
@@ -657,7 +657,7 @@ test("a page that cannot be loaded says so, can be tried again, and leaves no er
   const p = s.pages.find((x) => x.title === SOURDOUGH)!;
   await openApp(page, s);
   const path = new RegExp(`/api/pages/${p.id}$`);
-  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "no page with that id" } }), { times: 1 });
+  await page.route(path, (route) => route.fulfill({ status: 404, json: { error: "no page with that id" } }));
   await row(page, SOURDOUGH).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("no page with that id");
   await expect(page.getByRole("main")).not.toContainText("Loading…");
