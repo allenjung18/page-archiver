@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { canvasToImage, CANVAS_ATTRIBUTE, readCanvas } from "./canvas.ts";
 import { openShadowRoot } from "./shadow.ts";
 import { snapshot } from "./snapshot.ts";
@@ -334,6 +334,17 @@ describe("form state", () => {
       expect(snapshot().html).toContain("typed-secret");
       label.remove();
       expect(snapshot().html).toContain("typed-secret");
+    });
+
+    it("withholds a field its label marks as secret on a page with its own Node and Element", () => {
+      labelled("Password");
+      const clone = document.createElement("input");
+      vi.stubGlobal("Node", class {});
+      vi.stubGlobal("Element", class {});
+      onTestFinished(() => void vi.unstubAllGlobals());
+      const root = where === "the page" ? document : document.querySelector("#host")!.shadowRoot!;
+      freezeFormState(root.querySelector("input")!, clone);
+      expect(clone.hasAttribute("value")).toBe(false);
     });
 
     it("writes nothing when every lookup fails", () => {

@@ -2,7 +2,12 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
   return Reflect.get(Object.getPrototypeOf(doc), name, doc) as Document[K];
 }
 
-export function elementById(root: Document | ShadowRoot, id: string): Element | null {
+export function nodeProperty<K extends "childNodes" | "nodeType">(node: Node, name: K): Node[K] {
+  return Reflect.get(Object.getPrototypeOf(node), name, node) as Node[K];
+}
+
+export function elementById(field: Element, id: string): Element | null {
+  const root = field.getRootNode() as Document | ShadowRoot;
   const lookups = [
     ["getElementById", id],
     ["querySelector", `[id="${id.replace(/["\\]/g, "\\$&")}"]`],
@@ -14,7 +19,7 @@ export function elementById(root: Document | ShadowRoot, id: string): Element | 
       if (!Object.hasOwn(p, name)) continue;
       try {
         const el = (p as Document)[name].call(root as Document, key) as Element | null;
-        if (el && Element.prototype.getAttribute.call(el, "id") === id && Node.prototype.getRootNode.call(el) === root) return el;
+        if (el && field.getAttribute.call(el, "id") === id && field.getRootNode.call(el) === root) return el;
         answered = true;
       } catch (err) {
         failure = err;

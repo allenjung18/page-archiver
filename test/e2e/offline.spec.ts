@@ -616,7 +616,7 @@ test("a picture in which a secret field could show is not made, and the capture 
     if (a.pdf) expect(pdfCharacters(a.pdf), mode).not.toMatch(/\d/);
     return { png: a.png !== undefined, pdf: a.pdf !== undefined, warnings: a.warnings };
   };
-  for (const mode of ["plain", "forced", "printed", "paper", "listed", "relabelled", "unlabelled", "shadowed"]) expect(await of(mode), mode).toEqual({ png: true, pdf: true, warnings: [] });
+  for (const mode of ["plain", "forced", "printed", "paper", "listed", "relabelled", "unlabelled", "shadowed", "nested"]) expect(await of(mode), mode).toEqual({ png: true, pdf: true, warnings: [] });
   expect(await of("frozen")).toEqual({ png: false, pdf: false, warnings: ["no screenshot: frame.evaluateHandle: Error: styles are frozen", "no PDF: frame.evaluateHandle: Error: styles are frozen"] });
   expect(await of("print")).toEqual({ png: true, pdf: false, warnings: [`no PDF: ${UNHIDDEN}`] });
 });

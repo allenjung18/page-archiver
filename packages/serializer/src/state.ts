@@ -1,4 +1,4 @@
-import { documentValue, elementById } from "./dom.ts";
+import { documentValue, elementById, nodeProperty } from "./dom.ts";
 const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
@@ -25,18 +25,18 @@ function namesSecret(name: string | null): boolean {
 function labelTexts(field: Element): (string | null)[] {
   const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
   for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
-  const root = field.getRootNode() as Document | ShadowRoot;
   const ids = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
-  const named = ids.map((id) => elementById(root, id));
+  const named = ids.map((id) => elementById(field, id));
   texts.push(named.map((el) => (el ? textOutsideFields(el) : "")).join(" "));
   return texts;
 }
 
 function textOutsideFields(node: Node): string {
   let text = "";
-  for (const child of Array.from(node.childNodes)) {
-    if (child.nodeType === 3) text += child.nodeValue;
-    else if (child.nodeType === 1 && !UNLABELLING.has((child as Element).localName)) text += ` ${textOutsideFields(child)} `;
+  for (const child of Array.from(nodeProperty(node, "childNodes"))) {
+    const type = nodeProperty(child, "nodeType");
+    if (type === 3) text += child.nodeValue;
+    else if (type === 1 && !UNLABELLING.has((child as Element).localName)) text += ` ${textOutsideFields(child)} `;
   }
   return text;
 }
