@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Named elements</title>
+<style>
+  body { margin: 0; font: 17px/1.55 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #222; background: #fff; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px; }
+  img { display: block; width: 480px; height: 270px; background: #e6e6e6; }
+  .icons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .icons img { width: 40px; height: 40px; }
+  #log { height: 120px; overflow: auto; border: 1px solid #ccc; }
+  #log p { height: 60px; margin: 0; }
+  .gap { height: 4000px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Elements named like the document's properties</h1>
+  <p>Each small picture has a <code>name</code> that hides the property of <code>document</code> with the same name from every script on the page.</p>
+  <div class="icons">
+    <img src="{{ASSETS}}/img/figure.png" name="documentElement" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="body" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="title" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="doctype" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="baseURI" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="implementation" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="createTreeWalker" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="fonts" alt="">
+    <img src="{{ASSETS}}/img/figure.png" name="images" alt="">
+  </div>
+  <div id="log"><p>First entry</p><p>Second entry</p><p>Third entry</p><p>Fourth entry</p></div>
+  <div class="gap"></div>
+  <img src="{{ASSETS}}/img/lazy-3.png" loading="lazy" width="480" height="270" alt="Gradient 3">
+  <p>The last paragraph, under a picture that loads when it is scrolled to.</p>
+</main>
+<script>
+  document.querySelector("#log").scrollTop = 60;
+</script>
+</body>
+</html>

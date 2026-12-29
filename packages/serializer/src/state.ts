@@ -1,3 +1,4 @@
+import { documentValue } from "./dom.ts";
 const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
@@ -112,13 +113,13 @@ const MAX_TARGET_CANDIDATES = 4000;
 export function planScroll(box: Element): ScrollPlan | null {
   if (box.scrollTop <= 0 && box.scrollLeft <= 0) return null;
   const doc = box.ownerDocument;
-  if (box === doc.documentElement || box === doc.body) return null;
-  const view = doc.defaultView;
+  if (box === documentValue(doc, "documentElement") || box === documentValue(doc, "body")) return null;
+  const view = documentValue(doc, "defaultView");
   const scrolls = (el: Element) => !!view && /(auto|scroll|hidden)/.test(view.getComputedStyle(el).overflow);
   const origin = box.getBoundingClientRect();
   let best: { el: Element; dx: number; dy: number } | null = null;
   let seen = 0;
-  const walk = doc.createTreeWalker(box, NodeFilter.SHOW_ELEMENT, {
+  const walk = documentValue(doc, "createTreeWalker").call(doc, box, NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       if (++seen > MAX_TARGET_CANDIDATES) return NodeFilter.FILTER_REJECT;
       const parent = (node as Element).parentElement;

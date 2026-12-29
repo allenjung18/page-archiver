@@ -6,19 +6,19 @@ export async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
   await page.evaluate(async (step) => {
     const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
-    for (let y = 0; y < document.documentElement.scrollHeight; y += step) {
+    for (let y = 0; y < document.querySelector("html")!.scrollHeight; y += step) {
       window.scrollTo(0, y);
       await frame();
       await frame();
     }
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    window.scrollTo(0, document.querySelector("html")!.scrollHeight);
     await frame();
   }, VIEWPORT.height);
   await page.waitForLoadState("networkidle");
   await page.evaluate(async () => {
     window.scrollTo(0, 0);
-    await document.fonts.ready;
-    const decodes = [...document.images].map((img) => img.decode().catch(() => undefined));
+    await (Reflect.get(Document.prototype, "fonts", document) as FontFaceSet).ready;
+    const decodes = [...document.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined));
     await Promise.race([Promise.all(decodes), new Promise((r) => setTimeout(r, 5_000))]);
   });
 }
@@ -40,7 +40,7 @@ export async function screenshotLive(browser: Browser, url: string, opts: { dism
     if (opts.dismiss) await page.click(opts.dismiss);
     await settle(page);
     const broken = await page.evaluate(() =>
-      [...document.images]
+      [...document.querySelectorAll("img")]
         .filter((img) => !img.complete || img.naturalWidth === 0)
         .map((img) => img.getAttribute("src") ?? img.getAttribute("data-src") ?? "(no src)"),
     );

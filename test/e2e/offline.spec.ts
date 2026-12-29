@@ -299,6 +299,15 @@ const FIXTURES: Record<string, Fixture> = {
       expect(html, "no srcdoc holds the image's document").not.toMatch(/\ssrcdoc=(?:"|&(?:amp;)*quot;)<html><head><\/head><body><img /);
     },
   },
+  "named-elements": {
+    check(html, archive) {
+      expect(html).toContain("<title>Named elements</title>");
+      expect(html).toMatch(/^<!DOCTYPE html>/i);
+      expect(html).toContain("The last paragraph");
+      expect(count(html, "scroll-initial-target:nearest")).toBe(1);
+      expect(archive.stats.recorded).toBe(2);
+    },
+  },
   "form-state": {
     check(html) {
       expect(html).toMatch(/<input id="name" type="text" value="Ada Lovelace">/);

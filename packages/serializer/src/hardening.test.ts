@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
 import { canvasToImage, CANVAS_ATTRIBUTE, readCanvas } from "./canvas.ts";
+import { openShadowRoot } from "./shadow.ts";
 import { snapshot } from "./snapshot.ts";
-import { freezeFormState } from "./state.ts";
+import { freezeFormState, planScroll } from "./state.ts";
 import { hideSecretFields, MASK_ATTRIBUTE } from "./mask.ts";
 import { ADOPTED_ATTRIBUTE, adoptedStyles, styleElementText } from "./styles.ts";
 
@@ -423,6 +424,89 @@ describe("canvas", () => {
   });
 });
 
+describe("a page whose element names stand in for the document's properties", () => {
+  it.each(["documentElement", "implementation", "createTreeWalker", "adoptedStyleSheets", "doctype", "baseURI", "title", "fonts", "body", "defaultView"] as const)("reads the document's own %s", (name) => {
+    const type = document.implementation.createDocumentType("html", "", "");
+    document.insertBefore(type, document.documentElement);
+    document.head.innerHTML = "<title>Tide Tables</title>";
+    document.body.innerHTML = `<div id="box"><div id="inner" style="overflow: auto"><p id="nested"></p></div><p id="target">kept</p></div>`;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync("p { color: red; }");
+    document.adoptedStyleSheets = [sheet];
+    placed("box", { left: 0, top: 0, scrollTop: 40 });
+    placed("inner", { left: 0, top: 9 });
+    placed("target", { left: 0, top: 5 });
+    const scrolled = name === "body" ? document.body : document.documentElement;
+    Object.defineProperty(scrolled, "scrollTop", { value: 40, configurable: true });
+    Object.defineProperty(Document.prototype, "fonts", { value: [{ family: "Tide Serif" }], configurable: true });
+    const plain = snapshot();
+    expect(plain.title).toBe("Tide Tables");
+    expect(plain.fonts).toMatchObject([{ family: "Tide Serif" }]);
+    expect(plain.html).toMatch(/^<!DOCTYPE html>[^]*scroll-padding-top:5px[^]*scroll-initial-target[^]*color: red/);
+    Object.defineProperty(document, name, { value: document.createElement("img"), configurable: true });
+    try {
+      expect(snapshot()).toEqual(plain);
+    } finally {
+      delete (document as unknown as Record<string, unknown>)[name];
+      delete (Document.prototype as { fonts?: unknown }).fonts;
+      delete (scrolled as { scrollTop?: number }).scrollTop;
+      document.removeChild(type);
+    }
+  });
+});
+
+function placed(id: string, at: { left: number; top: number; scrollTop?: number }): Element {
+  const el = document.getElementById(id)!;
+  el.getBoundingClientRect = () => new DOMRect(at.left, at.top, 10, 10);
+  if (at.scrollTop) Object.defineProperty(el, "scrollTop", { value: at.scrollTop });
+  return el;
+}
+
+describe("scroll position", () => {
+  it("aims at the content nearest the top left of a scrolled box, never inside a box that scrolls by itself", () => {
+    document.body.innerHTML = `<div id="box"><p id="above"></p><div id="inner" style="overflow: auto"><p id="nested"></p></div><p id="near"></p></div>`;
+    const box = placed("box", { left: 0, top: 100, scrollTop: 40 });
+    placed("above", { left: 0, top: 60 });
+    placed("inner", { left: 0, top: 130 });
+    placed("nested", { left: 0, top: 100 });
+    const near = placed("near", { left: 4, top: 110 });
+    expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target: near });
+  });
+
+  it.each([
+    ["a box at its start", () => document.getElementById("box")!],
+    ["the root element", () => document.documentElement],
+    ["the body", () => document.body],
+  ])("has no plan for %s", (what, pick) => {
+    document.body.innerHTML = `<div id="box"><p id="target"></p></div>`;
+    placed("target", { left: 0, top: 5 });
+    const el = pick();
+    if (what !== "a box at its start") Object.defineProperty(el, "scrollTop", { value: 40, configurable: true });
+    try {
+      expect(planScroll(el)).toBeNull();
+    } finally {
+      delete (el as { scrollTop?: number }).scrollTop;
+    }
+  });
+});
+
+describe("doctype", () => {
+  it.each([
+    ["-//W3C//DTD XHTML 1.0 Strict//EN", "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd", ` PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"`],
+    ["-//W3C//DTD HTML 4.01//EN", "", ` PUBLIC "-//W3C//DTD HTML 4.01//EN"`],
+    ["", "about:legacy-compat", ` SYSTEM "about:legacy-compat"`],
+    ["", "", ""],
+  ])("keeps the ids %j and %j", (publicId, systemId, written) => {
+    const type = document.implementation.createDocumentType("html", publicId, systemId);
+    document.insertBefore(type, document.documentElement);
+    try {
+      expect(snapshot().html.split("\n")[0]).toBe(`<!DOCTYPE html${written}>`);
+    } finally {
+      document.removeChild(type);
+    }
+  });
+});
+
 describe("styles", () => {
   it("keeps the author's text when the CSSOM matches it, and writes the CSSOM when script changed it", () => {
     document.head.innerHTML = `<style id="same">p { color: red; }</style><style id="grown">p { color: red; }</style><style id="empty"></style>`;
@@ -453,7 +537,7 @@ describe("styles", () => {
     const b = new CSSStyleSheet();
     b.replaceSync("h2 { color: teal; }");
     b.disabled = true;
-    const styles = adoptedStyles({ adoptedStyleSheets: [a, b] } as unknown as Document, document);
+    const styles = adoptedStyles([a, b], document);
     expect(styles.map((s) => [s.hasAttribute(ADOPTED_ATTRIBUTE), s.getAttribute("media"), s.textContent])).toEqual([
       [true, null, "h1 { color: purple; }"],
       [true, "not all", "h2 { color: teal; }"],
@@ -480,6 +564,14 @@ describe("shadow DOM", () => {
     document.body.innerHTML = `<x-closed id="h">light</x-closed>`;
     document.getElementById("h")!.attachShadow({ mode: "closed" }).innerHTML = "<b>hidden</b>";
     expect(snapshot().html).not.toContain("<template");
+  });
+});
+
+describe("a form with a field named shadowRoot", () => {
+  it("has no shadow root", () => {
+    const form = document.createElement("form");
+    Object.defineProperty(form, "shadowRoot", { value: document.createElement("input") });
+    expect(openShadowRoot(form)).toBeNull();
   });
 });
 

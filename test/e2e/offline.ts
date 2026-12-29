@@ -54,8 +54,8 @@ export async function openOffline(
     if (response?.status() !== 200) throw new Error(`archive did not load: ${response?.status()}`);
     await page.waitForLoadState("networkidle");
     await page.evaluate(async () => {
-      await document.fonts.ready;
-      const decodes = [...document.images].map((img) => img.decode().catch(() => undefined));
+      await (Reflect.get(Document.prototype, "fonts", document) as FontFaceSet).ready;
+      const decodes = [...document.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined));
       await Promise.race([Promise.all(decodes), new Promise((r) => setTimeout(r, 5_000))]);
       for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(() => r(null)));
     });

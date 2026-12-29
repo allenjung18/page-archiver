@@ -48,8 +48,7 @@ export function sheetDisabled(el: HTMLStyleElement | HTMLLinkElement): boolean {
   return !!el.sheet?.disabled;
 }
 
-export function adoptedStyles(root: Document | ShadowRoot, into: Document): HTMLStyleElement[] {
-  const sheets = (root as { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
+export function adoptedStyles(sheets: readonly CSSStyleSheet[] = [], into: Document): HTMLStyleElement[] {
   const out: HTMLStyleElement[] = [];
   for (const sheet of sheets) {
     const text = cssomText(sheet);

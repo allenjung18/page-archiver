@@ -1,4 +1,5 @@
 import { canvasToImage, readCanvas } from "./canvas.ts";
+import { documentValue } from "./dom.ts";
 import { collapsePicture, freezeImage } from "./images.ts";
 import { openShadowRoot, shadowTemplate } from "./shadow.ts";
 import { freezeFormState, inSecretSelect, planScroll } from "./state.ts";
@@ -37,22 +38,22 @@ interface Walk {
 
 export function snapshot(opts: SnapshotOptions = {}): Snapshot {
   void opts;
-  const live = document.documentElement;
-  const inert = document.implementation.createHTMLDocument("");
+  const live = documentValue(document, "documentElement");
+  const inert = documentValue(document, "implementation").createHTMLDocument("");
   const clone = inert.importNode(live, true) as HTMLElement;
   const w: Walk = { inert, manifest: new Set(), warnings: [], pictures: [], after: [] };
 
   freezeTree(live, clone, w);
   const end = clone.querySelector("body") ?? clone.querySelector("head") ?? clone;
-  for (const style of adoptedStyles(document, inert)) end.append(style);
+  for (const style of adoptedStyles(documentValue(document, "adoptedStyleSheets"), inert)) end.append(style);
   for (const job of w.after) job();
   for (const p of w.pictures) collapsePicture(p);
 
   return {
-    html: doctype(document.doctype) + clone.outerHTML,
-    baseUrl: document.baseURI,
+    html: doctype(documentValue(document, "doctype")) + clone.outerHTML,
+    baseUrl: documentValue(document, "baseURI"),
     url: location.href,
-    title: document.title,
+    title: documentValue(document, "title"),
     manifest: [...w.manifest],
     fonts: fontFaces(),
     warnings: w.warnings,
@@ -63,7 +64,7 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
   const add = (url: string | null | undefined) => {
     if (url && !url.startsWith("data:") && !url.startsWith("blob:") && !url.startsWith("about:")) w.manifest.add(url);
   };
-  const liveWalk = document.createTreeWalker(liveRoot, NodeFilter.SHOW_ELEMENT);
+  const liveWalk = documentValue(document, "createTreeWalker").call(document, liveRoot, NodeFilter.SHOW_ELEMENT);
   const cloneWalk = w.inert.createTreeWalker(cloneRoot, NodeFilter.SHOW_ELEMENT);
   let l: Node | null = liveRoot.nodeType === Node.ELEMENT_NODE ? liveWalk.currentNode : liveWalk.nextNode();
   let c: Node | null = cloneRoot.nodeType === Node.ELEMENT_NODE ? cloneWalk.currentNode : cloneWalk.nextNode();
@@ -136,7 +137,7 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
       const template = shadowTemplate(root, w.inert);
       for (const child of Array.from(root.childNodes)) template.content.append(w.inert.importNode(child, true));
       freezeTree(root, template.content, w);
-      for (const style of adoptedStyles(root, w.inert)) template.content.append(style);
+      for (const style of adoptedStyles(root.adoptedStyleSheets, w.inert)) template.content.append(style);
       w.after.push(() => ce.prepend(template));
     }
     l = liveWalk.nextNode();
@@ -168,7 +169,7 @@ function describe(el: Element): string {
 
 function fontFaces(): FontFaceInfo[] {
   const out: FontFaceInfo[] = [];
-  const fonts = document.fonts as FontFaceSet & Iterable<FontFace>;
+  const fonts = documentValue(document, "fonts") as FontFaceSet & Iterable<FontFace>;
   if (!fonts || typeof (fonts as unknown as { forEach?: unknown }).forEach !== "function") return out;
   fonts.forEach((f: FontFace) => {
     out.push({ family: f.family, style: f.style, weight: f.weight, stretch: f.stretch, unicodeRange: f.unicodeRange, status: f.status });
