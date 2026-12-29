@@ -43,9 +43,11 @@ function localDay(day: string, last: boolean): string {
   if (Number.isNaN(at.getTime())) return day;
   if (last) {
     at.setDate(at.getDate() + 1);
-    at.setMilliseconds(-1);
+    at.setHours(0, 0, 0, 0);
+    at.setTime(at.getTime() - 1);
   }
-  return at.toISOString();
+  const iso = at.toISOString();
+  return /^\d{4}-/.test(iso) ? iso : day;
 }
 
 function params(query: Query): URLSearchParams {
