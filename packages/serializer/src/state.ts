@@ -25,7 +25,7 @@ function labelTexts(field: Element): (string | null)[] {
   const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
   for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
   const root = field.getRootNode() as Document | ShadowRoot;
-  const byId = (root === field.ownerDocument ? Document : DocumentFragment).prototype.getElementById;
+  const byId = (Object.getPrototypeOf(root) as Document | ShadowRoot).getElementById;
   const named = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => (id ? byId.call(root, id) : null));
   texts.push(named.map((el) => (el ? textOutsideFields(el) : "")).join(" "));
   return texts;

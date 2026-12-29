@@ -811,8 +811,10 @@ test("a page that has its own Document and Node still gets its picture", async (
   const context = await browser.newContext();
   try {
     const page = await context.newPage();
-    await page.setContent("<p>No secret here</p><script>const Document = () => 1</script>");
-    expect(await withSecretsHidden(page, serializerBundle(), async () => "shot")).toBe("shot");
+    await page.setContent(`<label id="name">Search</label><input name="q" aria-labelledby="name"><div id="host"></div><script>
+      const Document = () => 1, DocumentFragment = () => 1;
+      host.attachShadow({ mode: "open" }).innerHTML = '<b id="code">PIN</b><input aria-labelledby="code">'</script>`);
+    expect(await withSecretsHidden(page, serializerBundle(), () => page.locator("[data-page-archiver-masked]").count()), "only the field labelled PIN is hidden").toBe(1);
     await page.setContent(`<div id="outer" style="width: 300px; height: 200px; overflow: auto"><div id="host"></div></div><script>
       host.attachShadow({ mode: "open" }).innerHTML = '<input name="pin" type="date" style="display: block; height: 900px" value="2580-02-08">';
       outer.scrollTop = 9999;
