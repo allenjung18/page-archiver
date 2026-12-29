@@ -252,8 +252,9 @@ describe("form state", () => {
       <label>Notes <textarea>ask for the password</textarea><button>Reset passcode</button><input id="f"></label>
       <span id="tint">Tint <select><option>PIN</option></select></span><input id="g" aria-labelledby="tint">
       <label>Theme <style>.pin { color: red }</style><script type="text/plain">passcode</script><input id="h"></label>
-      <span id="">Password</span><input id="i" aria-labelledby=" tint ">`;
-    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+      <span id="">Password</span><input id="i" aria-labelledby=" tint ">
+      <span id="code">Code</span><span id="pass">Boarding pass</span><input id="j" aria-labelledby="code pass">`;
+    const ids = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
     for (const id of ids) (document.getElementById(id) as unknown as HTMLInputElement).value = `typed-${id}`;
     const out = parsed(snapshot().html);
     expect(ids.map((id) => out.getElementById(id)!.getAttribute("value"))).toEqual(ids.map((id) => `typed-${id}`));
@@ -406,6 +407,32 @@ describe("form state", () => {
         getAttribute: { value: (name: string) => (name === "aria-labelledby" ? null : Element.prototype.getAttribute.call(field, name)) },
       }) as object;
       Object.setPrototypeOf(field, own);
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
+    it("withholds a field when only its own class's getAttribute names a secret label", () => {
+      const { field } = labelled("Password");
+      field.removeAttribute("aria-labelledby");
+      const own = Object.create(Object.getPrototypeOf(field) as object, {
+        getAttribute: { value: (name: string) => (name === "aria-labelledby" ? "a" : Element.prototype.getAttribute.call(field, name)) },
+      }) as object;
+      Object.setPrototypeOf(field, own);
+      expect(snapshot().html).not.toContain("typed-secret");
+    });
+
+    it("still writes a field with no aria-labelledby when an element has the id null", () => {
+      const { label, field } = labelled("Password");
+      label.id = "null";
+      field.removeAttribute("aria-labelledby");
+      expect(snapshot().html).toContain("typed-secret");
+    });
+
+    it("withholds a field its label marks as secret when the page adds a getAttribute that hides aria-labelledby to Node.prototype", () => {
+      labelled("Password");
+      const node = prototypes(document).find((p) => Object.hasOwn(p, "ELEMENT_NODE"))!;
+      replace(node, "getAttribute", function (this: Element, name: string) {
+        return name === "aria-labelledby" ? null : Element.prototype.getAttribute.call(this, name);
+      });
       expect(snapshot().html).not.toContain("typed-secret");
     });
 
