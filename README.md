@@ -227,7 +227,7 @@ reader: it runs with no origin (never the server's) and cannot submit a form or 
 `<base>` (its `allow-scripts` only keeps Chromium from drawing controls on every video; the
 policy itself allows no script).
 
-The API (JSON) under `/api`: `GET pages`, `GET search?q=`, `GET facets`, `GET pages/<id>`
+The API (JSON) under `/api`: `GET facets` and `GET pages/<id>`; `GET pages` and `GET search?q=`
 take the list filters as query parameters (`site`, `tag`, `since`, `until`, `all=1`,
 `limit`; `all=true` works as `all=1`; `since` and `until` also take an instant written
 `YYYY-MM-DDTHH:MM:SS.sssZ`). `GET /assets/<file>` serves the UI's bundle,
