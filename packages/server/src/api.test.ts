@@ -284,6 +284,10 @@ describe("an error the server did not expect", () => {
   const CASES = [
     { name: "a file error", message: `EACCES: permission denied, open '${SECRET_PATH}'`, answer: FIXED },
     { name: "a page that cannot be reached", message: `page.goto: net::ERR_CONNECTION_REFUSED at https://new.example/\n  - log in ${SECRET_PATH}`, answer: "the page could not be loaded: ERR_CONNECTION_REFUSED" },
+    { name: "a page whose error code has a digit", message: "page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://new.example/", answer: "the page could not be loaded: ERR_HTTP2_PROTOCOL_ERROR" },
+    { name: "a page that is too slow, at a URL that names a code", message: 'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "https://new.example/?q=page.goto: net::ERR_FAKE"', answer: "the page could not be loaded: Timeout 60000ms exceeded" },
+    { name: "a URL that starts a download", message: "page.goto: Download is starting\nCall log:", answer: "the page could not be loaded: Download is starting" },
+    { name: "a file whose name holds a code", message: `ENOENT: no such file, open '${SECRET_PATH}/page.goto: net::ERR_FAKE'`, answer: FIXED },
   ];
 
   it.each(CASES)("answers 500 with a fixed message and prints the real one: $name", async ({ message, answer }) => {

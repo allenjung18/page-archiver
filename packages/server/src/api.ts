@@ -134,8 +134,8 @@ export function createApp(opts: AppOptions): Hono {
     if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
     console.error(err);
     if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; tagging it failed: ${SEE_OUTPUT}` }, 409);
-    const unreachable = /\bnet::(ERR_[A-Z0-9_]+)/.exec(err.message)?.[1];
-    return c.json({ error: unreachable ? `the page could not be loaded: ${unreachable}` : `something went wrong in the server: ${SEE_OUTPUT}` }, 500);
+    const notLoaded = /^page\.goto: (?:net::)?(ERR_[A-Z0-9_]+|Timeout \d+ms exceeded|Download is starting)/.exec(err.message)?.[1];
+    return c.json({ error: notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}` }, 500);
   });
 
   app.use("*", async (c, next) => {

@@ -275,8 +275,8 @@ and answers 409 when those bytes are in the library already, its tags added to t
 `POST pages/<id>/tags` (`{"add", "remove"}`) and `DELETE pages/<id>` (the whole id), need
 `Authorization: Bearer <token>`; the reader UI is handed the token in its page. A save or
 re-capture is refused for a URL with a user name or password in it, and for a page of this server.
-An unexpected error answers 500 with a fixed message (and the browser's `ERR_…` code when a page
-could not be loaded): the error itself is printed by `pa serve`. Requests
+An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
+`ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Requests
 that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open
 the reader at `http://127.0.0.1:<port>/`.
 
