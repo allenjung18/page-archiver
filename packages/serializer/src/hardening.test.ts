@@ -281,6 +281,7 @@ describe("form state", () => {
     for (const name of ["input", "textarea"]) svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", name)).textContent = "kept";
     document.body.append(svg);
     expect(snapshot().html).toContain("<svg><input><textarea>kept</textarea></svg>");
+    expect(hideSecretFields().count).toBe(0);
   });
 
   it.each([
