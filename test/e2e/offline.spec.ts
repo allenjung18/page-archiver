@@ -62,6 +62,11 @@ const FIXTURES: Record<string, Fixture> = {
       expect(archive.stats.fontFacesDropped).toBe(3);
     },
   },
+  "secret-field": {
+    check(html) {
+      expect(html, "the typed PIN is withheld").not.toContain("2580");
+    },
+  },
   "shadow-dom": {
     check(html) {
       expect(count(html, '<template shadowrootmode="open">')).toBe(5);
