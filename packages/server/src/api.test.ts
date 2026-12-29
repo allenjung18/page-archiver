@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml } from "@page-archiver/core";
 import { openLibrary, type Library, type PageRecord } from "@page-archiver/library";
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
@@ -64,6 +64,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   lib.close();
   rmSync(tmp, { recursive: true, force: true });
 });
@@ -84,7 +85,16 @@ describe("reading the library", () => {
     expect(((await (await get("/api/pages?since=2026-04-01")).json()) as PageRecord[]).map((p) => p.title)).toEqual(["Kelp in Winter"]);
     expect(((await (await get("/api/pages?site=gazette.example")).json()) as PageRecord[]).map((p) => p.title)).toEqual(["Tides of the Inner Basin"]);
     expect((await get("/api/pages?since=yesterday")).status).toBe(400);
-    expect((await get("/api/pages?limit=0")).status).toBe(400);
+    for (const limit of ["0", "100000000000000000000"]) expect((await get(`/api/pages?limit=${limit}`)).status, limit).toBe(400);
+  });
+
+  it("shows every version when asked, stops at the limit, and takes several tags", async () => {
+    await write("POST", `/api/pages/${lib.search("zanzibarite")[0]!.id}/recapture`);
+    const listed = async (query: string) => ((await (await get(`/api/pages?${query}`)).json()) as PageRecord[]).map((p) => `${p.title} v${p.version}`);
+    expect(await listed("")).toEqual(["Kelp in Winter v2", "Tides of the Inner Basin v1"]);
+    expect(await listed("all=1")).toEqual(["Kelp in Winter v2", "Kelp in Winter v1", "Tides of the Inner Basin v1"]);
+    expect(await listed("limit=1")).toEqual(["Kelp in Winter v2"]);
+    expect(await listed("tag=sea&tag=news")).toEqual(["Tides of the Inner Basin v1"]);
   });
 
   it("searches, with the snippet's hits as marked segments", async () => {
@@ -136,6 +146,8 @@ describe("the archive route", () => {
       expect(res.headers.get("content-security-policy")).toBe(EXACT_CSP);
       expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(res.headers.get("cache-control")).toBe("no-store");
       expect(await res.text()).toBe(readFileSync(lib.pathOf(p, file), "utf8"));
     }
     const head = await get(`/archive/${p.id}/original`, { method: "HEAD" });
@@ -150,6 +162,14 @@ describe("the archive route", () => {
     expect((await get("/archive/zzzzzzzzzzzz/original")).status).toBe(404);
     rmSync(lib.pathOf(p, "reader.html"));
     expect((await get(`/archive/${p.id}/reader`)).status).toBe(404);
+  });
+
+  it("does not call a copy missing when it is there but cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const p = tides();
+    rmSync(lib.pathOf(p, "reader.html"));
+    mkdirSync(lib.pathOf(p, "reader.html"));
+    expect((await get(`/archive/${p.id}/reader`)).status).toBe(500);
   });
 });
 
@@ -176,6 +196,15 @@ describe("writes", () => {
     expect(readdirSync(lib.root).filter((n) => n.startsWith(".delet"))).toEqual([]);
     expect(lib.list().map((x) => x.title)).toEqual(["Kelp in Winter"]);
     expect((await write("DELETE", `/api/pages/${p.id}`)).status).toBe(404);
+  });
+
+  it("delete needs the whole id, not the start of one", async () => {
+    const p = tides();
+    const res = await write("DELETE", `/api/pages/${p.id.slice(0, 11)}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: `a delete needs the page's whole id: ${p.id.slice(0, 11)}` });
+    expect(lib.list()).toHaveLength(2);
+    expect(existsSync(lib.pathOf(p))).toBe(true);
   });
 
   it("tags adds and removes, and checks its body", async () => {
@@ -212,6 +241,28 @@ describe("writes", () => {
       expect((await write("POST", "/api/save", body)).status, JSON.stringify(body)).toBe(400);
     }
     expect(captured).toEqual(["https://new.example/page"]);
+  });
+
+  it("save refuses a URL that carries a user name or a password, without repeating it", async () => {
+    for (const url of ["https://bob:s3cret@new.example/page", "https://s3cret@new.example/page", "https://:s3cret@new.example/page"]) {
+      for (const html of [undefined, save({ ...ARTICLES[1]!, url: "https://new.example/page" })]) {
+        const res = await write("POST", "/api/save", { url, html });
+        expect(res.status, url).toBe(400);
+        expect(await res.text()).not.toContain("s3cret");
+      }
+    }
+    expect(captured).toEqual([]);
+    expect(lib.list()).toHaveLength(2);
+  });
+
+  it("save and re-capture refuse this server's own pages, which carry its token", async () => {
+    for (const url of [`${ORIGIN}/`, `${ORIGIN}/api/pages`, "http://localhost:47999/"]) {
+      for (const html of [undefined, save({ ...ARTICLES[1]!, url })]) expect((await write("POST", "/api/save", { url, html })).status, url).toBe(400);
+    }
+    const { page } = await lib.importHtml(save({ ...ARTICLES[1]!, url: `${ORIGIN}/` }));
+    expect((await write("POST", `/api/pages/${page.id}/recapture`)).status).toBe(400);
+    expect(captured).toEqual([]);
+    expect((await write("POST", "/api/save", { url: "http://127.0.0.1:4000/" })).status, "another server on this machine").toBe(201);
   });
 
   it("save and re-capture tell the capture this server's own address, which a page may not have fetched", async () => {
@@ -278,6 +329,12 @@ describe("the UI", () => {
     expect(res.headers.get("content-security-policy"), "the UI's policy, byte for byte").toBe(EXACT_UI_CSP);
     expect(UI_CSP).not.toMatch(/unsafe/);
     expect(await res.text()).toContain(`<meta name="pa-token" content="${TOKEN}">`);
+    expect(res.headers.get("cache-control"), "the page holds the token").toBe("no-store");
+    for (const path of ["/", "/assets/app.js"]) {
+      const { headers } = await get(path);
+      expect(headers.get("x-content-type-options"), path).toBe("nosniff");
+      expect(headers.get("referrer-policy"), path).toBe("no-referrer");
+    }
     const js = await get("/assets/app.js");
     expect(js.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(await js.text()).toBe("console.log('ui');");
@@ -327,6 +384,19 @@ async function startInRange(from: number, to: number): Promise<RunningServer> {
 }
 
 describe("startServer", () => {
+  it("makes a new token for each start, and refuses a weak one", async () => {
+    const tokens: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const server = await startServer({ library: lib, port: 0, uiDir });
+      tokens.push(server.token);
+      await server.close();
+    }
+    expect(tokens[0]).not.toBe(tokens[1]);
+    for (const token of ["abc", "", "g".repeat(48), "0".repeat(31)]) {
+      await expect(startServer({ library: lib, port: 0, uiDir, token }), token).rejects.toThrow("the token must be at least 32 hex characters");
+    }
+  });
+
   it("refuses a port in use with a message naming --port", async () => {
     const holder = createServer();
     await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));

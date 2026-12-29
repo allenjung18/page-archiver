@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { isServer } from "@page-archiver/core";
 import { AlreadySavedError, QueryError, type Filters, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
@@ -102,6 +103,7 @@ function httpUrl(value: unknown): string {
     throw new HttpError(400, `not a URL: ${value}`);
   }
   if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, `only http and https URLs: ${value}`);
+  if (u.username || u.password) throw new HttpError(400, "the archive would keep the user name and password in this URL: leave them out");
   return value;
 }
 
@@ -118,6 +120,11 @@ export function createApp(opts: AppOptions): Hono {
   const ownUrl = () => {
     const own = [...opts.hosts][0];
     return own ? `http://${own}/` : undefined;
+  };
+  const notOurs = (url: string): string => {
+    const own = ownUrl();
+    if (own && isServer(new URL(url), new URL(own))) throw new HttpError(400, `a page of this server is not saved, as it carries the write token: ${url}`);
+    return url;
   };
 
   app.onError((err, c) => {
@@ -163,7 +170,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.post("/api/save", write, async (c) => {
     const body = await jsonBody(c);
-    const url = httpUrl(body["url"]);
+    const url = notOurs(httpUrl(body["url"]));
     const tags = stringList(body["tags"], "tags");
     const html = body["html"];
     if (html === undefined) {
@@ -177,7 +184,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.post("/api/pages/:id/recapture", write, async (c) => {
     const old = pageOf(lib, c.req.param("id"));
-    const { page, archive } = await lib.save(old.url, { server: ownUrl(), keepOnSignal: true });
+    const { page, archive } = await lib.save(notOurs(old.url), { server: ownUrl(), keepOnSignal: true });
     return c.json({ page, warnings: archive.warnings }, 201);
   });
 
@@ -188,7 +195,9 @@ export function createApp(opts: AppOptions): Hono {
   });
 
   app.delete("/api/pages/:id", write, (c) => {
-    const page = pageOf(lib, c.req.param("id"));
+    const id = c.req.param("id");
+    const page = pageOf(lib, id);
+    if (id !== page.id) throw new HttpError(400, `a delete needs the page's whole id: ${id}`);
     lib.remove(page.id);
     return c.json({ deleted: page.id });
   });

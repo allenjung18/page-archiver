@@ -48,7 +48,7 @@ function parse(url: string): URL | null {
 
 const port = (u: URL) => u.port || (u.protocol === "https:" ? "443" : "80");
 
-function isServer(u: URL, server: URL): boolean {
+export function isServer(u: URL, server: URL): boolean {
   if (u.protocol !== server.protocol || port(u) !== port(server)) return false;
   return u.hostname === server.hostname || (hostClass(u.hostname) === "loopback" && hostClass(server.hostname) === "loopback");
 }
