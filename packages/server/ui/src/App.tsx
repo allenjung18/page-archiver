@@ -413,12 +413,12 @@ export function App() {
       </aside>
       <main ref={main}>
         <div className="notices">
-          {Object.entries(notices).flatMap(([key, notice]) =>
-            [notice?.error, notice?.warnings].map(
-              (message, i) =>
-                message && (
-                  <p key={`${i} ${key}`} className="error" role="alert">
-                    {message}
+          {(["error", "warnings"] as const).flatMap((kind) =>
+            Object.entries(notices).map(
+              ([key, notice]) =>
+                notice?.[kind] && (
+                  <p key={`${kind} ${key}`} className="error" role="alert">
+                    {notice[kind]}
                   </p>
                 ),
             ),

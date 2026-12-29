@@ -463,6 +463,13 @@ test("a re-capture locks every version of the page, and its notice stays while t
   await button(page, "v2 (2026-04-01)").click();
   await expect(heading(page)).toHaveText("Ferry Times, Revised");
   await expect(page.getByRole("alert"), "the notice stays while the page's versions are looked at").toContainText("hung up");
+  await page.setViewportSize({ width: 700, height: 500 });
+  const covered = await page.locator(".viewer button:disabled").first().evaluate((el) => {
+    window.scrollBy(0, el.getBoundingClientRect().top - 4);
+    const { left, top } = el.getBoundingClientRect();
+    return document.elementFromPoint(left + 4, top + 4)?.closest(".notices") !== null;
+  });
+  expect(covered, "a disabled button is not drawn over the notice").toBe(true);
 });
 
 test("jobs that fail on two pages are both reported, until the page is tried again", async ({ page }) => {
@@ -622,9 +629,11 @@ test("a re-capture that came with warnings lists them one to a line until anothe
   await openApp(page, s);
   await open(page, SOURDOUGH);
   await page.route(/\/recapture$/, (route) => route.fulfill({ status: 201, json: { page: p, warnings: ["the page answered HTTP 500", `--wait-for ${"x".repeat(400)} never appeared`] } }));
-  const captures = await hold(page, /\/recapture$/);
+  const captures = await hold(page, new RegExp(`${p.id}/recapture$`));
+  const failing = await hold(page, new RegExp(`${s.pages.find((x) => x.title === NIGHT_TRAIN)!.id}/recapture$`));
   await button(page, "Re-capture").click();
   await open(page, NIGHT_TRAIN);
+  await button(page, "Re-capture").click();
   await captures.release((route) => route.fallback());
   const notice = page.getByRole("alert");
   const lines = new RegExp(`^${SOURDOUGH}: the new version may be incomplete\nthe page answered HTTP 500\n--wait-for x+ never appeared$`);
@@ -635,8 +644,10 @@ test("a re-capture that came with warnings lists them one to a line until anothe
   await button(page, "Add").click();
   await expect(button(page, "Remove tag bread")).toBeVisible();
   await expect(notice, "opening the page it names, or tagging it, keeps the list").toHaveText(lines, { useInnerText: true });
+  await failing.release((route) => route.fulfill({ status: 500, json: { error: "disk full" } }));
+  await expect(notice, "an error is not left under a list of warnings").toHaveText([`${NIGHT_TRAIN}: disk full`, lines], { useInnerText: true });
   await open(page, NIGHT_TRAIN);
-  await expect(notice).toHaveCount(0);
+  await expect(notice).toHaveText([`${NIGHT_TRAIN}: disk full`]);
 });
 
 test("a list that cannot be loaded says so and can be tried again, and a failed refresh keeps the list", async ({ page }) => {
