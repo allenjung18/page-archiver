@@ -407,7 +407,11 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   `settleOnOpen: false`, so that no save is settled before the rebuild. A save is indexed in one write transaction that first looks for
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
-  (`AlreadySavedError`), so two imports of one file at once are stored once. `tag` writes `meta.json` first (`writeAtomic`), then the index; `remove` checks
+  (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
+  error says so if that fails. The same transaction gives a new version the tags and `versionOf` of the version before it as it is
+  then, less the tags that one lost and plus those it gained since the save began (`carryOver`), and writes `meta.json` again. `tag`
+  reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction, so two processes tagging one page
+  both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex adds them`. `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the
   index names or of one named after the id cannot be read, or if more than one folder holds it, the

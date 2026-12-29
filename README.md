@@ -182,7 +182,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   `--print` prints its path instead.
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
-  and a reader copy made. Importing the same file twice is refused.
+  and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
+  added to the page already there.
 - A save or import that is killed is settled by the next command: if all its files were written the
   page is listed, once; if not, the page is not listed, and saving it again works as usual.
 
