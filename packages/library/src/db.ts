@@ -115,13 +115,22 @@ const notOurs = (path: string) =>
 
 const SIDE_FILES = ["-journal", "-wal", "-shm"];
 
+const LOOK_AGAIN_FOR_MS = 250;
+const LOOK_AGAIN_EVERY_MS = 10;
+
+const pause = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 function findOrCreate(path: string): bigint {
+  const until = performance.now() + LOOK_AGAIN_FOR_MS;
   for (;;) {
     const found = inodeOf(path);
     if (found !== undefined) return found;
     const left = SIDE_FILES.find((suffix) => existsSync(path + suffix));
     if (left === undefined) return createEmpty(path);
-    if (!existsSync(path + left) || existsSync(path)) continue;
+    if (performance.now() < until) {
+      pause(LOOK_AGAIN_EVERY_MS);
+      continue;
+    }
     throw new Error(`${path}${left} is there without ${DB_FILE}, and a new index could destroy it: put it with the file it belongs to, or delete it if that was a page-archiver index`);
   }
 }
@@ -228,7 +237,8 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   }
 
   function open(): { db: Database.Database; inode: bigint; unmarked: boolean } {
-    for (let attempt = 0; ; attempt++) {
+    let healed = false;
+    for (;;) {
       const before = findOrCreate(path);
       assertMayOpen(path);
       if (isHalfSetAside(path)) {
@@ -242,10 +252,11 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         ensureIndex(opened, root);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {
-        const retry = attempt === 0 && canRetry(err, before, opened);
+        const retry = !healed && canRetry(err, before, opened);
         const knownOurs = retry && holds(opened, isOurs);
         opened.close();
         if (!retry) throw err;
+        healed = true;
         setAside(path, before, knownOurs, timeoutMs);
       }
     }

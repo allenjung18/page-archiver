@@ -442,17 +442,14 @@ describe("an index that cannot be used", () => {
     expect(readdirSync(root)).toEqual([DB_FILE]);
   });
 
-  it.each([
-    ["is moved away with its journal", [DB_FILE, `${DB_FILE}-journal`]],
-    ["has been moved away and its journal follows", [`${DB_FILE}-journal`]],
-  ])("is made anew when library.db %s while a library is opened", (_, names) => {
+  it("is made anew when its journal follows it away a few looks later", () => {
     const root = join(tmp, "fresh");
     mkdirSync(root);
-    for (const name of names) writeFileSync(join(root, name), "");
+    const journal = join(root, `${DB_FILE}-journal`);
+    writeFileSync(journal, "");
+    let looks = 0;
     probe.looking = (path) => {
-      if (path !== join(root, `${DB_FILE}-journal`) && path !== join(root, DB_FILE)) return;
-      probe.looking = null;
-      for (const name of names) renameSync(join(root, name), join(tmp, name));
+      if (path === journal && ++looks === 4) rmSync(journal);
     };
     openLibrary(root).close();
     expect(readdirSync(root)).toEqual([DB_FILE]);
@@ -474,12 +471,32 @@ describe("an index that cannot be used", () => {
     expect(readFileSync(journal, "utf8")).toBe("theirs");
   });
 
-  it("is reported, and not tried for ever, when it can no longer be opened after its header was read", () => {
+  it.skipIf(process.getuid?.() === 0)("is reported, and not tried for ever, when it can no longer be opened after its header was read", () => {
     lib.close();
     probe.opening["r"] = () => {
       probe.looking = (path) => path === dbPath() && chmodSync(path, 0);
     };
     expect(() => openLibrary(lib.root).close()).toThrow("unable to open database file");
+  });
+
+  it.skipIf(process.getuid?.() === 0)("is still set aside when it took the place of the one whose header was read, and could not be opened at first", () => {
+    lib.close();
+    const damaged = join(tmp, "damaged.db");
+    copyFileSync(dbPath(), damaged);
+    breakHeader(damaged);
+    chmodSync(damaged, 0);
+    probe.opening["r"] = () => {
+      probe.looking = (path) => {
+        if (path !== dbPath()) return;
+        probe.looking = null;
+        renameSync(path, join(tmp, "moved.db"));
+        renameSync(damaged, path);
+        probe.opening["r"] = () => chmodSync(path, 0o644);
+      };
+    };
+    lib = openLibrary(lib.root);
+    expect(lib.list()).toHaveLength(2);
+    expect(setAside()).toHaveLength(1);
   });
 
   it("is built again when another process moves it away just before its header is read", () => {
