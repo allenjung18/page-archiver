@@ -307,6 +307,41 @@ describe("save", () => {
     expect(page).toMatchObject({ version: 2, versionOf: v1.id, tags: ["sea", "new"] });
   });
 
+  it("gives the new version a tag the page holds in meta.json, though the index lacks it", async () => {
+    const { page } = await recapture((v1) => {
+      lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+      expect(() => lib.tag(v1.id, ["kelp"])).toThrow("tags saved, but not indexed");
+      lib.db.exec("DROP TRIGGER no_tags");
+    });
+    expect(page.tags).toEqual(["sea", "kelp", "new"]);
+  });
+
+  it("takes the indexed tags of a page whose meta.json cannot be read", async () => {
+    const { page } = await recapture((v1) => writeFileSync(lib.pathOf(v1, META_FILE), "{"));
+    expect(page.tags).toEqual(["sea", "new"]);
+  });
+
+  it("leaves off the tags taken from the new version before the save lists it", async () => {
+    const { page } = await recapture((_, archive) => {
+      Object.defineProperty(archive, "files", {
+        get: () => ({ archive: "" }),
+        set: () => {
+          lib.reindex();
+          lib.tag(archive.meta.id, ["kept"], ["new", "sea"]);
+        },
+      });
+    });
+    expect(page.tags).toEqual(["kept"]);
+    expect(metaOf(page).tags).toEqual(["kept"]);
+  });
+
+  it("takes the tags of the latest version, though that one is dated after the capture", async () => {
+    await lib.importFile(file("later.html", save({ ...BELLS, body: "The bell, later.", savedAt: "2099-01-01T00:00:00Z" })), { tags: ["keepme"] });
+    const { v1, page } = await recapture(() => {});
+    expect(v1.capturedAt).toBe("2099-01-01T00:00:00.000Z");
+    expect(page).toMatchObject({ versionOf: v1.id, tags: ["sea", "keepme", "new"] });
+  });
+
   it("adds only the tags given with it to a page that is saved already", async () => {
     const stored = lib.list().find((p) => p.url === BELLS.url)!;
     const refused = recapture((v1) => void lib.tag(v1.id, [], ["sea"]), ["again"], save(BELLS));
@@ -474,11 +509,24 @@ describe("tags", () => {
   it("says that the tags are saved, and how to list them, when the index cannot take them", () => {
     const page = lib.search("zanzibarite")[0]!;
     lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
-    expect(() => lib.tag(page.id, ["kelp"])).toThrow(/^tags saved, but not indexed \(no room\): pa reindex adds them$/);
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(/^tags saved, but not indexed \(no room\): pa reindex lists them$/);
     lib.db.exec("DROP TRIGGER no_tags");
     expect(lib.get(page.id).tags).toEqual(["sea"]);
     lib.reindex();
     expect(lib.get(page.id).tags).toEqual(["sea", "kelp"]);
+  });
+
+  it("does not say the tags are saved when meta.json cannot be written", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const before = readFileSync(lib.pathOf(page, META_FILE), "utf8");
+    chmodSync(join(lib.root, page.dir), 0o500);
+    try {
+      expect(() => lib.tag(page.id, ["kelp"])).toThrow(/^EACCES/);
+    } finally {
+      chmodSync(join(lib.root, page.dir), 0o700);
+    }
+    expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(before);
+    expect(lib.get(page.id).tags).toEqual(["sea"]);
   });
 
   it("refuses a meta.json whose tags are not a list, and leaves it as it is", () => {

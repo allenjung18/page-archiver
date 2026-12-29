@@ -397,7 +397,7 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
-  first looks for the page in the index, so a page saved already is refused with nothing written. While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
+  first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder; it is
   removed once the page is listed. One that is left means a killed or failed save, and is settled
   where a killed delete is, after it, and both also before each save or import (`settleAll`); a reindex
   settles saves once the index is rebuilt, so that it knows every older copy (`settleSaves`): a folder with a
@@ -408,10 +408,11 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   a listed page with the same URL and `sha256` whose folder is in place (`listSaved`); if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
-  error says so if that fails. The same transaction gives a new version the tags and `versionOf` of the version before it as it is
-  then, less the tags that one lost and plus those it gained since the save began (`carryOver`), and writes `meta.json` again. `tag`
+  error says so if that fails. The same transaction gives a new version the `versionOf` and, read from its `meta.json`, the tags of the version before it as it is
+  then, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
+  later, by settling its `.saving-` file or by a reindex, keeps the tags and `versionOf` it began with. `tag`
   reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction, so two processes tagging one page
-  both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex adds them`. `remove` checks
+  both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex lists them`. `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the
   index names or of one named after the id cannot be read, or if more than one folder holds it, the

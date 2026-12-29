@@ -42,6 +42,7 @@ export class AlreadySavedError extends Error {
 interface Carried {
   had: readonly string[];
   own: readonly string[];
+  at?: string;
 }
 
 export interface LibraryOptions {
@@ -214,11 +215,22 @@ function listedTwin(db: Database.Database, root: string, meta: PageMeta): string
   return rows.find((row) => holdsListed(root, row))?.id ?? null;
 }
 
-function carryOver(db: Database.Database, root: string, dir: string, meta: PageMeta, { had, own }: Carried): void {
-  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id);
-  const now = prev ? findPage(db, prev.id).tags : [];
-  const since = readMeta(root, dir).tags.filter((t) => !had.includes(t));
-  meta.tags = normalizeTags([...now, ...since, ...own]);
+function tagsNow(db: Database.Database, root: string, id: string): readonly string[] {
+  const page = findPage(db, id);
+  try {
+    return readMeta(root, page.dir).tags;
+  } catch {
+    return page.tags;
+  }
+}
+
+function carryOver(db: Database.Database, root: string, dir: string, meta: PageMeta, { had, own, at }: Carried): void {
+  const prev = previousVersion(db, meta.url, at ?? meta.capturedAt, meta.id);
+  const now = prev ? tagsNow(db, root, prev.id) : [];
+  const mine = readMeta(root, dir).tags;
+  const since = mine.filter((t) => !had.includes(t));
+  const lost = normalizeTags([...had, ...own]).filter((t) => !mine.includes(t));
+  meta.tags = normalizeTags([...now, ...since, ...own]).filter((t) => !lost.includes(t));
   if (prev) meta.versionOf = prev.id;
   else delete meta.versionOf;
   writeAtomic(join(root, dir, META_FILE), serializeMeta(meta));
@@ -409,7 +421,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       id = run((db) => db.transaction(change).immediate(db));
     } catch (err) {
       if (!saved) throw err;
-      throw new Error(`tags saved, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
+      throw new Error(`tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
     }
     return find(id);
   }
@@ -482,7 +494,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       const had = prev ? find(prev.id).tags : [];
       const own = opts.tags ?? [];
       const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(prev ? { versionOf: prev.id } : {}) });
-      return { archive, page: await store(archive, { had, own }) };
+      return { archive, page: await store(archive, { had, own, at: LATEST }) };
     },
     async importFile(file, opts = {}) {
       const html = readFileSync(file, "utf8");

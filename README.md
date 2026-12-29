@@ -238,7 +238,7 @@ take the list filters as query parameters (`site`, `tag`, `since`, `until`, `all
 `YYYY-MM-DDTHH:MM:SS.sssZ`). `GET /assets/<file>` serves the UI's bundle,
 and `/archive/<id>/<view>` answers HEAD as well as GET. The writes, `POST save` (`{"url", "tags"}` captures the URL;
 `{"url", "html", "tags"}` adds an archive made elsewhere, the extension's, sanitized again,
-and answers 409 when those bytes are in the library already), `POST pages/<id>/recapture`,
+and answers 409 when those bytes are in the library already, its tags added to that page), `POST pages/<id>/recapture`,
 `POST pages/<id>/tags` (`{"add", "remove"}`) and `DELETE pages/<id>`, need
 `Authorization: Bearer <token>`; the reader UI is handed the token in its page. Requests
 that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open
