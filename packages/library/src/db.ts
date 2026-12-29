@@ -1,13 +1,16 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
-import { DB_FILE, readCaptureFolder, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { DB_FILE, readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { urlKey, VERSIONS_VIEW } from "./versions.ts";
 
 export const BUSY_TIMEOUT_MS = 10_000;
 
 export const SCHEMA_VERSION = 2;
+
+const APPLICATION_ID = 0x50414c42;
+const UNMARKED_INDEX = "page_versions pages pages_captured_at pages_fts pages_fts_config pages_fts_content pages_fts_data pages_fts_docsize pages_fts_idx pages_url_key";
 
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
 const unmarked = (text: string) => text.replace(SNIPPET_MARKS, "");
@@ -63,31 +66,90 @@ export interface RebuildReport {
   skipped: Skipped[];
 }
 
-function isUnreadable(err: unknown): boolean {
+function isLost(err: unknown): boolean {
   const code = (err as { code?: string }).code ?? "";
-  return code === "SQLITE_NOTADB" || code.startsWith("SQLITE_CORRUPT");
+  return code === "SQLITE_NOTADB" || code === "SQLITE_READONLY_DBMOVED" || code.startsWith("SQLITE_CORRUPT");
 }
 
-export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Database.Database {
+const inodeOf = (path: string) => statSync(path, { bigint: true, throwIfNoEntry: false })?.ino;
+
+function setAside(path: string, judged: bigint | undefined): void {
+  if (inodeOf(path) !== judged) return;
+  const kept = `${path}.bad-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  for (const suffix of ["-journal", "-wal", "-shm", ""]) {
+    if (existsSync(path + suffix)) renameSync(path + suffix, kept + suffix);
+  }
+  console.warn(`${path} could not be read as an index: kept as ${kept}, and a new one is built from the folders`);
+}
+
+function assertOurs(db: Database.Database): void {
+  const id = db.pragma("application_id", { simple: true });
+  if (id === APPLICATION_ID) return;
+  const names = db.prepare("SELECT name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name").pluck().all().join(" ");
+  if (id === 0 && (names === "" || names === UNMARKED_INDEX)) return;
+  throw new Error(`${db.name} is not a page-archiver index: choose another library folder, or move that file away`);
+}
+
+export interface Index {
+  readonly db: Database.Database;
+  run<T>(use: (db: Database.Database) => T): T;
+  close(): void;
+}
+
+export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Index {
   const path = join(root, DB_FILE);
-  for (let attempt = 0; ; attempt++) {
-    let db: Database.Database | undefined;
-    try {
-      db = new Database(path);
-      db.pragma(`busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
-      ensureIndex(db, root);
-      return db;
-    } catch (err) {
-      db?.close();
-      if (attempt > 0 || !isUnreadable(err)) throw err;
-      for (const p of [path, `${path}-journal`, `${path}-wal`, `${path}-shm`]) rmSync(p, { force: true });
+  let closed = false;
+  let { db, inode } = open();
+
+  function open(): { db: Database.Database; inode: bigint | undefined } {
+    for (let attempt = 0; ; attempt++) {
+      const before = inodeOf(path);
+      let opened: Database.Database | undefined;
+      try {
+        opened = new Database(path);
+        opened.pragma(`busy_timeout = ${Math.max(0, Math.floor(busyTimeoutMs))}`);
+        ensureIndex(opened, root);
+        return { db: opened, inode: before ?? inodeOf(path) };
+      } catch (err) {
+        opened?.close();
+        if (attempt > 0 || !isLost(err)) throw err;
+        setAside(path, before);
+      }
     }
   }
+
+  function reopen(): void {
+    db.close();
+    ({ db, inode } = open());
+  }
+
+  return {
+    get db() {
+      return db;
+    },
+    run(use) {
+      if (!closed && (!db.open || inodeOf(path) !== inode)) reopen();
+      try {
+        return use(db);
+      } catch (err) {
+        if (!isLost(err)) throw err;
+        db.close();
+        setAside(path, inode);
+        reopen();
+        return use(db);
+      }
+    },
+    close() {
+      closed = true;
+      db.close();
+    },
+  };
 }
 
 const isCurrent = (db: Database.Database) => (db.pragma("user_version", { simple: true }) as number) === SCHEMA_VERSION;
 
 export function ensureIndex(db: Database.Database, root: string): RebuildReport | null {
+  assertOurs(db);
   if (isCurrent(db)) return null;
   const scan = scanLibrary(root);
   return db.transaction(() => (isCurrent(db) ? null : rebuild(db, root, scan))).immediate();
@@ -100,7 +162,16 @@ export function rebuildIndex(db: Database.Database, root: string): RebuildReport
 
 function rebuild(db: Database.Database, root: string, scan: { entries: FolderEntry[]; skipped: Skipped[] }): RebuildReport {
   const has = (dir: string) => existsSync(join(root, dir, META_FILE));
-  const entries = scan.entries.filter((e) => has(e.dir));
+  const entries: FolderEntry[] = [];
+  const skipped = [...scan.skipped];
+  for (const e of scan.entries) {
+    if (!has(e.dir)) continue;
+    try {
+      entries.push({ ...e, meta: readMeta(root, e.dir) });
+    } catch (err) {
+      skipped.push({ dir: e.dir, reason: (err as Error).message });
+    }
+  }
   const scanned = new Set(entries.map((e) => e.meta.id));
   const hasPages = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pages'").get() !== undefined;
   const rows = hasPages ? (db.prepare("SELECT id, dir FROM pages").all() as Array<{ id: string; dir: string }>) : [];
@@ -116,8 +187,9 @@ function rebuild(db: Database.Database, root: string, scan: { entries: FolderEnt
   db.exec(SCHEMA);
   for (const e of entries) indexEntry(db, e);
   db.exec("INSERT INTO pages_fts (pages_fts) VALUES ('optimize')");
+  db.pragma(`application_id = ${APPLICATION_ID}`);
   db.pragma(`user_version = ${SCHEMA_VERSION}`);
-  return { indexed: entries.length, skipped: scan.skipped };
+  return { indexed: entries.length, skipped };
 }
 
 export function indexEntry(db: Database.Database, entry: FolderEntry): void {

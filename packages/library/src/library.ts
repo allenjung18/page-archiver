@@ -72,7 +72,8 @@ function writeAtomic(path: string, text: string): void {
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
-  const db = openIndex(root, options.busyTimeoutMs);
+  const index = openIndex(root, options.busyTimeoutMs);
+  const find = (idOrPrefix: string) => index.run((db) => findPage(db, idOrPrefix));
 
   async function add(archive: Archive): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
@@ -81,33 +82,36 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     archive.files = await writeCapture(abs, archive);
     archive.file = archive.files.archive;
     try {
-      indexEntry(db, readCaptureFolder(root, dir));
+      const entry = readCaptureFolder(root, dir);
+      index.run((db) => indexEntry(db, entry));
     } catch (err) {
       throw new Error(`saved to ${dir}, but not indexed (${(err as Error).message.split("\n")[0]}): pa reindex adds it`, { cause: err });
     }
-    return findPage(db, archive.meta.id);
+    return find(archive.meta.id);
   }
 
   async function importText(html: string, opts: ImportHtmlOptions = {}): Promise<{ archive: Archive; page: PageRecord }> {
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
-    const prev = url ? previousVersion(db, url, savedAt.toISOString()) : null;
-    const tags = [...(prev ? findPage(db, prev.id).tags : []), ...(opts.tags ?? [])];
+    const prev = url ? index.run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
+    const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
     const archive = importHtml(html, { url, savedAt, tags, source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
-    const same = db.prepare("SELECT id FROM pages WHERE url_key = ? AND sha256 = ?").get(urlKey(archive.meta.url), archive.sha256) as { id: string } | undefined;
+    const same = index.run((db) => db.prepare("SELECT id FROM pages WHERE url_key = ? AND sha256 = ?").get(urlKey(archive.meta.url), archive.sha256)) as { id: string } | undefined;
     if (same) throw new AlreadySavedError(same.id);
     return { archive, page: await add(archive) };
   }
 
   return {
     root,
-    db,
+    get db() {
+      return index.db;
+    },
     add,
     async save(url, opts = {}) {
-      const prev = previousVersion(db, url, LATEST);
+      const prev = index.run((db) => previousVersion(db, url, LATEST));
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
-      const tags = [...(prev ? findPage(db, prev.id).tags : []), ...(opts.tags ?? [])];
+      const tags = [...(prev ? find(prev.id).tags : []), ...(opts.tags ?? [])];
       const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags, ...(prev ? { versionOf: prev.id } : {}) });
       return { archive, page: await add(archive) };
     },
@@ -116,35 +120,35 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       return (await importText(html, { ...opts, savedAt: statSync(file).mtime, source: basename(file) })).page;
     },
     importHtml: importText,
-    list: (filters) => listPages(db, filters),
-    search: (query, opts) => searchPages(db, query, opts),
-    get: (id) => findPage(db, id),
-    versions: (url) => versionsOf(db, url),
-    facets: () => listFacets(db),
+    list: (filters) => index.run((db) => listPages(db, filters)),
+    search: (query, opts) => index.run((db) => searchPages(db, query, opts)),
+    get: find,
+    versions: (url) => index.run((db) => versionsOf(db, url)),
+    facets: () => index.run(listFacets),
     remove(idOrPrefix) {
-      const page = findPage(db, idOrPrefix);
+      const page = find(idOrPrefix);
       const trash = join(root, `.deleting-${page.id}-${process.pid}`);
       try {
         renameSync(join(root, page.dir), trash);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
       }
-      removeIndexed(db, page.id);
+      index.run((db) => removeIndexed(db, page.id));
       rmSync(trash, { recursive: true, force: true });
       return page;
     },
     tag(idOrPrefix, addTags, remove = []) {
-      const page = findPage(db, idOrPrefix);
+      const page = find(idOrPrefix);
       const metaPath = join(root, page.dir, META_FILE);
       const meta = JSON.parse(readFileSync(metaPath, "utf8")) as PageMeta;
       const drop = new Set(normalizeTags(remove));
       meta.tags = normalizeTags([...(meta.tags ?? []), ...addTags]).filter((t) => !drop.has(t));
       writeAtomic(metaPath, serializeMeta(meta));
-      setIndexedTags(db, page.id, meta.tags);
-      return findPage(db, page.id);
+      index.run((db) => setIndexedTags(db, page.id, meta.tags));
+      return find(page.id);
     },
     pathOf: (page, file = ARCHIVE_FILE) => join(root, page.dir, file),
-    reindex: () => rebuildIndex(db, root),
-    close: () => db.close(),
+    reindex: () => index.run((db) => rebuildIndex(db, root)),
+    close: () => index.close(),
   };
 }

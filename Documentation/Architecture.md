@@ -344,11 +344,17 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Index** (`db.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
   `FTS_COLUMNS` (title, byline, site, text). It is never the record: `rebuildIndex` builds it
   from the folders in place, in one transaction, and `ensureIndex` does so on open when it is
-  missing, outdated (`SCHEMA_VERSION`) or unreadable. A current index is opened with no lock (a
+  missing, outdated (`SCHEMA_VERSION`) or unreadable. An index carries `APPLICATION_ID`; a readable
+  `library.db` without it is refused, untouched, unless its tables are exactly those of an index
+  made before the id (`assertOurs`). An unreadable or damaged file is never deleted: `setAside`
+  renames it to `library.db.bad-<time>`, with its side files, if it is still the file that failed
+  (by inode), and says so on stderr. An open library runs every query through `Index.run`, which
+  opens `library.db` again when another process has replaced it, and sets it aside and rebuilds
+  when a query finds it damaged. A current index is opened with no lock (a
   read-only command never waits for a writer). A rebuild scans the folders before it takes the
   write lock (`BEGIN IMMEDIATE`), so the parse of every capture holds up no other writer, and
-  then checks the folders again by a stat each: a row whose folder appeared after the scan is
-  kept, a scanned folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`,
+  then reads each folder's `meta.json` again, so a tag written during the scan is kept: a row whose
+  folder appeared after the scan is kept, a scanned folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`,
   `removeIndexed`, a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
   read first would fail at once, as SQLite will not wait to make a read a write while another

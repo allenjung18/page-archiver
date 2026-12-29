@@ -82,11 +82,15 @@ function checkMeta(value: unknown): PageMeta {
   return { ...m, tags: m.tags ?? [] } as PageMeta;
 }
 
+export function readMeta(root: string, dir: string): PageMeta {
+  const metaPath = join(root, dir, META_FILE);
+  if (!existsSync(metaPath)) throw new Error("no meta.json (an unfinished capture)");
+  return checkMeta(JSON.parse(readFileSync(metaPath, "utf8")));
+}
+
 export function readCaptureFolder(root: string, dir: string): FolderEntry {
   const abs = join(root, dir);
-  const metaPath = join(abs, META_FILE);
-  if (!existsSync(metaPath)) throw new Error("no meta.json (an unfinished capture)");
-  const meta = checkMeta(JSON.parse(readFileSync(metaPath, "utf8")));
+  const meta = readMeta(root, dir);
   const readerPath = join(abs, READER_FILE);
   if (existsSync(readerPath)) return { dir, meta, text: readerText(readFileSync(readerPath, "utf8")), hasReader: true };
   const archivePath = join(abs, ARCHIVE_FILE);
