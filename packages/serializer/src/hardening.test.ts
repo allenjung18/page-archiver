@@ -71,6 +71,57 @@ describe("form state", () => {
     expect(html).not.toMatch(/typed-secret|author-secret/);
   });
 
+  it.each([
+    ["a textarea marked as a one-time code", `<textarea autocomplete="one-time-code">author-secret</textarea>`],
+    ["a textarea named like a password", `<textarea name="password">author-secret</textarea>`],
+    ["a textarea with a card number", `<textarea id="x" autocomplete="cc-number">author-secret</textarea>`],
+  ])("never writes %s", (_what, markup) => {
+    document.body.innerHTML = markup;
+    (document.querySelector("textarea") as unknown as HTMLTextAreaElement).value = "typed-secret";
+    const { html } = snapshot();
+    expect(parsed(html).querySelector("textarea")!.textContent).toBe("");
+    expect(html).not.toMatch(/typed-secret|author-secret/);
+  });
+
+  it.each([
+    ["a card expiry month", `<select autocomplete="cc-exp-month">`],
+    ["a select named cvc", `<select name="card-cvc">`],
+  ])("never writes the choice made in %s", (_what, open) => {
+    document.body.innerHTML = `${open}<option>01</option><option selected>07</option><optgroup><option>12</option></optgroup></select>`;
+    (document.querySelector("select") as unknown as HTMLSelectElement).selectedIndex = 2;
+    const out = parsed(snapshot().html);
+    expect(Array.from(out.querySelectorAll("option")).map((x) => x.hasAttribute("selected"))).toEqual([false, false, false]);
+  });
+
+  it("writes the choice of an option that has no select around it", () => {
+    document.body.innerHTML = `<datalist id="otp"><option id="o" value="a"></option></datalist>`;
+    (document.getElementById("o") as unknown as HTMLOptionElement).selected = true;
+    expect(parsed(snapshot().html).getElementById("o")!.hasAttribute("selected")).toBe(true);
+  });
+
+  it.each([
+    ["name", "footprint"],
+    ["id", "spotPrice"],
+    ["name", "hotProduct"],
+    ["name", "screenshotPath"],
+    ["name", "notpaid"],
+    ["name", "slotp"],
+    ["name", "otpional"],
+  ])("still writes a field whose %s is %s", (attr, value) => {
+    document.body.innerHTML = `<input ${attr}="${value}">`;
+    (document.querySelector("input") as unknown as HTMLInputElement).value = "typed";
+    expect(parsed(snapshot().html).querySelector("input")!.getAttribute("value")).toBe("typed");
+  });
+
+  it.each(["otp", "login_otp", "loginOTP", "otpCode", "otpcode", "OTPCode", "totp", "otp[0]", "otp1", "user.otp", "step2OTP"])(
+    "never writes a field named %s",
+    (name) => {
+      document.body.innerHTML = `<input name="${name}">`;
+      (document.querySelector("input") as unknown as HTMLInputElement).value = "typed-secret";
+      expect(parsed(snapshot().html).querySelector("input")!.hasAttribute("value")).toBe(false);
+    },
+  );
+
   it("still writes fields that only look close to a secret one, and a button's label", () => {
     document.body.innerHTML = `<input id="a" autocomplete="username"><input id="b" autocomplete="postal-code" name="zip">
       <input id="c" name="account"><input id="otp-send" type="submit" value="Send code">
