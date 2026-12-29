@@ -287,6 +287,7 @@ describe("an error the server did not expect", () => {
     { name: "a page whose error code has a digit", message: "page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://new.example/", answer: "the page could not be loaded: ERR_HTTP2_PROTOCOL_ERROR" },
     { name: "a page that is too slow, at a URL that names a code", message: 'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "https://new.example/?q=page.goto: net::ERR_FAKE"', answer: "the page could not be loaded: Timeout 60000ms exceeded" },
     { name: "a URL that starts a download", message: "page.goto: Download is starting\nCall log:", answer: "the page could not be loaded: Download is starting" },
+    { name: "a step after the page load that is too slow", message: "page.screenshot: Timeout 30000ms exceeded.", answer: FIXED },
     { name: "a file whose name holds a code", message: `ENOENT: no such file, open '${SECRET_PATH}/page.goto: net::ERR_FAKE'`, answer: FIXED },
   ];
 
