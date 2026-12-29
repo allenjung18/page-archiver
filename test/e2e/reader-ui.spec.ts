@@ -74,6 +74,8 @@ async function serve(lib: string, pages: PageRecord[]): Promise<Served> {
   };
 }
 
+test.use({ timezoneId: "UTC" });
+
 let server: Served | undefined;
 test.afterEach(async () => {
   await server?.stop();
@@ -413,9 +415,11 @@ test("while a page is re-captured nothing else can start on it, also after leavi
   await button(page, "Re-capture").click();
   const locked = async () => {
     await expect(page.locator(".busy")).toHaveText("Capturing…");
-    for (const name of ["Re-capture", "Add", "Remove tag baking"]) await expect(button(page, name), name).toBeDisabled();
+    await button(page, "Delete").click();
+    for (const name of ["Re-capture", "Add", "Remove tag baking", "Yes, delete"]) await expect(button(page, name), name).toBeDisabled();
   };
   await locked();
+  await button(page, "Cancel").click();
   await open(page, NIGHT_TRAIN);
   await open(page, SOURDOUGH);
   await locked();
@@ -438,6 +442,69 @@ test("a job that fails late names its page, and the error goes when another page
   await expect(heading(page)).toHaveText(NIGHT_TRAIN);
   await open(page, MOSS);
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a re-capture locks every version of the page", async ({ page }) => {
+  const lib = test.info().outputPath("library");
+  await importPage(lib, "v1.html", { url: "https://ferry.example/times#top", title: "Ferry Times", savedAt: "2026-03-01T12:00:00Z" });
+  await importPage(lib, "v2.html", { url: "https://ferry.example/times", title: "Ferry Times, Revised", savedAt: "2026-04-01T12:00:00Z" });
+  server = await serve(lib, await listed(lib));
+  await openApp(page, server);
+  await open(page, "Ferry Times, Revised");
+  await hold(page, /\/recapture$/);
+  await button(page, "Re-capture").click();
+  await button(page, "v1 (2026-03-01)").click();
+  await expect(heading(page)).toHaveText("Ferry Times");
+  await expect(page.locator(".busy")).toHaveText("Capturing…");
+  for (const name of ["Re-capture", "Add"]) await expect(button(page, name), name).toBeDisabled();
+});
+
+test("jobs that fail on two pages are both reported, until the page is tried again", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  const id = (title: string) => s.pages.find((x) => x.title === title)!.id;
+  const fail = (error: string) => (route: Route) => route.fulfill({ status: 500, json: { error } });
+  await open(page, SOURDOUGH);
+  const first = await hold(page, new RegExp(`${id(SOURDOUGH)}/recapture$`));
+  await button(page, "Re-capture").click();
+  await open(page, NIGHT_TRAIN);
+  const second = await hold(page, new RegExp(`${id(NIGHT_TRAIN)}/recapture$`));
+  await button(page, "Re-capture").click();
+  await first.release(fail("hung up"));
+  await second.release(fail("timed out"));
+  await expect(page.getByRole("alert")).toHaveText([`${NIGHT_TRAIN}: timed out`, `${SOURDOUGH}: hung up`]);
+  await button(page, "Re-capture").click();
+  await expect(page.getByRole("alert")).toHaveText([`${SOURDOUGH}: hung up`]);
+});
+
+test("a job whose reply is lost still refreshes the list and the page", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await page.route(/\/tags$/, async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByLabel("New tag").fill("stored");
+  await button(page, "Add").click();
+  await expect(page.getByRole("alert")).toContainText(`${SOURDOUGH}: `);
+  await expect(row(page, SOURDOUGH)).toContainText("stored");
+  await expect(button(page, "Remove tag stored")).toBeVisible();
+});
+
+test("a tag typed while another is saved stays in the box", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  const input = page.getByLabel("New tag");
+  const reply = await hold(page, /\/tags$/);
+  await input.fill("one");
+  await input.press("Enter");
+  await expect(button(page, "Add")).toBeDisabled();
+  await input.fill("two");
+  await reply.release();
+  await expect(button(page, "Remove tag one")).toBeVisible();
+  await expect(input).toHaveValue("two");
 });
 
 test("the delete confirmation does not carry to another page, and Cancel keeps the page", async ({ page }) => {
@@ -464,7 +531,12 @@ test("a list that cannot be loaded says so and can be tried again, and a failed 
   await expect(page.getByTestId("no-results")).toHaveCount(0);
   await expect(page.locator(".sidebar")).not.toContainText("Loading…");
   await page.unroute(/\/api\/pages\?/, locked);
+  const again = await hold(page, /\/api\/pages\?/);
   await button(page, "Try again").click();
+  await expect(page.locator(".sidebar")).toContainText("Loading…");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await again.release();
+  await page.unroute(/\/api\/pages\?/);
   await expect(results(page)).toHaveCount(6);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -486,11 +558,28 @@ test("filters that cannot be loaded say so and can be tried again", async ({ pag
   await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
 });
 
+test("a late filters reply does not replace a newer one", async ({ page }) => {
+  const s = await start();
+  const asked: Route[] = [];
+  await page.route(/\/api\/facets$/, (route) => (asked.push(route) === 1 ? undefined : route.continue()));
+  await openApp(page, s);
+  await expect.poll(() => asked.length).toBe(1);
+  await open(page, NIGHT_TRAIN);
+  await page.getByLabel("New tag").fill("trains");
+  await button(page, "Add").click();
+  await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)", "trains (1)"]);
+  await asked[0]!.fulfill({ json: { sites: [], tags: [] } });
+  await page.waitForTimeout(200);
+  await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)", "trains (1)"]);
+  await expect(page.getByLabel("New tag")).toHaveValue("");
+});
+
 test("a filter whose last page is gone still shows its value, and can be cleared", async ({ page }) => {
   const s = await start();
   await openApp(page, s);
   await filter(page, "Tag").selectOption("baking");
   await expect(results(page)).toHaveCount(1);
+  await expect(filter(page, "Tag").locator("option")).toHaveText(["All tags", "baking (1)"]);
   await open(page, SOURDOUGH);
   await button(page, "Remove tag baking").click();
   await expect(page.getByTestId("no-results")).toHaveText("Nothing matches.");
@@ -533,6 +622,21 @@ test("a link clicked in an archived page brings the copy back and says that link
   }
 });
 
+test("a link clicked before the copy has loaded does not take the copy away", async ({ page }) => {
+  const s = await start();
+  await page.route(/\/archive\//, (route) => route.fulfill({ contentType: "text/html", body: '<a id="outside" href="https://example.invalid/next">outside</a><img src="https://example.invalid/slow.png">' }));
+  const image = await hold(page, /slow\.png$/);
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await expect.poll(image.count).toBe(1);
+  const outside = page.frameLocator("main iframe").locator("#outside");
+  const box = (await outside.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await image.release((route) => route.fulfill({ status: 404 }));
+  await expect(page.locator("main iframe:not([inert])")).toBeVisible();
+  await expect(outside).toBeVisible();
+});
+
 test("pressing the view button again reloads the copy", async ({ page }) => {
   const s = await start();
   await openApp(page, s);
@@ -561,6 +665,12 @@ test("a page that cannot be loaded says so, can be tried again, and leaves no er
   await expect(page.getByRole("alert")).toHaveCount(1);
   await open(page, NIGHT_TRAIN);
   await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.route(new RegExp(`/api/pages/${s.pages.find((x) => x.title === NIGHT_TRAIN)!.id}$`), (route) => route.fulfill({ status: 500, json: { error: "database is locked" } }));
+  await page.getByLabel("New tag").fill("trains");
+  await button(page, "Add").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("database is locked");
+  await expect(viewer(page), "the copy being read stays").toBeVisible();
 });
 
 test("every version is listed as captures, an older one opens from its button, and a page with no reader copy cannot switch to it", async ({ page }) => {
@@ -575,7 +685,11 @@ test("every version is listed as captures, an older one opens from its button, a
   server = await serve(lib, await listed(lib));
   await openApp(page, server);
   await expect(page.getByTestId("count")).toHaveText("2 pages");
+  const all = await hold(page, /all=1/);
   await page.getByLabel("Every version").check();
+  await expect.poll(all.count).toBe(1);
+  await expect(page.getByTestId("count"), "the count names the list on screen").toHaveText("2 pages");
+  await all.release();
   await expect(page.getByTestId("count")).toHaveText("3 captures");
   await page.getByLabel("Every version").uncheck();
   await expect(page.getByTestId("count")).toHaveText("2 pages");
@@ -624,8 +738,28 @@ for (const [timezoneId, savedAt, other] of [
       await from.fill(other);
       await to.fill(other);
       await expect(page.getByTestId("no-results")).toHaveText("Nothing matches.");
+      await from.fill("");
+      await to.fill("9999-12-31");
+      await expect(page.getByTestId("count")).toHaveText("1 page");
       await from.fill("12345-01-01");
       await expect(page.getByRole("alert")).toContainText("takes a day as YYYY-MM-DD: 12345-01-01");
     });
   });
 }
+
+test.describe("where clocks skip midnight", () => {
+  test.use({ timezoneId: "America/Santiago" });
+  test("To ends with the day, the day before and on the day itself", async ({ page }) => {
+    const lib = test.info().outputPath("library");
+    await importPage(lib, "after.html", { url: "https://ferry.example/after", title: "After Midnight", savedAt: "2026-09-06T04:30:00Z" });
+    await importPage(lib, "next.html", { url: "https://ferry.example/next", title: "Next Midnight", savedAt: "2026-09-07T03:00:00Z" });
+    server = await serve(lib, await listed(lib));
+    await openApp(page, server);
+    await expect(results(page).locator(".meta")).toHaveText(["ferry.example · 2026-09-07", "ferry.example · 2026-09-06"]);
+    const to = page.getByLabel("To", { exact: true });
+    await to.fill("2026-09-05");
+    await expect(page.getByTestId("no-results")).toHaveText("Nothing matches.");
+    await to.fill("2026-09-06");
+    await expect(page.getByTestId("count")).toHaveText("1 page");
+  });
+});

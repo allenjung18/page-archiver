@@ -209,8 +209,9 @@ search (hits highlighted in a snippet), narrow by site, tag and capture date, or
 version. Choosing a page shows it with an **Original / Reader** toggle, its tags (add and
 remove), **Re-capture** (saves the URL again as the page's next version) and **Delete**
 (removes that capture's folder, after a confirmation). Its dates, and From and To, are days in
-your own time zone. Links inside a saved copy do not open: clicking one brings the copy back
-with a note. Ctrl-C stops the server.
+your own time zone; the date written inside a reader copy is the UTC day. Links to other pages
+do not open inside a saved copy: clicking one loads the copy again, with a note, and one meant
+for a new tab does nothing. Links within the page work. Ctrl-C stops the server.
 
 Archived pages are untrusted HTML, so they are never put into the app's own page: each is
 served by its own route, `/archive/<id>/original` or `/archive/<id>/reader`, under

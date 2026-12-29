@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
 import type { Facet, Facets, Hit, PageRecord, Query, VersionRef } from "./api.ts";
 
@@ -109,21 +109,23 @@ function ResultItem({ page, selected, onOpen }: { page: PageRecord | Hit; select
   );
 }
 
+function jobKey(page: PageRecord): string {
+  return page.url.split("#")[0]!;
+}
+
 function Copy({ src, title }: { src: string; title: string }) {
   const [attempt, setAttempt] = useState(0);
-  const loaded = useRef(false);
+  const [loaded, setLoaded] = useState(false);
   const onLoad = () => {
-    if (loaded.current) setAttempt((n) => n + 1);
-    loaded.current = !loaded.current;
+    if (loaded) setAttempt((n) => n + 1);
+    setLoaded(!loaded);
   };
   return (
     <>
-      {attempt > 0 && (
-        <p className="hint copy-note" role="status">
-          Links do not open inside a saved copy. The page's own address is above.
-        </p>
-      )}
-      <iframe key={attempt} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />
+      <p className="hint copy-note" role="status">
+        {attempt > 0 && "Links do not open inside a saved copy, so it was loaded again. The page's own address is above."}
+      </p>
+      <iframe key={attempt} inert={!loaded} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />
     </>
   );
 }
@@ -134,14 +136,14 @@ interface ViewerProps {
   id: string;
   generation: number;
   view: View;
-  busy: string | undefined;
+  jobs: Record<string, string | undefined>;
   onView: (view: View) => void;
   onOpen: (id: string) => void;
   onRetry: () => void;
   onJob: (page: PageRecord, label: string, job: Job) => void;
 }
 
-function Viewer({ id, generation, view, busy, onView, onOpen, onRetry, onJob }: ViewerProps) {
+function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: ViewerProps) {
   const [data, setData] = useState<{ page: PageRecord; versions: VersionRef[] } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -164,15 +166,10 @@ function Viewer({ id, generation, view, busy, onView, onOpen, onRetry, onJob }: 
     };
   }, [id, generation, onView]);
 
-  if (failure !== null) {
-    return (
-      <section className="viewer empty">
-        <Failure message={failure} onRetry={onRetry} />
-      </section>
-    );
-  }
-  if (!data) return <section className="viewer empty">Loading…</section>;
+  const failed = failure !== null && <Failure message={failure} onRetry={onRetry} />;
+  if (!data) return <section className="viewer empty">{failed || "Loading…"}</section>;
   const { page, versions } = data;
+  const busy = jobs[jobKey(page)];
 
   const show = (v: View) => {
     onView(v);
@@ -183,7 +180,7 @@ function Viewer({ id, generation, view, busy, onView, onOpen, onRetry, onJob }: 
     onJob(page, "Tagging…", async () => {
       const p = await api.tag(page.id, add, remove);
       setData({ page: p, versions });
-      if (add.length) setNewTag("");
+      setNewTag((typed) => (add.includes(typed.trim()) ? "" : typed));
       return p.id;
     });
 
@@ -195,6 +192,7 @@ function Viewer({ id, generation, view, busy, onView, onOpen, onRetry, onJob }: 
 
   return (
     <section className="viewer" aria-label="Page">
+      {failed}
       <header className="viewer-head">
         <div className="viewer-title">
           <h2>{page.title || page.url}</h2>
@@ -288,7 +286,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("original");
   const [jobs, setJobs] = useState<Record<string, string | undefined>>({});
-  const [jobError, setJobError] = useState<string | null>(null);
+  const [jobErrors, setJobErrors] = useState<Record<string, string | undefined>>({});
   const [listError, setListError] = useState<string | null>(null);
   const [facetsError, setFacetsError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -297,32 +295,33 @@ export function App() {
 
   const open = (id: string) => {
     setSelected(id);
-    setJobError(null);
+    setJobErrors({});
   };
 
   const runJob = async (page: PageRecord, label: string, job: Job) => {
-    setJobError(null);
-    setJobs((j) => ({ ...j, [page.id]: label }));
+    const key = jobKey(page);
+    setJobErrors((errors) => ({ ...errors, [key]: undefined }));
+    setJobs((j) => ({ ...j, [key]: label }));
     try {
       const next = await job();
       setSelected((current) => (current === page.id ? next : current));
-      refresh();
     } catch (e) {
-      setJobError(`${page.title || page.url}: ${(e as Error).message}`);
+      setJobErrors((errors) => ({ ...errors, [key]: `${page.title || page.url}: ${(e as Error).message}` }));
     } finally {
-      setJobs((j) => ({ ...j, [page.id]: undefined }));
+      refresh();
+      setJobs((j) => ({ ...j, [key]: undefined }));
     }
   };
 
   useEffect(() => {
     let live = true;
+    setListError(null);
     const timer = setTimeout(() => {
       api
         .find(query)
         .then((pages) => {
           if (!live) return;
           setResults({ query, pages });
-          setListError(null);
         })
         .catch((e: Error) => {
           if (!live) return;
@@ -338,13 +337,10 @@ export function App() {
 
   useEffect(() => {
     let live = true;
+    setFacetsError(null);
     api
       .facets()
-      .then((f) => {
-        if (!live) return;
-        setFacets(f);
-        setFacetsError(null);
-      })
+      .then((f) => live && setFacets(f))
       .catch((e: Error) => live && setFacetsError(e.message));
     return () => {
       live = false;
@@ -361,10 +357,13 @@ export function App() {
           <input type="search" aria-label="Search" placeholder="Search titles and text" value={query.q} onChange={(e) => setQuery({ ...query, q: e.target.value })} />
         </form>
         <Filters query={query} facets={facets} onChange={setQuery} />
-        {jobError && (
-          <p className="error" role="alert">
-            {jobError}
-          </p>
+        {Object.entries(jobErrors).map(
+          ([key, message]) =>
+            message && (
+              <p key={key} className="error" role="alert">
+                {message}
+              </p>
+            ),
         )}
         {loadError && <Failure message={loadError} onRetry={refresh} />}
         {results === null ? (
@@ -389,7 +388,7 @@ export function App() {
       </aside>
       <main>
         {selected ? (
-          <Viewer key={selected} id={selected} generation={generation} view={view} busy={jobs[selected]} onView={setView} onOpen={open} onRetry={refresh} onJob={(page, label, job) => void runJob(page, label, job)} />
+          <Viewer key={selected} id={selected} generation={generation} view={view} jobs={jobs} onView={setView} onOpen={open} onRetry={refresh} onJob={(page, label, job) => void runJob(page, label, job)} />
         ) : (
           <section className="viewer empty">Choose a page to read it.</section>
         )}
