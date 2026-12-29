@@ -353,7 +353,8 @@ inlined or set aside with the rest of the document (`inlineAnimation`, above). `
   tool version (`TOOL_VERSION`), the summarized warnings, and a
   sha256 of the file with the hash's own value zeroed (`finalizeStamp`); `verifyStamp` checks
   it, `readStamp` reads the metas back. All three look only at the metas `<head>` begins with
-  (`firstMetas`), so a stamp quoted in a comment, an attribute or the body is never taken for the file's own.
+  (`ownMetas`), tag by tag and no further than the hash, so a stamp quoted in a comment, an attribute or the body is never taken for the file's own.
+  A file in which another program put an element before them has no stamp.
 - Served and tested under `ARCHIVE_CSP` (`packages/core/src/archive.ts`):
   `default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; frame-src about:; form-action 'none'; base-uri 'none'; sandbox allow-scripts`.
   Anything left pointing at the network is refused by the browser and seen as a violation.
@@ -473,7 +474,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   error says so if that fails. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
   then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read or names another page, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
   later, by settling its `.saving-` file, goes the same way, with what the `.json` file holds: tags changed since on the version before it, or on the page itself, are kept as they were changed. It takes the tags of the version just before it, or of the one it began from if that is dated later; only while its process still runs does it take those of the latest one, as that process would (`fromLatest`).
-  When the one it began from was captured in the same millisecond, it takes that one's tags, whichever of the two is numbered first.
+  Unless it takes the latest one's, it takes those of the one it began from when both were captured in the same millisecond, whichever of the two is numbered first; a save listed by its own process
+  that began from none of that millisecond takes those of one listed meanwhile.
   `carryOver` writes the outcome back to the `.json` file (`lost`: the tags taken off the page), so it can run again if the transaction fails. The page keeps the tags and `versionOf` its `meta.json` holds when there is no such file, when it cannot be read, and when the version it began from has a folder but is not in the index, as after a reindex that could not read it. A settled save that turns out to be a copy of a listed page gives that page the tags of its own, in a transaction before the one that drops its folder, so a failed commit loses none of them. `tag`
   refuses a page whose folder is not one of the library's or whose `meta.json` names another page, and changes nothing (`heldMeta`); otherwise it
   reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction, so two processes tagging one page

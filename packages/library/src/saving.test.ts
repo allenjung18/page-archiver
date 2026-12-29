@@ -1027,6 +1027,18 @@ describe("the same page imported twice at once", () => {
     expect(archive.meta.versionOf ?? null).toBe(place.versionOf);
   });
 
+  it("takes the tags of one captured in the same millisecond that was listed during the import, though numbered after it", async () => {
+    const twin = await lib.add(importHtml(page(), { id: "zzzzzzzzzzzz", tags: ["sea"] }));
+    const away = join(root, ".away");
+    renameSync(join(root, twin.dir), away);
+    lib.reindex();
+    const importing = lib.importHtml(page("Kelp, later."), { tags: ["own"] });
+    renameSync(away, join(root, twin.dir));
+    lib.reindex();
+    const { page: saved } = await importing;
+    expect(saved).toMatchObject({ version: 1, versionOf: null, tags: ["sea", "own"] });
+  });
+
   it.each([
     ["", () => {}],
     [", though another process listed it first", () => openLibrary(root).close()],

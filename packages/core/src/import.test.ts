@@ -160,8 +160,8 @@ describe("importHtml", () => {
 });
 
 describe("importHtml of an archive page-archiver made (the Chrome extension's)", () => {
-  function ours(body = "<p>Captured text, long enough to read.</p>"): string {
-    const doc = parseDocument(`<!doctype html><title>Ours</title>${body}`);
+  function ours(body = "<p>Captured text, long enough to read.</p>", head = ""): string {
+    const doc = parseDocument(`<!doctype html>${head}<title>Ours</title>${body}`);
     stamp(doc, { sourceUrl: "https://made.test/p", capturedAt: new Date("2026-10-20T08:00:00Z"), toolVersion: "0.1.0", warnings: ["x.png: fetch failed (HTTP 404); set aside"] });
     return finalizeStamp(serializeDocument(doc)).html;
   }
@@ -185,6 +185,11 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     const quoting = ours('<p>Text.</p><meta name="page-archiver:capture-id" content="elsewhere"><meta name="page-archiver:source-url" content="https://elsewhere.test/">');
     expect(readOwnStamp(quoting)).toMatchObject({ url: "https://made.test/p", captureId: undefined });
     expect(importHtml(quoting, { reader: false }).html).toBe(quoting);
+  });
+
+  it("reads the stamp only, not a page-archiver meta in a comment of the page's head", () => {
+    const quoting = ours(undefined, '<html><head><!--<meta name="page-archiver:source-url" content="https://elsewhere.test/"><meta name="page-archiver:captured-at" content="2030-01-01T00:00:00.000Z">--><meta name="viewport" content="w">');
+    expect(importHtml(quoting, { reader: false }).meta).toMatchObject({ url: "https://made.test/p", capturedAt: "2026-10-20T08:00:00.000Z" });
   });
 
   it("takes a stamped capture time outside the years 1000 to 9999 as no time", () => {

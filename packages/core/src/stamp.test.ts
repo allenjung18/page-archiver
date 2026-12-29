@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseDocument, serializeDocument } from "./dom.ts";
 import { canonicalUrl, finalizeStamp, readStamp, stamp, verifyStamp } from "./stamp.ts";
@@ -85,6 +86,9 @@ describe("stamp", () => {
       ["in a comment before <head>", `<!doctype html><html lang="en"><!--${quoted}--><head><title>t</title>`],
       ["in an attribute of <html>", `<!doctype html><html data-a='${quoted}'><head><title>t</title>`],
       ["in an attribute of <head>", `<!doctype html><html><head data-a='${quoted}'><title>t</title>`],
+      ["in a comment between the head's metas", `<!doctype html><html><head><meta name="a"><!--${quoted}--><meta name="b"><title>t</title>`],
+      ["in an attribute of the head's first meta", `<!doctype html><html><head><meta name="a" content='${quoted}'><title>t</title>`],
+      ["in a comment without its hash", `<!doctype html><html><head><!--<meta name="page-archiver:source-url" content="http://other.test/">--><meta name="b"><title>t</title>`],
     ])("is stamped, read and checked by its own: %s", (_, page) => {
       const { html, sha256 } = stamped(page, own);
       expect(html).toContain("http://other.test/");
@@ -94,7 +98,12 @@ describe("stamp", () => {
 
     it.each([
       ["in a comment before <head>", `<!doctype html><!--${quoted}--><html><head><title>t</title></head><body>b</body></html>`],
+      ["in a comment between the head's metas", `<!doctype html><html><head><meta name="a"><!--${quoted}--><meta name="b"></head><body>b</body></html>`],
+      ["in an attribute of the head's first meta", `<!doctype html><html><head><meta name="a" content='${quoted}'></head><body>b</body></html>`],
       ["in the body", `<!doctype html><html><head><title>t</title></head><body>${quoted}</body></html>`],
+      ["in the body that a byte-order mark opens", `<!doctype html><html><head>\ufeff${quoted.slice(quoted.indexOf("<meta"))}`],
+      ...["<!--a--!>", "<!-->", "<!--->"].map((comment) => [`in the body after ${comment}`, `<!doctype html><html><head>${comment}<body><!--b-->${quoted.slice(quoted.indexOf("<meta"))}`]),
+      ...["<meta content='>", "<meta content = '>", "<meta"].map((tag) => [`after the cut-off tag ${tag}`, `<!doctype html><html><head>${tag}${quoted.slice(quoted.indexOf("<meta"))}"`]),
       ["in the body, without a </head>", `<!doctype html><html><head><title>t</title><body>${quoted}</body></html>`],
       ["in the text of a page without a <head>", `<p>${quoted}</p>`],
     ])("has no stamp when it was not archived: %s", (_, page) => {
@@ -103,15 +112,33 @@ describe("stamp", () => {
     });
   });
 
-  it.each([`<html lang="en"'>`, `<html a"b='x>y'>`, `<html =">`, `<html a = b/><head c='">'>`])("stamps a page whose tags are written oddly: %s", (tag) => {
+  it("does not check a hash that stands in the body, even the file's own", () => {
+    const page = (hash: string) => `<!doctype html><html><head><title>t</title></head><body><meta name="page-archiver:sha256" content="${hash}"></body></html>`;
+    expect(verifyStamp(page(createHash("sha256").update(page("0".repeat(64))).digest("hex")))).toBe(false);
+  });
+
+  it.each([`<html lang="en"'>`, `<html a"b='x>y'>`, `<html =">`, `<html a= b="x>`, `<html a= >`, `<html a = b/><head c='">'>`, `<html><head \u00a0=">x">`])("stamps a page whose tags are written oddly: %s", (tag) => {
     const { html } = stamped(`<!doctype html>${tag}<title>t</title>`);
     expect(readStamp(html)["source-url"]).toBe("http://site.test/a?x=1&y=2");
     expect(verifyStamp(html)).toBe(true);
   });
 
   it("reads the stamp of an archive whose tags another program wrote again", () => {
-    const html = stamped(`<!doctype html><title>t</title>`).html.replace("<html><head>", "<HTML lang='a>b' dir=ltr><HEAD>");
+    const html = stamped(`<!doctype html><title>t</title>`).html.replace("<html><head>", "\n<HTML lang='a>b' dir=ltr>\n<HEAD>\n");
     expect(readStamp(html)["source-url"]).toBe("http://site.test/a?x=1&y=2");
+  });
+
+  it.each(["\ufeff<html><head>", "<html/><head>", "<html><head/>", `<html a=b="><head>`, "<html a=b'><head>", "<html a= ><head>", "<head>", "<html>", ""])("reads the stamp after %j", (tags) => {
+    expect(readStamp(stamped(`<title>t</title>`).html.replace("<html><head>", tags))["source-url"]).toBe("http://site.test/a?x=1&y=2");
+  });
+
+  it("reads no meta that follows its hash", () => {
+    const html = stamped(`<title>t</title>`).html.replace("<title>", '<meta name="page-archiver:source-url" content="http://other.test/"><title>');
+    expect(readStamp(html)["source-url"]).toBe("http://site.test/a?x=1&y=2");
+  });
+
+  it("has no stamp when another element comes before its metas", () => {
+    expect(readStamp(stamped(`<title>t</title>`).html.replace("<head>", "<head><base>"))).toEqual({});
   });
 
   it("takes a <header> for no <head>", () => {
