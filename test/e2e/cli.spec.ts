@@ -1,6 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createServer as createHttpServer } from "node:http";
+import { createServer, type AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -55,6 +56,99 @@ test("pa serve with no browser opener installed says so and keeps serving", asyn
     child.kill("SIGTERM");
   }
   expect(await exited).toBe(0);
+});
+
+async function serveWhileSaving() {
+  let loading: () => void;
+  const started = new Promise<void>((resolve) => (loading = resolve));
+  let release: () => void = () => {};
+  const site = createHttpServer((req, res) => {
+    if (req.url !== "/slow.png") return void res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><title>Slow</title><article><p>A page that takes its time.</p></article><img src=/slow.png>");
+    release = () => res.writeHead(404).end();
+    loading();
+  });
+  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+  const library = test.info().outputPath("lib");
+  const child = spawn(process.execPath, [PA, "serve", "--port", "0", "--no-open", "--library", library], { stdio: ["ignore", "pipe", "inherit"] });
+  let stdout = "";
+  child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  await expect.poll(() => stdout, { timeout: 15_000 }).toMatch(/write token: [0-9a-f]{48}/);
+  const base = / at (http:\/\/\S+\/)/.exec(stdout)![1]!;
+  const answer = fetch(`${base}api/save`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${/write token: (\w+)/.exec(stdout)![1]}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ url: `http://127.0.0.1:${(site.address() as AddressInfo).port}/` }),
+  }).then((res) => res.status, () => null);
+  await started;
+  const { stdout: browser } = await run("pgrep", ["-P", String(child.pid)]);
+  return {
+    answer,
+    exited,
+    signal: (name: NodeJS.Signals) => child.kill(name),
+    release: () => release(),
+    library,
+    browsersLeft: () => browser.trim().split("\n").filter((pid) => isAlive(Number(pid))),
+    done: () => {
+      child.kill("SIGKILL");
+      site.closeAllConnections();
+      site.close();
+    },
+  };
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  test(`pa serve finishes the save of a URL before it stops on ${signal}`, async () => {
+    const serving = await serveWhileSaving();
+    try {
+      serving.signal(signal);
+      await new Promise((r) => setTimeout(r, 500));
+      serving.release();
+      expect(await serving.answer).toBe(201);
+      expect(await serving.exited).toBe(0);
+      expect((await run(process.execPath, [PA, "list", "--library", serving.library])).stdout).toContain("Slow");
+      expect(serving.browsersLeft()).toEqual([]);
+    } finally {
+      serving.done();
+    }
+  });
+}
+
+test("pa serve stops at once on a second signal, and takes the browser with it", async () => {
+  const serving = await serveWhileSaving();
+  try {
+    serving.signal("SIGINT");
+    await new Promise((r) => setTimeout(r, 500));
+    const asked = Date.now();
+    serving.signal("SIGINT");
+    expect(await serving.exited).toBe(130);
+    expect(Date.now() - asked).toBeLessThan(5_000);
+    await expect.poll(serving.browsersLeft).toEqual([]);
+  } finally {
+    serving.done();
+  }
+});
+
+test("pa serve stops 10 seconds after the signal when a save does not end, and takes the browser with it", async () => {
+  test.setTimeout(60_000);
+  const serving = await serveWhileSaving();
+  try {
+    const asked = Date.now();
+    serving.signal("SIGTERM");
+    expect(await serving.exited).toBe(0);
+    expect(Date.now() - asked).toBeLessThan(15_000);
+    await expect.poll(serving.browsersLeft).toEqual([]);
+  } finally {
+    serving.done();
+  }
 });
 
 test("pa open with no browser opener installed fails without saying it opened the page", async () => {

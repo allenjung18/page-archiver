@@ -35,6 +35,7 @@ let app: ReturnType<typeof createApp>;
 let uiDir: string;
 const captured: string[] = [];
 const refusedServers: unknown[] = [];
+const keptOnSignal: unknown[] = [];
 
 beforeEach(async () => {
   tmp = mkdtempSync(join(tmpdir(), "pa-server-"));
@@ -42,6 +43,7 @@ beforeEach(async () => {
     capture: async (url, opts) => {
       captured.push(url);
       refusedServers.push((opts as { server?: unknown } | undefined)?.server);
+      keptOnSignal.push(opts?.keepOnSignal);
       return importHtml(save({ ...ARTICLES[1]!, body: "The zanzibarite shelf, captured again.", savedAt: "2026-10-01T00:00:00Z" }), { url, versionOf: opts?.versionOf, tags: opts?.tags });
     },
   });
@@ -57,6 +59,7 @@ beforeEach(async () => {
   writeFileSync(join(tmp, "secret.js"), "secret");
   captured.length = 0;
   refusedServers.length = 0;
+  keptOnSignal.length = 0;
   app = createApp({ library: lib, token: TOKEN, hosts: new Set([HOST]), uiDir });
 });
 
@@ -192,6 +195,15 @@ describe("writes", () => {
     expect(page).toMatchObject({ url: kelp.url, version: 2, versions: 2, versionOf: kelp.id, tags: ["sea"] });
   });
 
+  it("answers 409 with the listed page's id when a capture is the same as one in the library", async () => {
+    const url = "https://new.example/page";
+    const { page } = (await (await write("POST", "/api/save", { url })).json()) as { page: PageRecord };
+    for (const again of [await write("POST", "/api/save", { url }), await write("POST", `/api/pages/${page.id}/recapture`)]) {
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: `already in the library as ${page.id}` });
+    }
+  });
+
   it("save captures an http(s) URL and refuses anything else", async () => {
     const res = await write("POST", "/api/save", { url: "https://new.example/page", tags: ["new"] });
     expect(res.status).toBe(201);
@@ -207,6 +219,7 @@ describe("writes", () => {
     expect((await write("POST", "/api/save", { url: "https://new.example/page" })).status).toBe(201);
     expect((await write("POST", `/api/pages/${kelp.id}/recapture`)).status).toBe(201);
     expect(refusedServers, "the capture's server option, for each capture").toEqual([`${ORIGIN}/`, `${ORIGIN}/`]);
+    expect(keptOnSignal, "a stop signal leaves the browser to the server, for each capture").toEqual([true, true]);
   });
 });
 

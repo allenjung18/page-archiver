@@ -185,11 +185,17 @@ async function serve(args: ServeArgs): Promise<number> {
     const failed = await openInBrowser(server.url);
     if (failed) console.error(`pa: could not open a browser (${failed}); open ${server.url}`);
   }
+  let stopping = false;
   await new Promise<void>((resolve) => {
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => resolve());
+    const stop = () => {
+      if (stopping) process.exit(130);
+      stopping = true;
+      resolve();
+    };
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
   });
   await server.close();
-  return 0;
+  return process.exit(0);
 }
 
 async function main(argv: string[]): Promise<number> {

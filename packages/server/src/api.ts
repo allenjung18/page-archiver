@@ -123,6 +123,7 @@ export function createApp(opts: AppOptions): Hono {
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
     if (err instanceof QueryError) return c.json({ error: err.message }, 400);
+    if (err instanceof AlreadySavedError) return c.json({ error: err.message }, 409);
     console.error(err);
     return c.json({ error: (err as Error).message }, 500);
   });
@@ -166,22 +167,17 @@ export function createApp(opts: AppOptions): Hono {
     const tags = stringList(body["tags"], "tags");
     const html = body["html"];
     if (html === undefined) {
-      const { page, archive } = await lib.save(url, { tags, server: ownUrl() });
+      const { page, archive } = await lib.save(url, { tags, server: ownUrl(), keepOnSignal: true });
       return c.json({ page, warnings: archive.warnings }, 201);
     }
     if (typeof html !== "string" || !html.trim()) throw new HttpError(400, "html must be the archive's text");
-    try {
-      const { page, archive } = await lib.importHtml(html, { url, tags, source: "the Chrome extension" });
-      return c.json({ page, warnings: archive.warnings }, 201);
-    } catch (err) {
-      if (err instanceof AlreadySavedError) throw new HttpError(409, err.message);
-      throw err;
-    }
+    const { page, archive } = await lib.importHtml(html, { url, tags, source: "the Chrome extension" });
+    return c.json({ page, warnings: archive.warnings }, 201);
   });
 
   app.post("/api/pages/:id/recapture", write, async (c) => {
     const old = pageOf(lib, c.req.param("id"));
-    const { page, archive } = await lib.save(old.url, { server: ownUrl() });
+    const { page, archive } = await lib.save(old.url, { server: ownUrl(), keepOnSignal: true });
     return c.json({ page, warnings: archive.warnings }, 201);
   });
 

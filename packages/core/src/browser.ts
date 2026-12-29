@@ -10,6 +10,7 @@ export interface BrowserOptions {
   profileDir?: string | undefined;
   headed?: boolean | undefined;
   browser?: Browser | undefined;
+  keepOnSignal?: boolean | undefined;
 }
 
 export interface BrowserSession {
@@ -18,15 +19,16 @@ export interface BrowserSession {
 }
 
 export async function openBrowser(opts: BrowserOptions = {}): Promise<BrowserSession> {
+  const signals = opts.keepOnSignal ? { handleSIGINT: false, handleSIGTERM: false } : {};
   if (opts.profileDir) {
-    const context = await chromium.launchPersistentContext(opts.profileDir, { ...contextOptions(), headless: !opts.headed });
+    const context = await chromium.launchPersistentContext(opts.profileDir, { ...contextOptions(), ...signals, headless: !opts.headed });
     return { context, close: () => context.close() };
   }
   if (opts.browser) {
     const context = await opts.browser.newContext(contextOptions());
     return { context, close: () => context.close() };
   }
-  const browser = await chromium.launch({ headless: !opts.headed });
+  const browser = await chromium.launch({ ...signals, headless: !opts.headed });
   try {
     const context = await browser.newContext(contextOptions());
     return { context, close: () => browser.close() };
