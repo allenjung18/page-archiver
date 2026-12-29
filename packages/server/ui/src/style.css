@@ -111,7 +111,6 @@ input[type="search"] {
   min-width: 0;
 }
 
-.count,
 .hint {
   color: var(--muted);
   font-size: 13px;
@@ -120,6 +119,8 @@ input[type="search"] {
 .error {
   color: var(--danger);
   font-size: 13px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .viewer > .error {
@@ -161,6 +162,7 @@ input[type="search"] {
 
 .result .title {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .meta {
@@ -201,6 +203,8 @@ mark {
   border: 0;
   background: transparent;
   padding: 0 2px;
+  min-width: 24px;
+  min-height: 24px;
   color: inherit;
 }
 
@@ -232,6 +236,7 @@ main {
 .viewer-head h2 {
   font-size: 17px;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .viewer-head a {
@@ -316,6 +321,10 @@ iframe {
   .sidebar {
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  main {
+    min-height: 100vh;
   }
 
   iframe {

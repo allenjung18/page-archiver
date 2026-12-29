@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
 import type { Facet, Facets, Hit, PageRecord, Query, VersionRef } from "./api.ts";
 
@@ -137,7 +137,7 @@ function Copy({ src, title }: { src: string; title: string }) {
   );
 }
 
-type Job = () => Promise<string | null>;
+type Job = () => Promise<{ next: string | null; warnings?: string[] }>;
 
 interface ViewerProps {
   id: string;
@@ -153,7 +153,7 @@ interface ViewerProps {
 function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: ViewerProps) {
   const [data, setData] = useState<{ page: PageRecord; versions: VersionRef[] } | null>(null);
   const [failure, setFailure] = useState<LoadError | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<boolean | null>(null);
   const [newTag, setNewTag] = useState("");
   const [presses, setPresses] = useState(0);
 
@@ -193,8 +193,13 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: 
       const p = await api.tag(page.id, add, remove);
       setData({ page: p, versions });
       setNewTag((typed) => (add.includes(typed.trim()) ? "" : typed));
-      return p.id;
+      return { next: p.id };
     });
+
+  const recapture = async () => {
+    const { page: next, warnings } = await api.recapture(page.id);
+    return { next: next.id, warnings };
+  };
 
   const addTag = (e: FormEvent) => {
     e.preventDefault();
@@ -235,7 +240,7 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: 
               Reader
             </button>
           </div>
-          <button type="button" disabled={busy !== undefined} onClick={() => onJob(page, "Capturing…", async () => (await api.recapture(page.id)).page.id)}>
+          <button type="button" disabled={busy !== undefined} onClick={() => onJob(page, "Capturing…", recapture)}>
             Re-capture
           </button>
           {confirming ? (
@@ -248,26 +253,24 @@ function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onJob }: 
                 onClick={() =>
                   onJob(page, "Deleting…", async () => {
                     await api.remove(page.id);
-                    return null;
+                    return { next: null };
                   })
                 }
               >
                 Yes, delete
               </button>
-              <button type="button" onClick={() => setConfirming(false)}>
+              <button type="button" autoFocus onClick={() => setConfirming(false)}>
                 Cancel
               </button>
             </span>
           ) : (
-            <button type="button" className="danger" onClick={() => setConfirming(true)}>
+            <button type="button" className="danger" autoFocus={confirming === false} onClick={() => setConfirming(true)}>
               Delete
             </button>
           )}
-          {busy && (
-            <span className="busy" role="status">
-              {busy}
-            </span>
-          )}
+          <span className="busy" role="status">
+            {busy}
+          </span>
         </div>
         <div className="tag-editor">
           {page.tags.map((t) => (
@@ -298,27 +301,32 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<View>("original");
   const [jobs, setJobs] = useState<Record<string, string | undefined>>({});
-  const [jobErrors, setJobErrors] = useState<Record<string, string | undefined>>({});
+  const [notices, setNotices] = useState<Record<string, string | undefined>>({});
   const [listError, setListError] = useState<LoadError | null>(null);
   const [facetsError, setFacetsError] = useState<LoadError | null>(null);
   const [generation, setGeneration] = useState(0);
+
+  const main = useRef<HTMLElement>(null);
 
   const refresh = useCallback(() => setGeneration((g) => g + 1), []);
 
   const open = (id: string) => {
     setSelected(id);
-    setJobErrors({});
+    setNotices({});
+    main.current?.scrollIntoView();
   };
 
   const runJob = async (page: PageRecord, label: string, job: Job) => {
     const key = jobKey(page);
-    setJobErrors((errors) => ({ ...errors, [key]: undefined }));
+    const notify = (message: string) => setNotices((n) => ({ ...n, [key]: `${page.title || page.url}: ${message}` }));
+    setNotices((n) => ({ ...n, [key]: undefined }));
     setJobs((j) => ({ ...j, [key]: label }));
     try {
-      const next = await job();
+      const { next, warnings = [] } = await job();
+      if (warnings.length > 0) notify(["the new version may be incomplete", ...warnings].join("\n"));
       setSelected((current) => (current === page.id ? next : current));
     } catch (e) {
-      setJobErrors((errors) => ({ ...errors, [key]: `${page.title || page.url}: ${(e as Error).message}` }));
+      notify((e as Error).message);
     } finally {
       refresh();
       setJobs((j) => ({ ...j, [key]: undefined }));
@@ -374,7 +382,7 @@ export function App() {
           <input type="search" aria-label="Search" placeholder="Search titles and text" value={query.q} onChange={(e) => setQuery({ ...query, q: e.target.value })} />
         </form>
         <Filters query={query} facets={facets} onChange={setQuery} />
-        {Object.entries(jobErrors).map(
+        {Object.entries(notices).map(
           ([key, message]) =>
             message && (
               <p key={key} className="error" role="alert">
@@ -383,27 +391,29 @@ export function App() {
             ),
         )}
         {loadError && <Failure error={loadError} onRetry={refresh} />}
-        {results === null ? (
-          !listError && <p className="hint">Loading…</p>
-        ) : results.pages.length === 0 ? (
-          <p className="hint" data-testid="no-results">
-            {results.query.q || results.query.site || results.query.tag || results.query.since || results.query.until ? "Nothing matches." : "No pages yet. Save one with pa save <url>."}
-          </p>
-        ) : (
-          <>
-            <p className="count" data-testid="count">
+        <p className="hint" role="status">
+          {results === null ? (
+            !listError && "Loading…"
+          ) : results.pages.length === 0 ? (
+            <span data-testid="no-results">
+              {results.query.q || results.query.site || results.query.tag || results.query.since || results.query.until ? "Nothing matches." : "No pages yet. Save one with pa save <url>."}
+            </span>
+          ) : (
+            <span data-testid="count">
               {results.pages.length} {results.query.all ? "capture" : "page"}
               {results.pages.length === 1 ? "" : "s"}
-            </p>
-            <ul className="results" aria-label="Pages">
-              {results.pages.map((p) => (
-                <ResultItem key={p.id} page={p} selected={p.id === selected} onOpen={() => open(p.id)} />
-              ))}
-            </ul>
-          </>
+            </span>
+          )}
+        </p>
+        {results !== null && results.pages.length > 0 && (
+          <ul className="results" aria-label="Pages">
+            {results.pages.map((p) => (
+              <ResultItem key={p.id} page={p} selected={p.id === selected} onOpen={() => open(p.id)} />
+            ))}
+          </ul>
         )}
       </aside>
-      <main>
+      <main ref={main}>
         {selected ? (
           <Viewer key={selected} id={selected} generation={generation} view={view} jobs={jobs} onView={setView} onOpen={open} onRetry={refresh} onJob={(page, label, job) => void runJob(page, label, job)} />
         ) : (

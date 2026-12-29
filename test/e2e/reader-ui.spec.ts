@@ -281,6 +281,7 @@ test("re-capture saves the page again as its next version", async ({ page }) => 
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(p.title);
   await page.getByRole("button", { name: "Re-capture" }).click();
   await expect(page.getByText("version 2 of 2")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
   const all = JSON.parse(await pa(s.lib, "list", "--json", "--all")) as PageRecord[];
   const versions = all.filter((x) => x.url === p.url);
   expect(versions.map((v) => v.version)).toEqual([2, 1]);
@@ -391,7 +392,7 @@ for (const job of ["tag", "re-capture", "delete"] as const) {
     await expect(page.locator(".busy")).toBeVisible();
 
     await open(page, NIGHT_TRAIN);
-    await expect(page.locator(".busy")).toHaveCount(0);
+    await expect(page.locator(".busy")).toBeEmpty();
     await expect(button(page, "Re-capture")).toBeEnabled();
     await expect(page.getByLabel("New tag")).toHaveValue("");
 
@@ -522,6 +523,100 @@ test("the delete confirmation does not carry to another page, and Cancel keeps t
   for (const p of s.pages) expect(existsSync(join(s.lib, p.dir)), p.title).toBe(true);
 });
 
+test("asking to delete moves the focus to Cancel, and Cancel moves it back", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await expect(button(page, "Delete")).not.toBeFocused();
+  await button(page, "Delete").press("Enter");
+  await expect(button(page, "Cancel")).toBeFocused();
+  await button(page, "Cancel").press("Enter");
+  await expect(button(page, "Delete")).toBeFocused();
+});
+
+test("the button that removes a tag is at least 24 by 24 pixels", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  const box = (await button(page, "Remove tag baking").boundingBox())!;
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
+});
+
+test("the count, an empty result and a running job are written into regions that were there before", async ({ page }) => {
+  const s = await start();
+  const first = await hold(page, /\/api\/pages\?/);
+  await page.goto(s.url);
+  const list = await page.locator(".sidebar").getByRole("status").elementHandle();
+  const shown = () => list!.evaluate((el) => (el.isConnected ? el.textContent : "gone"));
+  await first.release();
+  await expect.poll(shown).toBe("6 pages");
+  await page.unroute(/\/api\/pages\?/);
+  await page.getByRole("searchbox", { name: "Search" }).fill("nosuchwordanywhere");
+  await expect.poll(shown).toBe("Nothing matches.");
+  await page.getByRole("searchbox", { name: "Search" }).fill("");
+  await expect.poll(shown).toBe("6 pages");
+
+  await open(page, SOURDOUGH);
+  const job = await page.locator(".toolbar").getByRole("status").elementHandle();
+  const tagging = await hold(page, /\/tags$/);
+  await page.getByLabel("New tag").fill("bread");
+  await button(page, "Add").click();
+  await expect.poll(() => job!.evaluate((el) => (el.isConnected ? el.textContent : "gone"))).toBe("Tagging…");
+  await tagging.release();
+  await expect.poll(() => job!.evaluate((el) => (el.isConnected ? el.textContent : "gone"))).toBe("");
+});
+
+test("a page opened in a narrow window is scrolled into view", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 500 });
+  const s = await start();
+  await openApp(page, s);
+  await results(page).first().click();
+  await expect(heading(page)).toBeInViewport();
+  await expect(viewer(page)).toBeInViewport();
+});
+
+test("a long title with no spaces stays inside the window", async ({ page }) => {
+  const lib = test.info().outputPath("library");
+  await importPage(lib, "long.html", { url: "https://ferry.example/long", title: "ferry".repeat(60), savedAt: "2026-03-01T12:00:00Z" });
+  server = await serve(lib, await listed(lib));
+  await openApp(page, server);
+  const overflow = (selector: string) => page.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(await overflow(".sidebar")).toBe(0);
+  await results(page).click();
+  await expect(heading(page)).toBeVisible();
+  expect(await overflow("html")).toBe(0);
+  expect(await overflow(".viewer-head")).toBe(0);
+});
+
+test("a late search reply does not replace a newer one", async ({ page }) => {
+  const s = await start();
+  await openApp(page, s);
+  const old = await hold(page, /q=nosuchword/);
+  await page.getByRole("searchbox", { name: "Search" }).fill("nosuchword");
+  await expect.poll(old.count).toBe(1);
+  await page.getByRole("searchbox", { name: "Search" }).fill("wobbleloaf");
+  await expect(results(page)).toHaveCount(1);
+  await old.release();
+  await page.waitForTimeout(200);
+  await expect(page.getByTestId("count")).toHaveText("1 page");
+  await expect(row(page, SOURDOUGH)).toBeVisible();
+});
+
+test("a re-capture that came with warnings lists them until another page is opened", async ({ page }) => {
+  const s = await start();
+  const p = s.pages.find((x) => x.title === SOURDOUGH)!;
+  await openApp(page, s);
+  await open(page, SOURDOUGH);
+  await page.route(/\/recapture$/, (route) => route.fulfill({ status: 201, json: { page: p, warnings: ["the page answered HTTP 500", "2 resources could not be loaded"] } }));
+  await button(page, "Re-capture").click();
+  const notice = page.getByRole("alert");
+  await expect(notice).toContainText(SOURDOUGH);
+  await expect(notice).toContainText("the page answered HTTP 500");
+  await expect(notice).toContainText("2 resources could not be loaded");
+  await open(page, NIGHT_TRAIN);
+  await expect(notice).toHaveCount(0);
+});
+
 test("a list that cannot be loaded says so and can be tried again, and a failed refresh keeps the list", async ({ page }) => {
   const s = await start();
   const locked = (route: Route) => route.fulfill({ status: 500, json: { error: "database is locked" } });
@@ -612,7 +707,7 @@ test("a link clicked in an archived page brings the copy back and says that link
   await open(page, SOURDOUGH);
   const frame = page.frameLocator("main iframe");
   const note = page.getByText("Links do not open inside a saved copy");
-  await expect(page.locator("main").getByRole("status").filter({ hasText: /^$/ }), "the note's region is there before its text").toHaveCount(1);
+  await expect(page.locator("main p").and(page.getByRole("status")).filter({ hasText: /^$/ }), "the note's region is there before its text").toHaveCount(1);
   await frame.locator("#inside").click();
   await page.waitForTimeout(300);
   await expect(note).toHaveCount(0);
