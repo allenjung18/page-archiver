@@ -54,6 +54,9 @@ describe("dropCredentials", () => {
     ["a link with no slashes", "https:bob@a.test/k", "https:a.test/k"],
     ["a user name alone, at the end of a sentence", "see HTTP://s3cret@A.test.", "see HTTP://A.test."],
     ["capitals and no slashes", "HTTPS:bob@a.test/k", "HTTPS:a.test/k"],
+    ["CSS", 'url("https://bob:s3cret@a.test")', 'url("https://a.test")'],
+    ["brackets", "(https://bob:s3cret@a.test)", "(https://a.test)"],
+    ["a sentence", "see https://bob:s3cret@a.test today", "see https://a.test today"],
     ["one of several", "https://b.test/ https://bob:s3cret@a.test, x@a.test", "https://b.test/ https://a.test, x@a.test"],
     ["odd characters", "https://b'o&b:s3%5E%2Fcret@a.test/", "https://a.test/"],
     ["quoted markup", "&quot;https://bob:s3cret@a.test&quot;", "&quot;https://a.test&quot;"],
@@ -71,6 +74,9 @@ describe("dropCredentials", () => {
     "https://a.test/@bob",
     "https://a.test/?q=x@a.test",
     "https://bob@other.test/",
+    "https://other.test?by=bob@a.test",
+    "https://other.test#bob@a.test",
+    '{"u":"https://other.test","by":"bob@a.test"}',
     "?u=https%3A%2F%2Fbob%40other.test",
     "?u=https%3A%2F%2Fs.test%2Fbob%40a.test",
     "?u=https%3A%2F%2Fs.test%3Fq=bob%40a.test",
@@ -94,13 +100,14 @@ describe("dropLinkCredentials", () => {
     [" https://bob:s3 c\"r<et@a.test/k", " https://a.test/k"],
     ["https://bob:s3cret@a.te\nst./k", "https://a.te\nst./k"],
     ["https://bob:s3cret@a.test/1.png 1x, https://bob:s3cret@a.test/2.png 2x", "https://a.test/1.png 1x, https://a.test/2.png 2x"],
+    ["HTTP:bob:s3cret@a.test/k", "HTTP:a.test/k"],
     ["https://bob@a.test/ is my page", "https://a.test/ is my page"],
     ["https://a.test/1.png 1x, https://bob:s3cret@a.test/2.png 2x", "https://a.test/1.png 1x, https://a.test/2.png 2x"],
   ])("reads %j as a browser does", (value, clean) => {
     expect(link(value)).toBe(clean);
   });
 
-  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test"])("leaves %s alone", (value) => {
+  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "ftp:bob@a.test/r", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test"])("leaves %s alone", (value) => {
     expect(link(value)).toBe(value);
   });
 });

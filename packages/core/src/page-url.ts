@@ -13,8 +13,12 @@ const HOST = String.raw`([^\s\\/?#"'<>(),;@&%]+)`;
 const WRITTEN = new RegExp(String.raw`(https?:[\\/]*)[^\s\\/?#"<>]{0,1024}@${HOST}`, "gi");
 const ENCODED = new RegExp(String.raw`(https?(?::|%3A)(?:/|%2F){2})(?:[^\s\\/?#"<>&%]|%(?!2F|3F|23)[0-9A-F]{2}){0,1024}(?:@|%40)${HOST}`, "gi");
 
+export function hostOf(u: URL): string {
+  return u.hostname.replace(/\.$/, "");
+}
+
 function hostIn(hosts: ReadonlySet<string>, url: string): boolean {
-  return URL.canParse(url) && hosts.has(new URL(url).hostname.replace(/\.$/, ""));
+  return URL.canParse(url) && hosts.has(hostOf(new URL(url)));
 }
 
 export function dropCredentials(text: string, hosts?: ReadonlySet<string>): string {
@@ -25,7 +29,7 @@ export function dropCredentials(text: string, hosts?: ReadonlySet<string>): stri
 export function dropLinkCredentials(value: string, base: string, hosts: ReadonlySet<string>): string {
   if (value.includes("@") && URL.canParse(value, base)) {
     const u = new URL(value, base);
-    if (/^https?:$/.test(u.protocol) && hasCredentials(u) && hostIn(hosts, u.href)) value = value.replace(/^([^\\/]*[\\/]*)[^\\/?#]*@/, "$1");
+    if (/^https?:$/.test(u.protocol) && hasCredentials(u) && hostIn(hosts, u.href)) value = value.replace(/^(\s*(?:https?:)?[\\/]*)[^\\/?#]*@/i, "$1");
   }
   return dropCredentials(value, hosts);
 }
