@@ -173,7 +173,10 @@ const hasArchive = (root: string, dir: string): boolean => existsSync(join(root,
 
 const keepWhole = (root: string, dir: string, other: string): string => (hasArchive(root, dir) && !hasArchive(root, other) ? `move ${other} out of the library` : MOVE_OUT);
 
-const skipAdvice = (root: string, { dir, usedBy }: Skipped): string => (usedBy ? keepWhole(root, dir, usedBy) : REPAIR);
+function skipAdvice(root: string, { dir, usedBy }: Skipped): string {
+  if (!usedBy) return `${REPAIR}, ${REINDEX_AGAIN}`;
+  return existsSync(join(root, usedBy)) ? `${keepWhole(root, dir, usedBy)}, ${REINDEX_AGAIN}` : "that folder is gone now: run pa reindex again";
+}
 
 function metaOrNull(root: string, dir: string): PageMeta | null {
   try {
@@ -692,7 +695,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
         const writing = beingWritten(root);
         const skipped = scanned
           .filter((found) => !writing.has(found.dir) && !isGoneOrListed(db, root, found))
-          .map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}, ${REINDEX_AGAIN}` }));
+          .map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
         const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
         return { indexed, skipped: [...deletes, ...saves, ...skipped] };
       }),

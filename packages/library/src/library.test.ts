@@ -1432,6 +1432,13 @@ describe("the way out that a refused delete names", () => {
     expect(existsSync(lib.pathOf(page, ""))).toBe(false);
   });
 
+  it("is to repair a folder, on one line, while a save writes another one", () => {
+    const path = lib.pathOf(page, META_FILE);
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), capturedAt: "bad\nskipped 2026/x" }));
+    writeFileSync(join(lib.root, `.saving-bbbbbbbbbbbb-${process.pid}`), "2026/08/new-bbbbbbbbbbbb");
+    expect(refusal(page.id)).toMatch(/ cannot be checked \([^\n]*: bad\): not deleted; repair it or move it out of the library, then delete the page again$/);
+  });
+
   it("is to repair a killed delete's folder where it is", () => {
     move(page.dir, left);
     const path = join(lib.root, left, META_FILE);
@@ -1733,6 +1740,23 @@ describe("the way out that a reindex names for a folder it skips", () => {
     expect(lib.reindex().skipped).toEqual([{ dir: copy, reason: `id ${page.id} is already used by ${page.dir}; ${OUT}` }]);
     moveOut(copy);
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+  });
+
+  it("is to run it again when the first folder of the page left during the scan", () => {
+    const copy = "2026/08/copy";
+    cpSync(lib.pathOf(page, ""), join(lib.root, copy), { recursive: true });
+    const parse = JSON.parse;
+    const spy = vi.spyOn(JSON, "parse").mockImplementation((text: string) => {
+      const value = parse(text) as { id?: string };
+      if (value.id === other.id) {
+        spy.mockRestore();
+        moveOut(page.dir);
+      }
+      return value;
+    });
+    expect(lib.reindex().skipped).toEqual([{ dir: copy, reason: `id ${page.id} is already used by ${page.dir}; that folder is gone now: run pa reindex again` }]);
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(lib.get(page.id).dir).toBe(copy);
   });
 });
 
