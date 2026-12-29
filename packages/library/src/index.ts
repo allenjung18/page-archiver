@@ -1,4 +1,4 @@
-export { ensureIndex, FTS_COLUMNS, indexEntry, openIndex, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags, type Index, type RebuildReport } from "./db.ts";
+export { ensureIndex, indexEntry, openIndex, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags, type Index, type RebuildReport } from "./db.ts";
 export {
   captureFolder,
   DB_FILE,

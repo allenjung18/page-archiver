@@ -4,7 +4,6 @@ import { serve, type HttpBindings, type ServerType } from "@hono/node-server";
 import { openLibrary, type Library } from "@page-archiver/library";
 import { createApp } from "./api.ts";
 
-export { ARCHIVE_CSP } from "@page-archiver/core";
 export { createApp, DEFAULT_UI_DIR, segments, UI_CSP, type AppOptions, type Hit, type Segment } from "./api.ts";
 export { ARCHIVE_HEADERS, archiveResponse, isView, VIEWS, type View } from "./serve-archive.ts";
 

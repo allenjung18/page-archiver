@@ -47,8 +47,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5 (
 ${VERSIONS_VIEW};
 `;
 
-export const FTS_COLUMNS = ["title", "byline", "site", "text"] as const;
-
 function hostOf(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase() || null;
