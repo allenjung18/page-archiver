@@ -573,19 +573,27 @@ test("a page that stops answering costs the picture, not the capture, whichever 
   try {
     const page = await context.newPage();
     await page.route("http://busy.test/**", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<input name=pin value=2580><script>onmessage = () => setTimeout(() => { for (;;) {} }, 0)</script>" }),
+      route.fulfill({ contentType: "text/html", body: "<input name=pin value=2580><script>onmessage = (e) => setTimeout(() => { for (const end = Date.now() + e.data; Date.now() < end; ); document.querySelector('input').remove() }, 0)</script>" }),
     );
     await page.goto(fixtureUrl("plain-article"));
     await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", "<iframe src=http://busy.test/></iframe>"));
     await page.frameLocator("iframe").locator("input").waitFor();
-    await expect(withSecretsHidden(page, serializerBundle(), () => new Promise<string>(() => undefined), "print", 50), "a picture that is never finished").rejects.toThrow(STALLED);
+    let masked = 0;
+    const never = async () => {
+      masked = await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count();
+      return new Promise<string>(() => undefined);
+    };
+    await expect(withSecretsHidden(page, serializerBundle(), never, "print", 500), "a picture that is never finished").rejects.toThrow(STALLED);
+    expect(masked, "the picture was started, with the field hidden").toBe(1);
     expect(await page.frameLocator("iframe").locator("[data-page-archiver-masked]").count(), "and the fields are as they were").toBe(0);
-    const spin = async () => {
-      await page.evaluate(() => window.frames[0]!.postMessage("spin", "*"));
-      await page.waitForTimeout(700);
+    const busy = (ms: number, wait: number) => async () => {
+      await page.evaluate((ms) => window.frames[0]!.postMessage(ms, "*"), ms);
+      await page.waitForTimeout(wait);
       return "shot";
     };
-    await expect(withSecretsHidden(page, serializerBundle(), spin, undefined, 500), "a frame that stops answering during the shot").rejects.toThrow(UNHIDDEN);
+    await expect(withSecretsHidden(page, serializerBundle(), busy(2300, 100), undefined, 1500), "a frame that answers again only after the check gave up on it").rejects.toThrow(UNHIDDEN);
+    await page.frameLocator("iframe").locator("input").waitFor({ state: "detached" });
+    await expect(withSecretsHidden(page, serializerBundle(), busy(Infinity, 700), undefined, 500), "a frame that stops answering during the shot").rejects.toThrow(UNHIDDEN);
     await expect(withSecretsHidden(page, serializerBundle(), async () => "shot", "print", 500), "a frame that had stopped before the PDF").rejects.toThrow(STALLED);
   } finally {
     await context.close();

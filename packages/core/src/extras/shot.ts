@@ -22,6 +22,8 @@ export const STALLED = "the page stopped answering";
 export const MASK_DEADLINE_MS = 5000;
 export const SHOT_DEADLINES = 12;
 
+class Overdue extends Error {}
+
 export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: () => Promise<T>, media?: "print", deadlineMs = MASK_DEADLINE_MS): Promise<T> {
   const script = `(() => { ${bundle}\n; return PageArchiverSerializer.hideSecretFields(); })()`;
   const masks = new Map<Frame, JSHandle<SecretMask>>();
@@ -29,7 +31,7 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
   let over = false;
   const intime = <V>(work: Promise<V>, why = UNHIDDEN, ms = deadlineMs): Promise<V> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(why)), ms)));
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Overdue(why)), ms)));
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
   };
   const show = (mask: JSHandle<SecretMask>) => intime(mask.evaluate((m) => m.show())).catch(() => undefined);
@@ -53,7 +55,10 @@ export async function withSecretsHidden<T>(page: Page, bundle: string, shoot: ()
   const check = async () => {
     for (const [frame, mask] of Array.from(masks)) {
       if (frame.isDetached()) continue;
-      const hidden = await intime(mask.evaluate((m) => m.hidden())).catch(() => undefined);
+      const hidden = await intime(mask.evaluate((m) => m.hidden())).catch((err: unknown) => {
+        if (err instanceof Overdue) throw err;
+        return undefined;
+      });
       if (hidden === false || (hidden === undefined && (await hide(frame)) > 0)) throw new Error(UNHIDDEN);
     }
   };
