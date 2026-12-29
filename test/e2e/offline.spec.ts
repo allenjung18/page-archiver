@@ -735,7 +735,7 @@ test("a secret field that the page lays bare while the picture is made costs the
     }
     const scrolls = () => page.evaluate(() => {
       const inner = (document.getElementById("host")?.shadowRoot?.getElementById("inner") ?? document.getElementById("inner"))!;
-      return [inner.scrollLeft, inner.scrollTop, scrollX, scrollY].map(Math.round);
+      return [Reflect.get(Element.prototype, "scrollLeft", inner) as number, inner.scrollTop, scrollX, scrollY].map(Math.round);
     });
     const far = sized("display: block; width: 3000px; height: 900px");
     const scroller = (inside: string) => `<div id="inner" style="width: 300px; height: 200px; overflow: auto; scroll-behavior: smooth">${inside}</div>`;
@@ -746,6 +746,13 @@ test("a secret field that the page lays bare while the picture is made costs the
       scroller(sized("display: block; min-height: 900px; transition: all 9s")),
       `<div id="inner" style="width: 300px; height: 200px; overflow: auto"><form>${far}<input name="parentElement" type="hidden"></form></div>`,
       `<form id="inner" style="width: 300px; height: 200px; overflow: auto">${far}<input name="scrollTo" type="hidden"></form>`,
+      `<form id="inner" style="width: 300px; height: 200px; overflow: auto">${far}<input name="scrollLeft" type="hidden"></form>`,
+      `${scroller('<div id="host"></div>')}<script>host.attachShadow({ mode: "open" }).innerHTML = '<form>${far}<input name="parentNode" type="hidden"></form>'</script>`,
+      `<iframe id="other"></iframe>${scroller("")}<script>
+        const moved = other.contentDocument.createElement("div");
+        moved.id = "host";
+        moved.attachShadow({ mode: "open" }).innerHTML = '${far}';
+        inner.append(moved)</script>`,
       `<div id="host">${far}</div><script>host.attachShadow({ mode: "open" }).innerHTML = '${scroller("<slot></slot>")}'</script>`,
       `${scroller('<div id="host"></div>')}<script>host.attachShadow({ mode: "open" }).innerHTML = '${far}'</script>`,
       `<style>html { scroll-behavior: smooth }</style><div id="inner"></div>${far}`,
@@ -769,7 +776,7 @@ test("a secret field that the page lays bare while the picture is made costs the
     await page.evaluate(() => scrollTo({ top: 5000, behavior: "smooth" }));
     await withSecretsHidden(page, serializerBundle(), async () => "shot");
     await expect.poll(() => page.evaluate(() => scrollY), "a scroll under way goes on to its end").toBe(5000);
-    for (const name of ["host", "nodeType", "parentElement", "assignedSlot", "getRootNode", "parentNode", "scrollLeft", "scrollTo"]) {
+    for (const name of ["host", "defaultView", "nodeType", "parentElement", "assignedSlot", "getRootNode", "parentNode", "scrollLeft", "scrollTo"]) {
       const html = `<form name="${name}"><input type="hidden" name="${name}">${DATE}</form><img name="${name}">`;
       expect(await during(html, "0")(), `${name}: a name the page gives does not mislead the mask`).toBe("shot");
     }

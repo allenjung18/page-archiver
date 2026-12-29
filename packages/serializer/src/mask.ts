@@ -76,7 +76,7 @@ function own<K extends keyof Element>(el: Element, name: K): Element[K] {
 
 function above(el: Element): Element | null {
   const root = own(el, "parentNode");
-  return own(el, "assignedSlot") ?? own(el, "parentElement") ?? (root instanceof ShadowRoot ? root.host : null);
+  return own(el, "assignedSlot") ?? own(el, "parentElement") ?? (root?.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? (root as ShadowRoot).host : null);
 }
 
 function keepScroll(field: Element): () => void {
@@ -129,7 +129,7 @@ function setAttribute(el: Element, name: string, value: string, undo: (() => voi
 }
 
 export function hideSecretFields(doc: Document = document): SecretMask {
-  const view = doc.defaultView ?? window;
+  const view = (Reflect.get(Document.prototype, "defaultView", doc) as Window | null) ?? window;
   const undo: (() => void)[] = [];
   const guards = new Map<ShadowRoot, { style: HTMLStyleElement; rules: string | undefined }>();
   const noSlot = `${NO_SLOT}${Math.random().toString(36).slice(2)}`;
