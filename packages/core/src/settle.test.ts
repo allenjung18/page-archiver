@@ -125,12 +125,14 @@ describe("settle", () => {
     decode.mockClear();
     const scrolled: number[] = [];
     const reads: number[] = [];
-    vi.stubGlobal("window", { innerHeight: 800, scrollTo: (_x: number, y: number) => scrolled.push(y) });
+    let gone = false;
+    vi.stubGlobal("window", { innerHeight: 800, scrollTo: (_x: number, y: number) => scrolled.push(gone ? -1 : y) });
     stubDocument({
       get documentElement() {
         const readAfter = scrolled.length;
         reads[readAfter] = (reads[readAfter] ?? 0) + 1;
-        if (readAfter % 2 === 0 && reads[readAfter] < 5) return null;
+        gone = readAfter % 2 === 0 && reads[readAfter] < 5;
+        if (gone) return null;
         return { get scrollHeight() { return scrolled.length > readAfter ? 0 : 4_000; } };
       },
       fonts: { ready: Promise.resolve() },
@@ -140,5 +142,14 @@ describe("settle", () => {
     expect(await done).toEqual([]);
     expect(scrolled).toEqual([0, 800, 1_600, 2_400, 3_200, 4_000, 0]);
     expect(decode).toHaveBeenCalledOnce();
+  });
+
+  it("gives up on a page whose root element never comes back", async () => {
+    vi.stubGlobal("window", { innerHeight: 800, scrollTo: () => undefined });
+    stubDocument({ documentElement: null, fonts: { ready: Promise.resolve() } });
+    let failed = false;
+    settle(page, network, { dismissDefaults: false }).catch(() => (failed = true));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(failed).toBe(true);
   });
 });
