@@ -21,6 +21,7 @@ export interface ReaderView {
 const IMAGE_TOKEN = "page-archiver-image:";
 const IMAGE_URL = /\.(jpg|jpeg|png|webp)/i;
 const IMAGE_TAGS = new Set(["img", "picture", "figure", "source"]);
+const TOKEN_TAGS = ["img", "source"];
 const ICON_VIEWBOX_MAX = 64;
 
 function flattenShadowRoot(template: Element): void {
@@ -37,9 +38,9 @@ function sizeIcon(svg: Element): void {
   if (w > 0 && h > 0 && Math.max(w, h) <= ICON_VIEWBOX_MAX) setAttr(svg, "width", `${Math.min(1, w / h)}em`);
 }
 
-function prepareForReader(html: string): { html: string; images: string[] } {
+function prepareForReader(html: string): { html: string; images: Map<string, string> } {
   const doc = parseDocument(html);
-  const images: string[] = [];
+  const images = new Map<string, string>();
   for (const el of allElements(doc)) {
     if (el.tagName === "style" || (el.tagName === "link" && tokens(el, "rel").includes("stylesheet"))) detach(el);
     else if (el.tagName === "template") {
@@ -53,9 +54,10 @@ function prepareForReader(html: string): { html: string; images: string[] } {
       const cls = getAttr(el, "class");
       if (cls !== null && /lazy/i.test(cls)) setAttr(el, "class", cls.split(/\s+/).filter((c) => c && !/lazy/i.test(c)).join(" "));
       const src = getAttr(el, "src");
-      if (src?.startsWith("data:")) {
-        setAttr(el, "src", `${IMAGE_TOKEN}${images.length}`);
-        images.push(src);
+      if (src?.startsWith("data:") && TOKEN_TAGS.includes(el.tagName)) {
+        const token = `${IMAGE_TOKEN}${images.size}`;
+        setAttr(el, "src", token);
+        images.set(token, src);
       }
     }
   }
@@ -65,11 +67,11 @@ function prepareForReader(html: string): { html: string; images: string[] } {
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
-function restoreImages(content: string, images: readonly string[]): string {
-  return content.replace(new RegExp(`${IMAGE_TOKEN}(\\d+)`, "g"), (m, n: string) => {
-    const uri = images[Number(n)];
-    return uri === undefined ? m : esc(uri);
-  });
+function restoreImages(article: HTMLElement, images: ReadonlyMap<string, string>): void {
+  for (const el of article.querySelectorAll(TOKEN_TAGS.join())) {
+    const uri = images.get(el.getAttribute("src") ?? "");
+    if (uri !== undefined) el.setAttribute("src", uri);
+  }
 }
 
 const clean = (s: string | null | undefined): string | null => {
@@ -81,7 +83,13 @@ export function extractReader(html: string, url: string, base = url): ReaderView
   const prepared = prepareForReader(html);
   const dom = new JSDOM(prepared.html, { url: base, virtualConsole: new VirtualConsole() });
   try {
-    const article = new Readability(dom.window.document).parse();
+    const article = new Readability(dom.window.document, {
+      serializer: (node) => {
+        const root = node as HTMLElement;
+        restoreImages(root, prepared.images);
+        return root.innerHTML;
+      },
+    }).parse();
     if (!article?.content) return null;
     const title = clean(article.title) ?? clean(dom.window.document.title);
     return {
@@ -92,7 +100,7 @@ export function extractReader(html: string, url: string, base = url): ReaderView
       lang: clean(article.lang),
       dir: clean(article.dir),
       publishedTime: clean(article.publishedTime),
-      content: restoreImages(article.content, prepared.images),
+      content: article.content,
       textContent: (article.textContent ?? "").trim(),
     };
   } finally {

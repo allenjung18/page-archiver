@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { allElements, getAttr, parseDocument } from "../dom.ts";
+import { importHtml } from "../import.ts";
 import { extractReader, renderReader, type ReaderView } from "./reader.ts";
 
 const ASSETS = "http://assets.test";
@@ -56,6 +57,51 @@ describe("extractReader", () => {
     expect(view.content).toContain(`src="${tiny}"`);
     expect(view.content).not.toContain("cdn.test");
     expect(view.content).not.toContain("page-archiver-image:");
+  });
+
+  describe("puts an image back only where it was taken out", () => {
+    const REMOTE = "https://t.invalid/x.png";
+    const SMALL = "data:image/png;base64,BBBB";
+    const NAMED = `<p>Seen <img page-archiver-image:1 src="${SMALL}" alt="a"> here.</p>`;
+    const uri = `data:image/png;base64,AAAA srcset=${REMOTE} x=`;
+    const craft = (crafted: string) => {
+      const { html, url } = fixture("plain-article");
+      return { html: html.replace(`${ASSETS}/img/figure.png`, uri).replace(`${ASSETS}/img/hero.png`, SMALL).replace("<blockquote>", `${crafted}<blockquote>`), url };
+    };
+    const opened = (page: string) => {
+      const elements = allElements(parseDocument(page));
+      return {
+        remote: elements.flatMap((el) => [getAttr(el, "src"), getAttr(el, "srcset")]).filter((v) => v !== null && v !== uri && /https?:/.test(v)),
+        restored: elements.filter((el) => getAttr(el, "src") === uri).map((el) => el.tagName),
+      };
+    };
+
+    it.each([
+      ["an attribute name", NAMED, `page-archiver-image:1=""`],
+      ["another attribute", `<p>Seen <img src="${SMALL}" alt="page-archiver-image:1"> here.</p>`, `alt="page-archiver-image:1"`],
+      ["part of a src", `<p>Seen <img src="page-archiver-image:1/a" alt="a"> here.</p>`, `src="page-archiver-image:1/a"`],
+      ["the src of another element", `<p>Seen <video src="page-archiver-image:1" controls></video> here.</p>`, `src="page-archiver-image:1"`],
+      ["text", `<p>Seen page-archiver-image:1 here.</p>`, "Seen page-archiver-image:1 here."],
+    ])("leaves the token alone as %s", (_, crafted, kept) => {
+      const { html, url } = craft(crafted);
+      const page = renderReader(extractReader(html, url)!, { url, capturedAt: new Date(0) });
+      expect(page).toContain(kept);
+      expect(opened(page)).toEqual({ remote: [], restored: ["img"] });
+    });
+
+    it("keeps an imported page's reader copy off the network", () => {
+      const { html, url } = craft(NAMED);
+      const { reader } = importHtml(html, { url });
+      expect(opened(reader!.html)).toEqual({ remote: [], restored: ["img"] });
+    });
+
+    it("puts back the image of a source as well as of an img, and leaves no token behind", () => {
+      const { html, url } = craft(`<p>Seen <picture src="data:,p"><source src="data:image/webp;base64,BBBB"><img src="data:image/png;base64,CCCC" alt="a"></picture> here.</p>`);
+      const { content } = extractReader(html, url)!;
+      expect(content).toContain(`<source src="data:image/webp;base64,BBBB">`);
+      expect(content).toContain(`src="data:image/png;base64,CCCC"`);
+      expect(content).not.toContain("page-archiver-image:");
+    });
   });
 
   it("reads an article that lives in a shadow root", () => {
