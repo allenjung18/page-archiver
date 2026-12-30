@@ -147,11 +147,16 @@ describe("fetchForPage", () => {
 });
 
 describe("capture", () => {
+  const browser = { newContext: () => Promise.reject(new Error("a browser was started")) } as never;
+
   it("refuses a URL it may not save before it starts a browser", async () => {
-    const browser = { newContext: () => Promise.reject(new Error("a browser was started")) } as never;
     for (const url of ["https://bob:s3cret@a.test/", "ftp://a.test/s3cret", "http://localhost:47320/s3cret"]) {
       await expect(capture(url, { browser, server: "http://127.0.0.1:47320/" })).rejects.toThrow(/^(?!.*s3cret)(?!a browser)/);
     }
+  });
+
+  it("refuses two places to write before it starts a browser", async () => {
+    await expect(capture("https://a.test/", { browser, outDir: "dir", outFile: "a.html" })).rejects.toThrow("capture takes outDir or outFile, not both");
   });
 });
 

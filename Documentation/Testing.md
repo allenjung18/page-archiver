@@ -127,7 +127,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
 - **`extras.spec.ts`**: `pa save -d <dir>` writes the archive, the reader copy, MHTML, PNG, PDF
   and a `meta.json` valid against `META_SCHEMA`; the reader and MHTML copies open offline; the PNG
   is as tall as the live page, and `printPdf` keeps a page's backgrounds (read from the PDF's
-  drawing operators).
+  drawing operators); what `meta.json` says of a page with no title and no article that redirected to
+  another host, or left for `about:blank`.
 - **`library.spec.ts`**: every capture fixture saved with `pa save` and the SingleFile saves
   brought in with `pa import`, then search, a rebuilt index, versions, tags and `pa open`. Every
   command names its library and `PA_LIBRARY` points there too, so no test reaches

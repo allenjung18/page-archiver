@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -7,7 +9,7 @@ import { inflateSync } from "node:zlib";
 import { expect, test, type Browser } from "@playwright/test";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { PNG } from "pngjs";
-import { META_SCHEMA, parseMhtml, readStamp, verifyStamp, type PageMeta } from "@page-archiver/core";
+import { capture, META_SCHEMA, parseMhtml, readStamp, verifyStamp, type PageMeta } from "@page-archiver/core";
 import { ASSETS_ORIGIN, fixtureUrl, VIEWPORT } from "./env.ts";
 import { printPdf, screenshotPng } from "../../packages/core/src/extras/shot.ts";
 import { openOffline } from "./offline.ts";
@@ -208,4 +210,36 @@ test("pa save -d with extras turned off writes only what is left, even over an e
   expect(meta.tags).toEqual([]);
   expect(meta.url).toBe(fixtureUrl("plain-article"));
   expect(meta.sha256).toBe(readStamp(readFileSync(join(dir, "archive.html"), "utf8"))["sha256"]);
+});
+
+test("meta.json describes a page with no title and no article from its address and its own markup, with every warning", async ({ browser }) => {
+  const pages: Record<string, string> = {
+    "/end": '<!doctype html><html lang=" fr "><body></body></html>',
+    "/blank": '<!doctype html><title>Left</title><script>onload = () => setTimeout(() => location.replace("about:blank"), 0)</script>',
+  };
+  const server = createServer((req, res) => {
+    if (req.url === "/start") return void res.writeHead(302, { location: `http://localhost:${port}/end` }).end();
+    res.writeHead(200, { "content-type": "text/html" }).end(pages[req.url!] ?? "");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const save = async (path: string, versionOf?: string) => {
+    const outDir = test.info().outputPath(path.slice(1));
+    const url = `http://127.0.0.1:${port}${path}`;
+    await capture(url, { browser, outDir, versionOf, waitFor: "#never", waitForTimeoutMs: 100, extras: { reader: true, mhtml: false, png: false, pdf: false } });
+    const meta = JSON.parse(readFileSync(join(outDir, "meta.json"), "utf8")) as PageMeta;
+    expect(validateMeta(meta), JSON.stringify(validateMeta.errors)).toBe(true);
+    return { url, meta };
+  };
+  try {
+    const warnings = ["--wait-for #never never appeared; captured anyway", "no reader copy: no article found in the page"];
+    const moved = await save("/start", "abcdefghijkl");
+    expect(moved.meta).toMatchObject({ url: moved.url, title: moved.url, site: "localhost", lang: "fr", versionOf: "abcdefghijkl", warnings });
+    const blank = await save("/blank");
+    expect(blank.meta).toMatchObject({ url: blank.url, title: blank.url, site: null, lang: null, warnings });
+    expect(blank.meta).not.toHaveProperty("versionOf");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 });
