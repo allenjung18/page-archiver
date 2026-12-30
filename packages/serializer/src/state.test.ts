@@ -22,6 +22,8 @@ describe("a value attribute written on a textarea or a select", () => {
     ["a textarea with a typed card number", `<textarea name="note" value="copied"></textarea>`, card, null],
     ["a textarea that no longer shows the card number", `<textarea name="note" value="${card}"></textarea>`, "ends in 1111", null],
     ["an ordinary textarea", `<textarea name="note" value="copied"></textarea>`, "typed", "copied"],
+    ["a textarea with a type, which it does not have", `<textarea type="password" value="copied"></textarea>`, "typed", "copied"],
+    ["a select that shows a card number", `<select value="copied"><option>${card}</option></select>`, card, "copied"],
     ["an ordinary select", `<select name="size" value="copied"><option>a</option></select>`, "a", "copied"],
   ])("of %s", (_what, markup, shown, written) => {
     document.body.innerHTML = markup;

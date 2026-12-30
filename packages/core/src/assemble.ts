@@ -10,6 +10,7 @@ import { setRemoteAside } from "./inline/remote.ts";
 import { matchTopLayer } from "./inline/top-layer.ts";
 import type { Resolver } from "./resources.ts";
 import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
+import { withoutSecretValues } from "./set-aside.ts";
 import { canonicalUrl } from "./stamp.ts";
 import { dropCredentials } from "./page-url.ts";
 import { sizeWarning, summarizeWarnings } from "./warnings.ts";
@@ -50,14 +51,15 @@ export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Prom
     const src = getAttr(el, "src");
     const live = src !== null && src.trim() !== "" && !/^about:/i.test(src.trim());
     const srcdoc = el.tagName === "iframe" ? getAttr(el, "srcdoc") : null;
-    if (srcdoc !== null) {
-      removeAttr(el, "srcdoc");
-      setAttr(el, UNFETCHED_ATTRIBUTE_PREFIX + "srcdoc", srcdoc);
-    }
+    const kept = srcdoc === null ? null : withoutSecretValues(srcdoc);
+    const dropped = srcdoc !== null && kept === null;
+    if (srcdoc !== null) removeAttr(el, "srcdoc");
+    if (kept !== null) setAttr(el, UNFETCHED_ATTRIBUTE_PREFIX + "srcdoc", kept);
     if (live) removeAttr(el, "src");
-    if (child !== null && (live || srcdoc !== null)) {
-      const reason = el.tagName === "frame" ? "<frame> is not supported" : live ? "not loaded by the page" : "not captured";
-      ctx.warn(`${el.tagName} ${live ? src : "srcdoc"}: ${reason}; left empty${srcdoc !== null ? ", its srcdoc set aside" : ""}`);
+    if (dropped || (child !== null && (live || srcdoc !== null))) {
+      const reason = el.tagName === "frame" ? "<frame> is not supported" : live && child !== null ? "not loaded by the page" : "not captured";
+      const fate = dropped ? ", its srcdoc dropped because secret values could not be taken out of it" : kept !== null ? ", its srcdoc set aside" : "";
+      ctx.warn(`${el.tagName} ${live ? src : "srcdoc"}: ${reason}; left empty${fate}`);
     }
   }
   return doc;

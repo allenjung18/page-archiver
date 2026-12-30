@@ -6,6 +6,7 @@ export { documentValue, nodeProperty } from "./dom.ts";
 export { ADOPTED_ATTRIBUTE, adoptedStyles, cssomText, styleElementText } from "./styles.ts";
 export { CANVAS_ATTRIBUTE, canvasToImage, readCanvas } from "./canvas.ts";
 export { openShadowRoot, shadowTemplate } from "./shadow.ts";
+export { FIELD_TAGS, holdsSecretValue, isCustomTag, type Markup } from "./secret.ts";
 export { freezeFormState, planScroll } from "./state.ts";
 export { TOP_LAYER_ATTRIBUTE } from "./top-layer.ts";
 export { hideSecretFields, MASK_ATTRIBUTE } from "./mask.ts";

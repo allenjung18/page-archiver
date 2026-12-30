@@ -114,7 +114,10 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    An `<iframe>` that was not captured (nested deeper than `MAX_FRAME_DEPTH`, not located, or
    never loaded) is left empty: its `src` is removed, and its own `srcdoc`, which is sanitized
    but never inlined, is set aside into `data-page-archiver-unfetched-srcdoc`, so its images and
-   sheets are not fetched from the live site when the file is opened from disk. One too deep,
+   sheets are not fetched from the live site when the file is opened from disk.
+   `withoutSecretValues` (`set-aside.ts`) first takes out the values of its secret fields, those in a
+   `srcdoc` or a `<template>` inside it too, by the rule the live page is judged by ("State", below);
+   a `srcdoc` that does not settle while it is cleaned is dropped, and the warning says so. One too deep,
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
    (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
@@ -213,11 +216,13 @@ element that was not in that place as the clone was made, or one tree ends befor
 - **State** (`state.ts`): `freezeFormState` writes typed values, checked boxes, chosen options
   and open `<details>` into attributes (never the value of a field `hidesValue` matches: a
   password or file input, one whose `autocomplete`, `name`, `id` or label marks a secret
-  (`holdsSecret`), or one whose typed value is a card number (`isCardNumber`); a `value`
+  (`hintsAtSecret`), or one whose typed value is a card number (`isCardNumber`); a `value`
   attribute a script wrote on such a `<textarea>` or `<select>`, or a card number in that of any
   `<textarea>`, is dropped, and so is that of a custom element with such a mark
   or a card number (`hidesCustomValue`); the
-  `value` a page gives a checkbox, a radio button or a button is kept);
+  `value` a page gives a checkbox, a radio button or a button is kept). The rule itself is
+  `holdsSecretValue` (`secret.ts`), which reads a field through a `Markup`: the live DOM here, the parsed
+  tree of a `srcdoc` set aside in core's `set-aside.ts`;
   `planScroll` keeps a scrolled box's position, measured on each axis from the edge its content
   starts at (`startsAtEnd`): the right one in a right-to-left box, for one.
 
@@ -306,7 +311,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   a `url()` or `image-set()` whose name is written with CSS escapes or that is written in any shape
   the tokenizer reads (left open at the end, continued over a line, a comment before its `)`, a
   no-break space in it): each one's file is inlined or set aside, never left as a URL. An uncaptured frame's `srcdoc` is set
-  aside whole (Assemble, above).
+  aside whole, but for the values of secret fields (Assemble, above).
   An attribute moves to `UNFETCHED_ATTRIBUTE_PREFIX` (`inline/links.ts`) + its name (`data-page-archiver-unfetched-src`)
   with its absolute URL; a `url()` becomes `UNFETCHED_URL` (`url("data:,")`, which fails to load
   as the fetch did) followed by a `/* page-archiver unfetched: <url> */` comment (`unfetchedNote`),
@@ -716,7 +721,8 @@ The extension makes no poster frames: a video saved from Chrome keeps its own po
 
 - Closed shadow roots, `<frame>`s in a frameset, frames deeper than five, tainted canvases and
   video or audio files are not archived; each one is a warning. A frame deeper than five is left
-  empty, its `srcdoc`, if it had one, kept in `data-page-archiver-unfetched-srcdoc`.
+  empty, its `srcdoc`, if it had one, kept in `data-page-archiver-unfetched-srcdoc` without the
+  values of secret fields.
 - A resource the site will not give again (an HTTP error, a cap) is not in the archive: it is
   set aside, so an archive opened online does not show it either. The warning and the set-aside
   attribute or comment name the URL.

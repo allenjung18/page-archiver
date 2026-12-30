@@ -185,6 +185,7 @@ What the serializer freezes from the live page, not the HTML source:
   out of a field, and a value that was back in the markup only while the copy was made.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
+  The `srcdoc` of a frame left empty is kept in an attribute that shows nothing, without the values of secret fields.
   So is a frame that does not answer within five seconds, such as a `loading="lazy"` one the page
   never came to load, and one whose copy takes more than a minute.
 - **A page that stops answering**: when a script on the page runs without end, the capture stops after
