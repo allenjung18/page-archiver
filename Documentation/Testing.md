@@ -17,8 +17,8 @@ the built `pa`, the built serializer bundle and the built extension. They need C
 
 ## Unit tests (`npm test`)
 
-`vitest.config.ts`: every `*.test.ts` beside its code in `packages/*/src/`, in `fixtures/` and
-in `test/`. The workspace packages resolve to their sources (`resolve.alias`), so no build is
+`vitest.config.ts`: every `*.test.ts` beside its code in `packages/*/src/` and
+`packages/server/ui/src/`, in `fixtures/` and in `test/`. The workspace packages resolve to their sources (`resolve.alias`), so no build is
 needed first. DOM tests run in happy-dom with stylesheet, script and frame loading switched off
 (`environmentOptions.happyDOM.settings`), so a unit test cannot reach the network.
 
