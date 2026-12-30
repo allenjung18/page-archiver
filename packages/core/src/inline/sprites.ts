@@ -1,6 +1,6 @@
 import { utf8 } from "../bytes.ts";
-import { allElements, appendChild, cloneElement, createElement, getAttr, isElement, parseFragment, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Element, type ParentNode } from "../dom.ts";
-import { sanitizeDocument } from "../sanitize.ts";
+import { allElements, appendChild, cloneElement, createElement, getAttr, isElement, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Element, type ParentNode } from "../dom.ts";
+import { sanitizeUntilStable } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
 import { resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, toDataUri } from "./datauri.ts";
@@ -35,8 +35,7 @@ function loadSprite(url: string, ctx: HtmlContext, state: SpriteState): Promise<
       if (!res) return null;
       const mime = effectiveMime(res.mime, res.bytes);
       if (!SPRITE_MIMES.includes(mime)) return { n, byId: null, mime };
-      const tree = parseFragment(utf8(res.bytes).replace(/^\uFEFF/, ""));
-      sanitizeDocument(tree);
+      const { doc: tree } = sanitizeUntilStable(utf8(res.bytes).replace(/^\uFEFF/, ""));
       const byId = new Map<string, Element>();
       for (const e of allElements(tree)) {
         const id = getAttr(e, "id");

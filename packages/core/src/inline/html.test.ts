@@ -386,6 +386,15 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("sets aside a picture that only a second reading of the sprite shows", async () => {
+    const late = `<math><mtext><table><mglyph><style></math><img src="http://evil.test/late.png"></style></mglyph></table></mtext></math>`;
+    const { out } = await run(`<svg><use href="http://cdn.test/x/late.svg#a"></use></svg>`, {
+      "http://cdn.test/x/late.svg": { mime: SVG, body: `<svg><symbol id="a"><foreignObject>${late}</foreignObject></symbol></svg>` },
+    });
+    expect(out).toContain(`-src="http://evil.test/late.png"`);
+    expect(out).not.toContain(` src="http://evil.test/late.png"`);
+  });
+
   it("takes a sprite served as XML, as Chromium does, and reads a plain href over xlink:href", async () => {
     const { doc, out, warnings } = await run(
       `<svg><use id="u" xlink:href="#a" href="http://cdn.test/x/sprite.xml#dot"></use></svg>`,

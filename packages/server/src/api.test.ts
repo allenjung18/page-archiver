@@ -412,7 +412,7 @@ describe("save with the archive's html (the Chrome extension)", () => {
   });
 
   it("says why it refuses markup that never reads the same twice, and lists nothing", async () => {
-    const nested = "<form><math><mtext></form><form><mglyph><style></math></form>".repeat(20) + '<img src onerror="x()">' + "</style></mglyph></form></mtext></math></form>".repeat(20);
+    const nested = `${"<math><mtext><table><mglyph><style></math>".repeat(20)}<img src onerror="x()">${"</style></mglyph></table></mtext></math>".repeat(20)}`;
     const res = await write("POST", "/api/save", { url: "https://members.example/unsettled", html: nested });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toMatch(/^refused: the HTML reads differently each time it is parsed/);

@@ -1,7 +1,7 @@
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { documentLang } from "./capture.ts";
-import { allElements, parseDocument, rewriteText, serializeDocument, textOf } from "./dom.ts";
+import { allElements, rewriteText, serializeDocument, textOf, type Document } from "./dom.ts";
 import { extractReader, renderReader, type ReaderPageInfo, type ReaderView } from "./extras/reader.ts";
 import { finishArchive } from "./finish.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
@@ -108,13 +108,12 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const clean = (text: string) => dropCredentials(unsafe ? text.replaceAll(unsafe, () => parsed.href) : text, hosts);
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
-  const cleanDocument = (markup: string) => {
-    const page = parseDocument(markup);
+  const cleanDocument = (page: Document): Document => {
     rewriteText(
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
       (value, name) => {
-        if (FRAME_ATTRIBUTES.includes(name)) return serializeDocument(cleanDocument(value));
+        if (FRAME_ATTRIBUTES.includes(name)) return serializeDocument(cleanDocument(sanitizeUntilStable(value).doc));
         const link = dropLinkCredentials(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
         return name === "style" || (CSS_VALUE.test(link) && !NOT_CSS.test(name)) ? dropCssCredentials(link, hosts) : link;
@@ -122,7 +121,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     );
     return page;
   };
-  const { html: settled, removed } = sanitizeUntilStable(html);
+  const { doc: settled, removed } = sanitizeUntilStable(html);
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
   const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], removed, opts.source);

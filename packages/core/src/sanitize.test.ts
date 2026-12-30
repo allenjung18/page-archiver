@@ -163,17 +163,16 @@ describe("sanitizer: elements", () => {
 });
 
 describe("sanitizer: markup that reads differently when parsed again", () => {
-  const nestedForms = (times: number): string =>
-    times ? `<form><math><mtext></form><form><mglyph><style></math></form>${nestedForms(times - 1)}</style></mglyph></form></mtext></math></form>` : `<img src onerror="x()">`;
+  const nestedTables = (times: number): string => (times ? `<math><mtext><table><mglyph><style></math>${nestedTables(times - 1)}</style></mglyph></table></mtext></math>` : `<img src onerror="x()">`);
 
   it("is cleaned as often as it takes", () => {
-    const out = sanitizeHtml(nestedForms(8));
+    const out = sanitizeHtml(nestedTables(8));
     expect(out).toContain("<img src");
     expect(out).not.toContain("onerror");
   });
 
   it("is refused when it does not settle", () => {
-    expect(() => sanitizeHtml(nestedForms(20))).toThrow(UnsettledHtmlError);
+    expect(() => sanitizeHtml(nestedTables(20))).toThrow(UnsettledHtmlError);
   });
 
   it.each([
@@ -182,9 +181,16 @@ describe("sanitizer: markup that reads differently when parsed again", () => {
     ["<listing>", `<listing>${"\n".repeat(20)}x</listing>`, `<listing>${"\n".repeat(20)}x</listing>`],
     ["<textarea> in an SVG", "<svg><textarea>\nx</textarea></svg>", "<svg><textarea>\nx</textarea></svg>"],
     ["<plaintext> in an SVG", "<svg><plaintext>x</plaintext><circle></circle></svg>", "<svg><plaintext>x</plaintext><circle></circle></svg>"],
+    ["<form> in an SVG", "<form><svg><form></form></svg></form>", "<form><svg><form></form></svg></form>"],
+    ["<form> around one in an SVG", "<svg><form><desc><form>x</form></desc></form></svg>", "<svg><form><desc><form>x</form></desc></form></svg>"],
     ["<plaintext>", "<plaintext>a <b>", "<pre>a &lt;b&gt;</pre>"],
   ])("is not refused for an ordinary %s", (_what, html, kept) => {
     expect(sanitizeHtml(html)).toBe(`<html><head></head><body>${kept}</body></html>`);
+  });
+
+  it("keeps the forms of a page that left the first one open, and writes that one as a <div>", () => {
+    const items = `<form class="item"><button>Add</button></form>`.repeat(30);
+    expect(sanitizeHtml(`<form class="search"><div></form>${items}</div>`)).toBe(`<html><head></head><body><div class="search"><div>${items}</div></div></body></html>`);
   });
 
   it("is written the same when it is written twice", () => {

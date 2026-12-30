@@ -4,10 +4,10 @@ import { expect, test, type Browser } from "@playwright/test";
 import { capture, importHtml, writeCapture, type Archive } from "@page-archiver/core";
 
 const HANDLER = `console.log('page script ran'); new Image().src = 'http://evil.test/beacon'`;
-const nestedForms = (times: number, late = `<img src onerror="${HANDLER}">`): string =>
-  times ? `<form><math><mtext></form><form><mglyph><style></math></form>${nestedForms(times - 1, late)}</style></mglyph></form></mtext></math></form>` : late;
-const atThreeDepths = (late?: string) => [1, 2, 3].map((times) => nestedForms(times, late)).join("");
-const NESTED_FORMS = atThreeDepths();
+const nestedTables = (times: number, late = `<img src onerror="${HANDLER}">`): string =>
+  times ? `<math><mtext><table><mglyph><style></math>${nestedTables(times - 1, late)}</style></mglyph></table></mtext></math>` : late;
+const atThreeDepths = (late?: string) => [1, 2, 3].map((times) => nestedTables(times, late)).join("");
+const NESTED_TABLES = atThreeDepths();
 const TEXT = `<h1>Tides</h1>${"<p>The tide comes in twice a day, and the moon decides how far up the beach it reaches.</p>".repeat(8)}`;
 const attribute = (html: string) => html.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 const written = (html: string) => `<xmp id="x"></xmp><script>document.getElementById("x").textContent = ${JSON.stringify(`</xmp>${html}`)}</script>`;
@@ -45,10 +45,10 @@ async function openFromDisk(browser: Browser, file: string): Promise<string[]> {
 }
 
 const saves: Array<[what: string, save: (browser: Browser) => Promise<Archive>]> = [
-  ["a captured page", (browser) => capture(PAGE_URL, { browser: serving(browser, page(written(NESTED_FORMS))) })],
-  ["a frame of a captured page", (browser) => capture(PAGE_URL, { browser: serving(browser, page(inFrame(written(NESTED_FORMS)))) })],
-  ["an imported file", async () => importHtml(page(NESTED_FORMS), { url: PAGE_URL })],
-  ["a frame of an imported file", async () => importHtml(page(inFrame(NESTED_FORMS)), { url: PAGE_URL })],
+  ["a captured page", (browser) => capture(PAGE_URL, { browser: serving(browser, page(written(NESTED_TABLES))) })],
+  ["a frame of a captured page", (browser) => capture(PAGE_URL, { browser: serving(browser, page(inFrame(written(NESTED_TABLES)))) })],
+  ["an imported file", async () => importHtml(page(NESTED_TABLES), { url: PAGE_URL })],
+  ["a frame of an imported file", async () => importHtml(page(inFrame(NESTED_TABLES)), { url: PAGE_URL })],
 ];
 
 for (const [what, save] of saves) {
@@ -68,6 +68,6 @@ test("a picture that only the second reading of a captured page shows is not fet
 
 test("a page whose markup never reads the same twice is refused, and nothing is written", async ({ browser }, testInfo) => {
   const outDir = testInfo.outputPath("refused");
-  await expect(capture(PAGE_URL, { browser: serving(browser, page(written(nestedForms(20)))), outDir })).rejects.toThrow(/^refused: the HTML reads differently each time it is parsed/);
+  await expect(capture(PAGE_URL, { browser: serving(browser, page(written(nestedTables(20)))), outDir })).rejects.toThrow(/^refused: the HTML reads differently each time it is parsed/);
   expect(existsSync(outDir)).toBe(false);
 });

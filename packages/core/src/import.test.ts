@@ -208,7 +208,7 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     ["an attribute", `<img src onerror="x()">`, { elements: 0, attributes: 2 }],
     ["an element", `<base href="https://evil.test/">`, { elements: 1, attributes: 1 }],
   ])("counts in its note and its stamp %s that only a second reading shows", (_what, late, removed) => {
-    const nested = `<form><math><mtext></form><form><mglyph><style></math>${late}</style></mglyph></form></mtext></math></form>`;
+    const nested = `<math><mtext><table><mglyph><style></math>${late}</style></mglyph></table></mtext></math>`;
     const a = importHtml(`<!doctype html><title>T</title><p onclick="x()">Text.</p>${nested}`, { url: "https://made.test/p", reader: false });
     const note = `removed ${removed.elements} script elements and ${removed.attributes} script attributes`;
     expect(a.meta.warnings).toEqual(["imported from a saved file", note]);
@@ -217,9 +217,12 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     expect(verifyStamp(a.html)).toBe(true);
   });
 
-  it("drops the password of a link that only a second reading shows", () => {
-    const nested = "<form><math><mtext></form><form><mglyph><style></math><a href=//user:pw@made.test/x>x</a></style></mglyph></form></mtext></math></form>";
-    expect(importHtml(`<!doctype html><title>T</title>${nested}`, { url: "https://made.test/p", reader: false }).html).not.toContain("user:pw");
+  it.each([
+    ["the page", (html: string) => html],
+    ["a frame set aside", (html: string) => `<iframe data-page-archiver-unfetched-srcdoc="${html}"></iframe>`],
+  ])("drops the password of a link that only a second reading of %s shows", (_where, put) => {
+    const nested = "<math><mtext><table><mglyph><style></math><a href=//user:pw@made.test/x>x</a></style></mglyph></table></mtext></math>";
+    expect(importHtml(`<!doctype html><title>T</title>${put(nested)}`, { url: "https://made.test/p", reader: false }).html).not.toContain("user:pw");
   });
 
   it("keeps a <plaintext> frame free of the tags written after it", () => {

@@ -1,4 +1,4 @@
-import { allElements, detach, getAttr, isHtml, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
+import { allElements, detach, getAttr, isElement, isHtml, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
 
 export const REMOVED_ELEMENTS = ["script", "noscript", "base"] as const;
 
@@ -65,6 +65,12 @@ function shouldRemoveElement(el: Element): boolean {
   return false;
 }
 
+function unnestForms(form: Element): void {
+  for (let up = form.parentNode; up; up = "parentNode" in up ? up.parentNode : null) {
+    if (isElement(up) && up.tagName === "form" && isHtml(up)) renameElement(up, "div");
+  }
+}
+
 export function sanitizeDocument(doc: ParentNode): SanitizeReport {
   const report: SanitizeReport = { elements: 0, attributes: 0 };
   for (const el of allElements(doc)) {
@@ -75,6 +81,7 @@ export function sanitizeDocument(doc: ParentNode): SanitizeReport {
       continue;
     }
     if (el.tagName === "plaintext" && isHtml(el)) renameElement(el, "pre");
+    if (el.tagName === "form" && isHtml(el)) unnestForms(el);
     const before = el.attrs.length;
     const animates = ["set", "animate"].includes(el.tagName);
     const documentUrls = DOCUMENT_URL_ATTRIBUTES[el.tagName.toLowerCase()] ?? [];
