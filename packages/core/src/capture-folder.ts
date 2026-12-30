@@ -16,12 +16,15 @@ const META_FIRST = [META_FILE, ...CAPTURE_FILES.filter((f) => f !== META_FILE)];
 const KIND_OF: Record<string, keyof PageMeta["bytes"]> = { [READER_FILE]: "reader", [MHTML_FILE]: "mhtml", [PNG_FILE]: "png", [PDF_FILE]: "pdf" };
 const CLAIM = ".page-archiver-saving";
 const TAKEN = new Set<string | undefined>(["ENOTEMPTY", "EEXIST"]);
-const WORK = /^\.page-archiver-(\d+)-\w+$/;
+const WORK = /^\.page-archiver-([1-9]\d*)-\w+$/;
 
 export interface Held {
   names: string[];
   id: string | null;
+  cutOff: boolean;
 }
+
+type Vouched = Pick<PageMeta, "id" | "bytes">;
 
 export interface Work {
   own: string;
@@ -52,56 +55,68 @@ function isRunning(name: string): boolean {
 
 const claimant = (dir: string): string | undefined => foldersIn(join(dir, CLAIM)).find((name) => WORK.test(name));
 
-function refuseBusy(dir: string): void {
-  const owner = claimant(dir);
+function refuseBusy(dir: string, owner = claimant(dir)): void {
   if (owner && isRunning(owner)) {
     throw new Error(`not saved: another save is writing to ${dir}; when none is running, move ${join(dir, CLAIM)} out of it and save again`);
   }
 }
 
-export function leftovers(dir: string, finished?: string): string[] {
-  return foldersIn(dir).filter((name) => {
-    if (!name.startsWith(".page-archiver-")) return false;
-    const owner = name === CLAIM ? (claimant(dir) ?? name) : name;
-    return owner === finished || !isRunning(owner);
-  });
+export function leftovers(dir: string): string[] {
+  return foldersIn(dir).filter((name) => name.startsWith(".page-archiver-") && !isRunning(name === CLAIM ? (claimant(dir) ?? name) : name));
 }
 
-function wasCutOff(dir: string): boolean {
-  return Boolean(typeOf(join(dir, UNFINISHED_META))?.isFile()) || leftovers(dir).some((name) => existsSync(join(dir, name, EARLIER)));
+export function earlierLeft(dir: string): string | undefined {
+  return leftovers(dir)
+    .map((name) => join(dir, name, EARLIER))
+    .find((earlier) => existsSync(join(earlier, META_FILE)));
 }
 
-function readOwnMeta(dir: string): Pick<PageMeta, "id" | "bytes"> | null {
+function readOwnMeta(file: string): Vouched | null {
   try {
-    const meta = JSON.parse(readFileSync(join(dir, META_FILE), "utf8")) as Partial<PageMeta> | null;
-    if (meta?.tool?.name !== TOOL_NAME || typeof meta.id !== "string" || !meta.bytes) return null;
+    const meta = JSON.parse(readFileSync(file, "utf8")) as Partial<PageMeta> | null;
+    if (meta?.tool?.name !== TOOL_NAME || typeof meta.id !== "string" || !meta.bytes || typeof meta.bytes !== "object") return null;
     return { id: meta.id, bytes: meta.bytes };
   } catch {
     return null;
   }
 }
 
+const unnamed = (names: string[], { bytes }: Vouched) => names.find((name) => KIND_OF[name] && !(KIND_OF[name] in bytes));
+
+function wasCutOff(dir: string, names: string[]): boolean {
+  const metas = leftovers(dir).flatMap((name) => [join(dir, name, UNFINISHED_META), join(dir, name, EARLIER, META_FILE)]);
+  return [join(dir, UNFINISHED_META), ...metas].some((file) => {
+    const meta = readOwnMeta(file);
+    return meta && !unnamed(names, meta);
+  });
+}
+
 export function heldIn(dir: string): Held {
   const names = META_FIRST.filter((name) => typeOf(join(dir, name)));
   const folder = names.find((name) => typeOf(join(dir, name))?.isDirectory());
   if (folder) throw new Error(`${join(dir, folder)} is a folder, not a file of a capture`);
-  if (!names.length) return { names, id: null };
+  if (!names.length) return { names, id: null, cutOff: false };
   const refuse = (why: string) =>
     new Error(`not saved: ${dir} holds ${names.join(", ")}, but ${why}, so a save there could erase files page-archiver did not write; move them away, or save to another folder`);
   if (!names.includes(META_FILE)) {
-    if (wasCutOff(dir)) return { names, id: null };
+    if (wasCutOff(dir, names)) return { names, id: null, cutOff: true };
     throw refuse(`no ${META_FILE}`);
   }
-  const meta = readOwnMeta(dir);
+  const meta = readOwnMeta(join(dir, META_FILE));
   if (!meta) throw refuse(`its ${META_FILE} is not one of page-archiver's`);
-  const other = names.find((name) => KIND_OF[name] && !(KIND_OF[name] in meta.bytes));
+  const other = unnamed(names, meta);
   if (other) throw refuse(`its ${META_FILE} names no ${other}`);
-  return { names, id: meta.id };
+  return { names, id: meta.id, cutOff: false };
 }
 
 export function lookIn(dir: string): Held {
   refuseBusy(dir);
-  return heldIn(dir);
+  try {
+    return heldIn(dir);
+  } catch (err) {
+    refuseBusy(dir);
+    throw err;
+  }
 }
 
 export async function openWork(dir: string): Promise<Work> {
@@ -118,9 +133,9 @@ export async function claim(dir: string, work: Work): Promise<void> {
       await rename(work.own, held);
       work.at = held;
     } catch (err) {
-      refuseBusy(dir);
-      if (tries === 5 || !TAKEN.has((err as NodeJS.ErrnoException).code)) throw err;
       const dead = claimant(dir);
+      refuseBusy(dir, dead);
+      if (tries === 5 || !TAKEN.has((err as NodeJS.ErrnoException).code)) throw err;
       if (dead) await rename(held, join(dir, dead)).catch(() => undefined);
     }
   }
@@ -132,10 +147,10 @@ export async function release(work: Work): Promise<void> {
   work.at = work.own;
 }
 
-export async function closeWork(work: Work): Promise<void> {
+export async function closeWork(work: Work, keepEarlier = false): Promise<void> {
   try {
     await release(work);
-    await rm(work.own, { recursive: true, force: true });
+    await rm(keepEarlier ? join(work.own, basename(work.own)) : work.own, { recursive: true, force: true });
   } catch {
     return;
   }

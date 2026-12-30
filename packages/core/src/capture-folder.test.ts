@@ -2,11 +2,16 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { writeCapture } from "./capture-files.ts";
 import { lookIn } from "./capture-folder.ts";
 import type { Archive } from "./capture.ts";
 import { importHtml } from "./import.ts";
+
+vi.mock("node:fs", async (actual) => {
+  const fs = await actual<typeof import("node:fs")>();
+  return { ...fs, readdirSync: vi.fn(fs.readdirSync) };
+});
 
 const DEAD = spawnSync(process.execPath, ["-e", ""]).pid;
 const CLAIM = ".page-archiver-saving";
@@ -56,6 +61,25 @@ describe("a folder whose files are not an earlier capture", () => {
     expect(contents()).toEqual(before);
   });
 
+  it.each([
+    ["a leftover whose meta.json does not name it", () => claimedBy(DEAD, "archive.html", "meta.json")],
+    ["an unfinished meta.json of something else", () => writeFileSync(join(dir, "meta.json.tmp"), '{"id":"abcdefghijkl","bytes":{"pdf":1}}')],
+  ])("is refused beside %s", async (_, leave) => {
+    await writeCapture(dir, page("Kelp"));
+    leave();
+    for (const name of ["archive.html", "meta.json"]) rmSync(join(dir, name), { force: true });
+    writeFileSync(join(dir, "shot.pdf"), "mine");
+    const before = contents();
+    await expect(writeCapture(dir, page("Urchin"))).rejects.toThrow(/holds shot\.pdf, but no meta\.json/);
+    expect(contents()).toEqual(before);
+  });
+
+  it("is refused when its meta.json lists no files", () => {
+    writeFileSync(join(dir, "meta.json"), JSON.stringify({ ...page("Kelp").meta, bytes: 1 }));
+    writeFileSync(join(dir, "shot.pdf"), "mine");
+    expect(() => lookIn(dir)).toThrow(/its meta\.json is not one of page-archiver's/);
+  });
+
   it("is refused when a save was cut off there before it moved anything", async () => {
     mkdirSync(join(dir, `.page-archiver-${DEAD}-AbC123`));
     writeFileSync(join(dir, "shot.pdf"), "mine");
@@ -77,6 +101,33 @@ describe("two saves into one folder at once", () => {
     }
   }, 30_000);
 
+  it("never move aside the claim of one that took it over from a dead save meanwhile", async () => {
+    const dead = claimedBy(DEAD);
+    const readdir = vi.mocked(readdirSync) as unknown as Mock<(path: string, options?: object) => unknown>;
+    const real = readdir.getMockImplementation()!;
+    let looks = 0;
+    readdir.mockImplementation((path, options) => {
+      const found = real(path, options);
+      if (path === join(dir, CLAIM) && ++looks === 2) {
+        renameSync(path, join(dir, dead));
+        claimedBy(process.pid);
+      }
+      return found;
+    });
+    try {
+      await expect(writeCapture(dir, page("Kelp"))).rejects.toThrow(/another save is writing to/);
+    } finally {
+      readdir.mockImplementation(real);
+    }
+    expect(readdirSync(join(dir, CLAIM))).toContain(`.page-archiver-${process.pid}-AbC123`);
+  });
+
+  it("give up on a claim that names no save", async () => {
+    mkdirSync(join(dir, CLAIM, "earlier"), { recursive: true });
+    await expect(writeCapture(dir, page("Kelp"))).rejects.toThrow(/ENOTEMPTY|EEXIST/);
+    expect(readdirSync(dir)).toEqual([CLAIM]);
+  });
+
   it("are refused from the start while one that runs holds the folder", async () => {
     await writeCapture(dir, page("Kelp"));
     claimedBy(process.pid);
@@ -87,14 +138,16 @@ describe("two saves into one folder at once", () => {
 });
 
 describe("what a save that was cut off left", () => {
-  it("is kept and named by the next save, which replaces the rest", async () => {
+  it("is kept and named by the next save, with what that one takes away", async () => {
     await writeCapture(dir, page("Kelp", "old"));
     const old = contents();
     const name = claimedBy(DEAD, "meta.json");
     const next = page("Urchin");
     await writeCapture(dir, next);
-    expect(contents()).toEqual({ ...filesOf(next), [join(name, "earlier", "meta.json")]: old["meta.json"] });
-    expect(next.warnings).toEqual([expect.stringContaining(`${join(dir, name)} was left by a save that was cut off`)]);
+    const own = readdirSync(dir).find((n) => n.startsWith(`.page-archiver-${process.pid}-`))!;
+    const rest = { [join(own, "earlier", "archive.html")]: old["archive.html"], [join(own, "earlier", "shot.pdf")]: old["shot.pdf"] };
+    expect(contents()).toEqual({ ...filesOf(next), [join(name, "earlier", "meta.json")]: old["meta.json"], ...rest });
+    expect(next.warnings).toEqual([name, own].map((left): unknown => expect.stringContaining(`${join(dir, left)} was left after a save that was cut off`)));
   });
 
   it("is named by every later save, and the folder of a save that runs is not", async () => {

@@ -268,14 +268,16 @@ describe("writeCapture", () => {
         expect(contents(dir)).toEqual(before);
       }));
 
-    it("keeps what a killed save left of it when the next one fails", () =>
-      earlier(async (dir) => {
+    it("keeps what a killed save left of it when the next one fails, and sets it aside when that is whole", () =>
+      earlier(async (dir, whole) => {
         renameSync(join(dir, "meta.json"), join(dir, "meta.json.tmp"));
         const before = contents(dir);
         await expect(writeCapture(dir, { ...page("Urchin"), pdf: 1 as never })).rejects.toThrow();
         expect(contents(dir)).toEqual(before);
         await writeCapture(dir, page("Urchin"));
-        expect(readdirSync(dir).sort()).toEqual(["archive.html", "meta.json", "notes.txt"]);
+        const [aside, ...rest] = readdirSync(dir).sort();
+        expect(rest).toEqual(["archive.html", "meta.json", "notes.txt"]);
+        expect({ ...contents(join(dir, aside!, "earlier")), "notes.txt": "mine" }).toEqual(whole);
       }));
 
     it("leaves a folder alone that has the name of an unfinished meta file", () =>
@@ -346,7 +348,7 @@ describe("writeCapture", () => {
         } finally {
           rename.mockImplementation(real);
         }
-        expect(next.warnings).toContainEqual(expect.stringContaining(`${join(dir, ".page-archiver-saving")} was left by`));
+        expect(next.warnings).toContainEqual(expect.stringContaining(`${join(dir, ".page-archiver-saving")} was left after`));
       }));
 
     it("stops before it touches anything when a folder has the name of a file", () =>

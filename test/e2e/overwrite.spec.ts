@@ -42,6 +42,29 @@ test("a page that now answers with an HTTP error does not replace its earlier sa
   }
 });
 
+test("a page that moves to an HTTP error once it is open does not replace its earlier save", async () => {
+  let moves = false;
+  const server = createServer((req, res) => {
+    const kelp = req.url === "/kelp";
+    const move = '<script>addEventListener("load", () => setTimeout(() => location.replace("/gone"), 50))</script>';
+    res.writeHead(kelp ? 200 : 404, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title><p>Kelp.</p>${kelp && moves ? move : ""}`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`;
+  const out = test.info().outputPath("one", "kelp.html");
+  try {
+    expect(await save(url, "-o", out)).toEqual({ code: 0, stderr: "" });
+    const before = contents(join(out, ".."));
+    moves = true;
+    const { code, stderr } = await save(url, "-o", out);
+    expect(stderr).toContain("not saved: the page answered HTTP 404");
+    expect(code).toBe(1);
+    expect(contents(join(out, ".."))).toEqual(before);
+  } finally {
+    server.close();
+  }
+});
+
 test("pa save -d is refused, before the page is opened, in a library and over files that are not a capture", async () => {
   const root = test.info().outputPath("lib");
   expect(await save(fixtureUrl("plain-article"), "--library", root)).toMatchObject({ code: 0 });

@@ -257,18 +257,20 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
   added to the page already there.
 - `save -o` writes a temporary file beside the target and renames it into place once it is whole, so
-  a save that fails leaves the earlier file as it was. A symlink stays, and the file it points to
+  a save that fails leaves the earlier file as it was, and the folder must be one you can write to (a
+  pipe or a device is written straight). A symlink stays, and the file it points to
   is replaced. A save that is killed can leave a `.page-archiver-….tmp` file there: delete it.
 - `save -d` on a folder that holds an earlier capture, of the same page or another one, replaces it
   once the new files are all written; a save that fails leaves the earlier one as it was. It is
   refused, before the page is opened, when the folder is inside a library or when it holds files
   with a capture's names (`archive.html`, `reader.html`, `archive.mhtml`, `shot.png`, `shot.pdf`,
-  `meta.json`) that its `meta.json` does not show to be a capture's.
+  `meta.json`) that neither its `meta.json` nor one that a cut-off save left there shows to be a
+  capture's.
 - Of two saves into one folder at once, one is kept whole and the other fails and says so.
 - A `save -d` that is killed can leave a `.page-archiver-…` folder there; when no `meta.json` is left
   beside that folder, the earlier capture's files are in its `earlier` folder, apart from any that
-  had not been moved yet. The next save there keeps that folder and names it in a `warning:` line:
-  look in it, then delete it.
+  had not been moved yet. The next save there keeps that folder, puts the files it takes away in a
+  second one, and names both in `warning:` lines: look in them, then delete them.
 - A page that answers with an HTTP error (400 and up) never replaces an earlier save: `save -o` and
   `save -d` are refused when something is saved at that path already.
 - A save or import that is killed is settled by the next command: if all its files were written the

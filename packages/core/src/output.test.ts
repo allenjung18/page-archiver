@@ -1,4 +1,5 @@
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,6 +57,32 @@ describe("an archive written to one file", () => {
     expect(readFileSync(file, "utf8")).toBe("earlier");
   });
 
+  it("goes where a link to a missing file points, through a linked folder and back up", async () => {
+    mkdirSync(join(dir, "far", "deep"), { recursive: true });
+    symlinkSync(join("far", "deep"), join(dir, "sub"));
+    symlinkSync("sub/../new.html", file);
+    await save(file);
+    expect(readdirSync(join(dir, "far")).sort()).toEqual(["deep", "new.html"]);
+  });
+
+  it("says so when nothing can be written beside the target", async () => {
+    writeFileSync(file, "earlier");
+    chmodSync(dir, 0o555);
+    try {
+      await expect(save(file)).rejects.toThrow(`not saved: ${file} is written through a new file beside it, and nothing can be written in`);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  });
+
+  it("goes into standard output that is sent to a file", () => {
+    const script = `import { writeWhole } from ${JSON.stringify(new URL("./output.ts", import.meta.url).href)}; await writeWhole("/dev/stdout", "whole");`;
+    const out = openSync(file, "w");
+    const { status, stderr } = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", script], { stdio: ["ignore", out, "pipe"], encoding: "utf8" });
+    closeSync(out);
+    expect({ status, stderr, text: readFileSync(file, "utf8") }).toEqual({ status: 0, stderr: "", text: "whole" });
+  });
+
   it("goes into a device as it is", async () => {
     await save("/dev/null");
     expect(lstatSync("/dev/null").isCharacterDevice()).toBe(true);
@@ -83,11 +110,30 @@ describe("an answer with an HTTP error", () => {
     }
   });
 
-  it("does not replace a file saved while it was captured", async () => {
+  it("does not replace a file saved while it was written", async () => {
     const output = openOutput({ outFile: file });
     output.answered(404);
+    const written = output.write(next);
     writeFileSync(file, "earlier");
-    await expect(output.write(next)).rejects.toThrow(/holds an earlier save/);
+    await expect(written).rejects.toThrow(/holds an earlier save/);
     expect(readFileSync(file, "utf8")).toBe("earlier");
+    expect(readdirSync(dir)).toEqual(["page.html"]);
+  });
+
+  it("does not take the place of a capture that a cut-off save set aside", async () => {
+    const earlier = join(dir, ".page-archiver-AbC123", "earlier");
+    await writeCapture(earlier, page("Kelp"));
+    expect(() => openOutput({ outDir: dir }).answered(404)).toThrow(`${earlier} holds an earlier save`);
+  });
+});
+
+describe("a capture into a folder", () => {
+  it("fails when another save finished there after it began, and leaves that one's files", async () => {
+    const output = openOutput({ outDir: dir });
+    const other = page("Kelp");
+    await writeCapture(dir, other);
+    await expect(output.write(next)).rejects.toThrow(/another save wrote to/);
+    expect(readdirSync(dir).sort()).toEqual(["archive.html", "meta.json"]);
+    expect(readFileSync(join(dir, "archive.html"), "utf8")).toBe(other.html);
   });
 });
