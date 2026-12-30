@@ -395,6 +395,16 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(out).not.toContain(` src="http://evil.test/late.png"`);
   });
 
+  it("sets aside a sprite that never reads the same twice, and keeps the page", async () => {
+    const nested = `${"<math><mtext><table><mglyph><style></math>".repeat(20)}x${"</style></mglyph></table></mtext></math>".repeat(20)}`;
+    const { out, warnings } = await run(`<svg><use href="http://cdn.test/x/bad.svg#a"></use></svg><p>Text.</p>`, {
+      "http://cdn.test/x/bad.svg": { mime: SVG, body: `<svg><g id="a"></g></svg>${nested}` },
+    });
+    expect(out).toContain("<p>Text.</p>");
+    expect(out).not.toContain(` href="http://cdn.test/x/bad.svg#a"`);
+    expect(warnings).toEqual([expect.stringContaining("refused: the HTML reads differently each time it is parsed")]);
+  });
+
   it("takes a sprite served as XML, as Chromium does, and reads a plain href over xlink:href", async () => {
     const { doc, out, warnings } = await run(
       `<svg><use id="u" xlink:href="#a" href="http://cdn.test/x/sprite.xml#dot"></use></svg>`,

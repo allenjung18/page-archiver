@@ -1,6 +1,6 @@
 import { utf8 } from "../bytes.ts";
-import { allElements, appendChild, cloneElement, createElement, getAttr, isElement, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Element, type ParentNode } from "../dom.ts";
-import { sanitizeUntilStable } from "../sanitize.ts";
+import { allElements, appendChild, cloneElement, createElement, getAttr, isElement, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Document, type Element, type ParentNode } from "../dom.ts";
+import { sanitizeUntilStable, UnsettledHtmlError } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
 import { resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, toDataUri } from "./datauri.ts";
@@ -15,7 +15,7 @@ const spriteId = (n: number, id: string) => `${SPRITE_ID_PREFIX}${n}-${id}`;
 interface Sprite {
   n: number;
   byId: Map<string, Element> | null;
-  mime: string;
+  why: string | null;
 }
 
 export interface SpriteState {
@@ -27,6 +27,15 @@ export interface SpriteState {
 
 const SPRITE_MIMES = ["image/svg+xml", "text/xml", "application/xml", "application/xhtml+xml"];
 
+function settledSprite(svg: string): Document | UnsettledHtmlError {
+  try {
+    return sanitizeUntilStable(svg).doc;
+  } catch (err) {
+    if (err instanceof UnsettledHtmlError) return err;
+    throw err;
+  }
+}
+
 function loadSprite(url: string, ctx: HtmlContext, state: SpriteState): Promise<Sprite | null> {
   let sheet = state.sheets.get(url);
   if (!sheet) {
@@ -34,14 +43,15 @@ function loadSprite(url: string, ctx: HtmlContext, state: SpriteState): Promise<
     sheet = ctx.get(url).then((res) => {
       if (!res) return null;
       const mime = effectiveMime(res.mime, res.bytes);
-      if (!SPRITE_MIMES.includes(mime)) return { n, byId: null, mime };
-      const { doc: tree } = sanitizeUntilStable(utf8(res.bytes).replace(/^\uFEFF/, ""));
+      if (!SPRITE_MIMES.includes(mime)) return { n, byId: null, why: `${mime} is not an SVG file` };
+      const tree = settledSprite(utf8(res.bytes).replace(/^\uFEFF/, ""));
+      if (tree instanceof UnsettledHtmlError) return { n, byId: null, why: tree.message };
       const byId = new Map<string, Element>();
       for (const e of allElements(tree)) {
         const id = getAttr(e, "id");
         if (id !== null && !byId.has(id)) byId.set(id, e);
       }
-      return { n, byId, mime };
+      return { n, byId, why: null };
     });
     state.sheets.set(url, sheet);
   }
@@ -174,7 +184,7 @@ export async function spriteCopy(url: string, el: Element, ctx: HtmlContext, sta
   if (page && sheetUrl === state.page) return { id };
   const sprite = await loadSprite(sheetUrl, ctx, state);
   if (!sprite) return { why: null };
-  if (!sprite.byId) return { why: `${sprite.mime} is not an SVG file` };
+  if (!sprite.byId) return { why: sprite.why };
   if (!sprite.byId.has(id)) return { why: `the file has no element with id "${id}"` };
   const copies = copyFromSprite({ ...sprite, byId: sprite.byId }, id, spriteScope(treeOf(el), state));
   await state.inlineElements(

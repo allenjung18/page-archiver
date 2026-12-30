@@ -380,7 +380,8 @@ an imported file, a sprite), so that the inlining and the removal of passwords s
 there. Then in `finishArchive` (`finish.ts`), the last step of both, on the stamped document as it
 is written: that text is the archive, and only the digits of its hash are filled in after. A frame's `srcdoc` is parsed and cleaned in every pass, so it has to
 settle too. After `MAX_SANITIZE_PASSES` the save is refused with an `UnsettledHtmlError`, before
-anything is written; a reader copy that does not settle is left out with a warning. `sanitizeHtml` is the same over a string, and makes the reader copy. The MHTML
+anything is written; a reader copy
+that does not settle is left out, and a sprite is set aside, with a warning. `sanitizeHtml` is the same over a string, and makes the reader copy. The MHTML
 copy is Chromium's own and is not cleaned: Chromium runs no script in an MHTML file.
 
 Three harmless things would settle late or never: the parser drops a line break right after `<pre>`,
