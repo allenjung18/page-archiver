@@ -82,15 +82,14 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
   const pending = before?.due;
   const given = [...(before?.tags ?? []), ...(pending && !isWaiting(root, listed.dir, pending.staged) ? pending.tags : [])];
   const due = own.filter((t) => !given.includes(t));
-  const isIndexed = !given.length || isSameList(listed.tags, written);
   const record = (change: Omit<Given, "to">) => {
     writeCarried(root, mark, { ...carried, given: { to: twin, ...change } });
     if (pending) eraseQuietly(root, join(listed.dir, pending.staged));
   };
   return {
-    isDue: !isIndexed || due.some((t) => !listed.tags.includes(t) || !written.includes(t)),
+    isDue: !isSameList(listed.tags, written) || due.some((t) => !written.includes(t)),
     give() {
-      const tags = due.length ? writeTags(root, listed, due, [], (path, text) => writeStaged(path, text, (staged) => record({ tags: given, due: { tags: due, staged } }))) : written;
+      const tags = writeTags(root, listed, due, [], (path, text) => writeStaged(path, text, (staged) => record({ tags: given, due: { tags: due, staged } })));
       setIndexedTags(db, twin, tags);
     },
     keep() {

@@ -317,6 +317,15 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "new"] }]);
   });
 
+  it.each(["../meta.json.tmp-1", 1])("goes by the tags of its meta.json when its mark gives no temporary name that can be used: %s", async (staged) => {
+    const v2 = await recapture();
+    settleWithoutMove(join(v2.dir, META_FILE));
+    const began = JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as { next: object };
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...began, next: { ...began.next, staged } }));
+    reopen();
+    expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
+  });
+
   it("leaves no temporary file in its folder when its meta.json could not be written twice", async () => {
     const v2 = await recapture();
     settleWithoutMove(join(v2.dir, META_FILE));
@@ -324,6 +333,15 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     reopen();
     expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
     expect(readdirSync(join(root, v2.dir)).filter((name) => name.includes(".tmp-"))).toEqual([]);
+  });
+
+  it("leaves no temporary file with the page it is a copy of when the tag it was giving was taken off it", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    settleWithoutMove(join(v1.dir, META_FILE));
+    writeFileSync(join(root, v2.dir, META_FILE), JSON.stringify({ ...metaIn(v2), tags: [] }));
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea"] }]);
+    expect(readdirSync(join(root, v1.dir)).filter((name) => name.includes(".tmp-"))).toEqual([]);
   });
 
   it("leaves the page it is a copy of with the tags of its meta.json in the index, when cut off as its folder is dropped", async () => {
