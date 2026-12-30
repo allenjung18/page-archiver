@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
 import type { Frame, Page } from "playwright";
-import { answers, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
+import { answers, FRAME_DEADLINE_MS, inTime, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import { assemble, type Assembled } from "./assemble.ts";
 import { openBrowser, type BrowserOptions } from "./browser.ts";
@@ -218,6 +218,15 @@ async function makeExtras(page: Page, bundle: string, html: string, snap: Snapsh
   return copies;
 }
 
+async function refuseMoved(page: Page, copies: Copies, warnings: string[], output: Output): Promise<void> {
+  if (copies.mhtml === undefined && !copies.png && !copies.pdf) return;
+  const read = page.evaluate(() => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).responseStatus);
+  const status = await inTime(read, FRAME_DEADLINE_MS).catch(() => 0);
+  if (status < 400) return;
+  output.answered(status);
+  if (!warnings.some((w) => w.endsWith(`answered HTTP ${status}`))) copies.warnings.push(`the page moved to one that answered HTTP ${status}`);
+}
+
 function finalHost(finalUrl: string, sourceUrl: string): string | null {
   try {
     return new URL(finalUrl || sourceUrl).hostname || null;
@@ -271,6 +280,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     };
     const { taken, tree, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
     const copies = await makeExtras(page, bundle, built.html, tree.snap, taken, opts);
+    await refuseMoved(page, copies, built.warnings, output);
     const meta = describeCapture(built, tree.snap, copies, taken, opts);
 
     const { warnings, ...extras } = copies;

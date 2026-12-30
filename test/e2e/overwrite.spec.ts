@@ -26,7 +26,11 @@ test("a page that now answers with an HTTP error does not replace its earlier sa
   const out = test.info().outputPath("one", "kelp.html");
   try {
     const targets = [["-d", dir], ["-o", out]] as const;
-    for (const target of targets) expect(await save(url, ...target)).toMatchObject({ code: 0 });
+    for (const target of targets) {
+      const { code, stderr } = await save(url, ...target);
+      expect(code).toBe(0);
+      expect(stderr).not.toContain("answered HTTP");
+    }
     const before = [contents(dir), contents(join(out, ".."))];
     status = 404;
     for (const target of targets) {
@@ -38,6 +42,7 @@ test("a page that now answers with an HTTP error does not replace its earlier sa
     const fresh = test.info().outputPath("fresh.html");
     expect(await save(url, "-o", fresh)).toEqual({ code: 0, stderr: "warning: the page answered HTTP 404\n" });
     expect(readFileSync(fresh, "utf8")).toContain("Answer 404.");
+    expect(await save(url, "-d", test.info().outputPath("fresh"))).toMatchObject({ code: 0 });
   } finally {
     server.close();
   }
@@ -62,6 +67,8 @@ test("a page that moves to an HTTP error once it is open does not replace its ea
     expect(stderr).toContain("not saved: the page answered HTTP 404");
     expect(code).toBe(1);
     expect(contents(join(out, ".."))).toEqual(before);
+    const fresh = await save(new URL("/gone", url).href, "-d", test.info().outputPath("fresh"));
+    expect(fresh.stderr.match(/answered HTTP 404/g)).toHaveLength(1);
   } finally {
     server.close();
   }
@@ -86,31 +93,47 @@ test("a page that first answers with an HTTP error and then loads replaces its e
   }
 });
 
-test("an error page that reloads into a good one while its frames are read does not replace its earlier save", async () => {
-  let answers = 0;
-  const server = createServer((req, res) => {
-    const frame = req.url === "/frame";
-    const status = frame || answers++ ? 200 : 503;
-    const busy = "<script>onmessage = () => { const end = Date.now() + 2000; while (Date.now() < end); }</script><p>Frame.</p>";
-    const reload = `<iframe src="http://localhost:${(server.address() as AddressInfo).port}/frame"></iframe><script>
-      const frame = document.querySelector("iframe");
-      new MutationObserver(() => { frame.contentWindow.postMessage("", "*"); setTimeout(() => location.reload(), 300); }).observe(frame, { attributes: true });
-    </script>`;
-    res.writeHead(status, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title>${frame ? busy : status === 503 ? reload : "<p>Whole kelp.</p>"}`);
+for (const [first, then, flag] of [[503, 200, "-o"], [200, 404, "-d"]] as const) {
+  test(`a page that moves from HTTP ${first} to ${then} while its frames are read does not replace its earlier save with ${flag}`, async () => {
+    let moves = false;
+    let opened = 0;
+    const server = createServer((req, res) => {
+      const frame = req.url === "/frame";
+      if (req.url === "/kelp" && moves) opened++;
+      const status = frame || !opened ? 200 : opened === 1 ? first : then;
+      const busy = "<script>onmessage = () => { const end = Date.now() + 3000; while (Date.now() < end); }</script><p>Frame.</p>";
+      const move = `<iframe src="http://localhost:${(server.address() as AddressInfo).port}/frame"></iframe><script>
+        const frame = document.querySelector("iframe");
+        new MutationObserver(() => { frame.contentWindow.postMessage("", "*"); setTimeout(() => location.reload(), 1000); }).observe(frame, { attributes: true });
+      </script>`;
+      res.writeHead(status, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title>${frame ? busy : `<p>Kelp.</p>${opened === 1 ? move : ""}`}`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`;
+    const dir = test.info().outputPath("one");
+    const target = flag === "-d" ? dir : join(dir, "kelp.html");
+    try {
+      expect(await save(url, flag, target)).toMatchObject({ code: 0 });
+      const before = contents(dir);
+      moves = true;
+      const { code, stderr } = await save(url, flag, target);
+      expect(stderr).toContain(`not saved: the page answered HTTP ${Math.max(first, then)}`);
+      expect(code).toBe(1);
+      expect(opened).toBe(2);
+      expect(contents(dir)).toEqual(before);
+      if (flag === "-o") return;
+      opened = 0;
+      const fresh = await save(url, "-d", test.info().outputPath("fresh"));
+      expect(fresh.stderr).toContain("warning: the page moved to one that answered HTTP 404");
+      const one = test.info().outputPath("kelp.html");
+      writeFileSync(one, "earlier");
+      opened = 0;
+      expect(await save(url, "-o", one)).toMatchObject({ code: 0 });
+    } finally {
+      server.close();
+    }
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const out = test.info().outputPath("kelp.html");
-  writeFileSync(out, "earlier");
-  try {
-    const { code, stderr } = await save(`http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`, "-o", out);
-    expect(stderr).toContain("not saved: the page answered HTTP 503");
-    expect(code).toBe(1);
-    expect(answers).toBe(2);
-    expect(readFileSync(out, "utf8")).toBe("earlier");
-  } finally {
-    server.close();
-  }
-});
+}
 
 test("pa save -d is refused, before the page is opened, in a library and over files that are not a capture", async () => {
   const root = test.info().outputPath("lib");
