@@ -1,22 +1,39 @@
 import { existsSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { META_FILE } from "@page-archiver/core";
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { CAPTURE_FILES, META_FILE } from "@page-archiver/core";
 import { isIndexFile, mayBeIndex } from "./index-file.ts";
 import { captureFolder, DB_FILE, isCaptureDir, listCaptureFolders, readMeta } from "./layout.ts";
-import { parseMark } from "./mark-names.ts";
+import { isPageId, looksLikeMark, parseMark } from "./mark-names.ts";
 
-function listsPages(root: string): boolean {
-  const listed = (dir: string): boolean => {
-    try {
-      return captureFolder(readMeta(root, dir)) === dir;
-    } catch {
-      return false;
-    }
-  };
+const MOST_LINKS = 40;
+
+const isNamedAsPage = (dir: string): boolean => dir.at(-13) === "-" && isPageId(dir.slice(-12).toLowerCase());
+
+const holdsRemains = (root: string, dir: string): boolean =>
+  isNamedAsPage(dir) && CAPTURE_FILES.some((file) => existsSync(join(root, dir, file)));
+
+function isListed(root: string, dir: string): boolean {
   try {
-    return mayBeIndex(join(root, DB_FILE)) || listCaptureFolders(root).some(listed);
+    return captureFolder(readMeta(root, dir)) === dir;
   } catch {
-    return false;
+    return holdsRemains(root, dir);
+  }
+}
+
+const isDenied = (err: unknown): boolean => ["EACCES", "EPERM"].includes((err as NodeJS.ErrnoException).code ?? "");
+
+function listsPages(root: string, whenHidden = false): boolean {
+  if (mayBeIndex(join(root, DB_FILE))) return true;
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch (err) {
+    return whenHidden && isDenied(err);
+  }
+  try {
+    return names.some(looksLikeMark) || listCaptureFolders(root).some((dir) => isListed(root, dir));
+  } catch {
+    return true;
   }
 }
 
@@ -28,16 +45,7 @@ function upFrom(folder: string): string[] {
 export function libraryAround(folder: string): string | null {
   let dir = resolve(folder);
   while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
-  return upFrom(realpathSync(dir)).find(listsPages) ?? null;
-}
-
-function realFolder(dir: string): string {
-  try {
-    return realpathSync.native(dir);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    return join(realFolder(dirname(dir)), basename(dir));
-  }
+  return upFrom(realpathSync(dir)).find((above) => listsPages(above)) ?? null;
 }
 
 function linkedTo(file: string): string | null {
@@ -48,17 +56,34 @@ function linkedTo(file: string): string | null {
   }
 }
 
+const partsOf = (path: string): string[] => path.split(sep).filter((part) => part !== "" && part !== ".");
+
 function placesOf(file: string): string[] {
-  const at = join(realFolder(dirname(file)), basename(file));
-  const next = linkedTo(at);
-  return next === null ? [at] : [at, ...placesOf(isAbsolute(next) ? next : `${dirname(at)}/${next}`)];
+  const { root } = parse(resolve(file));
+  const places = [resolve(file)];
+  let at = root;
+  let left = partsOf(isAbsolute(file) ? file : `${process.cwd()}${sep}${file}`);
+  while (left.length > 0 && places.length <= MOST_LINKS) {
+    const [part, ...rest] = left;
+    const next = join(at, part!);
+    const target = linkedTo(next);
+    if (target !== null) {
+      places.push(join(next, ...rest));
+      if (isAbsolute(target)) at = root;
+      left = [...partsOf(target), ...rest];
+    } else {
+      at = next;
+      left = rest;
+    }
+  }
+  return [...places, join(at, ...left)];
 }
 
 function isPageFolder(root: string, dir: string): boolean {
   if (!isCaptureDir(dir)) return false;
-  if (existsSync(join(root, dir, META_FILE))) return true;
+  if (existsSync(join(root, dir, META_FILE)) || holdsRemains(root, dir)) return true;
   try {
-    return readdirSync(root).some((name) => dir.endsWith(`-${parseMark(name)?.id}`));
+    return isNamedAsPage(dir) && readdirSync(root).some((name) => parseMark(name)?.id === dir.slice(-12).toLowerCase());
   } catch {
     return true;
   }
@@ -71,8 +96,8 @@ function isKeptBy(root: string, file: string): boolean {
 
 export function libraryKeeping(file: string): string | null {
   statSync(file, { throwIfNoEntry: false });
-  for (const at of new Set([resolve(file), ...placesOf(file)])) {
-    const root = upFrom(dirname(at)).find((above) => isKeptBy(above, at) && listsPages(above));
+  for (const at of new Set(placesOf(file))) {
+    const root = upFrom(dirname(at)).find((above) => isKeptBy(above, at) && listsPages(above, true));
     if (root) return root;
   }
   return null;

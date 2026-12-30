@@ -277,7 +277,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   pipe or a device is written straight). A symlink stays, and the file it points to
   is replaced. A save that is killed can leave a `.page-archiver-….tmp` file there: delete it.
   It is refused, before the page is opened, when the file is inside a library page's folder or is a
-  library's `library.db` (or its `-journal`, `-wal` or `-shm` file); elsewhere in a library's folder it is saved.
+  library's `library.db` (or its `-journal`, `-wal` or `-shm` file); elsewhere in a library's folder it is saved. A `YYYY/MM/name` folder in a library counts
+  as a page's when it has a `meta.json`, or a page's id at the end of its name and a capture's files.
 - `save -d` on a folder that holds an earlier capture, of the same page or another one, replaces it
   once the new files are all written; a save that fails leaves the earlier one as it was. It is
   refused, before the page is opened, when the folder is inside a library or when it holds files

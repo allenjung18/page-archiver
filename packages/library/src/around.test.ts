@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { importHtml, serializeMeta } from "@page-archiver/core";
@@ -20,6 +20,7 @@ beforeEach(() => {
 
 afterEach(() => {
   chmodSync(root, 0o700);
+  if (existsSync(join(root, "2020"))) chmodSync(join(root, "2020"), 0o700);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -34,6 +35,8 @@ function makeDb(sql: string): void {
   db.close();
 }
 
+const hideYear = () => mkdirSync(join(root, "2020"), { mode: 0 });
+const damageMeta = () => writeFileSync(join(root, listed, "meta.json"), "{");
 const makeIndex = () => openLibrary(root).close();
 
 describe("libraryAround", () => {
@@ -62,6 +65,8 @@ describe("libraryAround", () => {
     ["tables of its own", () => makeDb("CREATE TABLE notes (note TEXT)")],
     ["tables of its own and a write-ahead log", () => makeDb("PRAGMA journal_mode = WAL; CREATE TABLE notes (note TEXT)")],
     ["its own application id", () => makeDb("PRAGMA application_id = 7")],
+    ["tables of its own and the empty journal it keeps", () => (makeDb("CREATE TABLE notes (note TEXT)"), writeFileSync(join(root, `${DB_FILE}-journal`), ""))],
+    ["tables of its own and the blanked journal it keeps", () => (makeDb("CREATE TABLE notes (note TEXT)"), writeFileSync(join(root, `${DB_FILE}-journal`), Buffer.alloc(512)))],
     ["a folder of that name", () => mkdirSync(join(root, DB_FILE))],
   ])("passes over another program's library.db, and leaves it as it was, unless pages are listed beside it: %s", (_, make) => {
     make();
@@ -86,23 +91,54 @@ describe("libraryAround", () => {
   });
 });
 
+describe("a library whose index is gone", () => {
+  it.each<[string, () => void]>([
+    ["a page whose meta.json is damaged", damageMeta],
+    ["a page whose meta.json is gone", () => (rmSync(join(root, listed, "meta.json")), writeFileSync(join(root, listed, "archive.html"), ""))],
+    ["a year that cannot be listed", () => (rmSync(join(root, "2026"), { recursive: true }), hideYear())],
+    ["the mark of a save", () => (rmSync(join(root, "2026"), { recursive: true }), writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""))],
+    ["the index's own journal", () => (rmSync(join(root, "2026"), { recursive: true }), writeFileSync(join(root, `${DB_FILE}-wal`), ""))],
+  ])("is still known by %s", (_, make) => {
+    put(join(root, listed));
+    make();
+    expect(libraryAround(join(root, "sub"))).toBe(root);
+    expect(libraryKeeping(join(root, `${DB_FILE}-wal`))).toBe(root);
+  });
+
+  it("is not looked for in a folder above that cannot be listed, except for a file under a page's name", () => {
+    put(join(root, "2026/01/kelp"));
+    chmodSync(root, 0o300);
+    expect(libraryAround(join(root, "sub"))).toBeNull();
+    expect(libraryKeeping(join(root, "notes.html"))).toBeNull();
+    expect(libraryKeeping(join(root, "2026/01/kelp/archive.html"))).toBe(root);
+  });
+
+  it("is not seen in a folder that is not there yet", () => {
+    expect(libraryKeeping(join(root, "new", DB_FILE))).toBeNull();
+  });
+});
+
 describe("libraryKeeping", () => {
   const page = () => join(root, listed);
 
   it.each<[string, () => string]>([
     ["a file of a page", () => join(page(), "archive.html")],
     ["a new file deeper in a page's folder", () => join(page(), "notes", "deeper", "new.html")],
-    ["a page whose meta.json is damaged", () => (writeFileSync(join(page(), "meta.json"), "{"), join(page(), "new.html"))],
+    ["a page whose meta.json is damaged", () => (damageMeta(), join(page(), "new.html"))],
+    ["a page whose meta.json is gone", () => (rmSync(join(page(), "meta.json")), writeFileSync(join(page(), "archive.html"), ""), join(page(), "archive.html"))],
     ["a page being saved", () => (writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""), join(root, "2026/01/wrack-0a1b2c3d4e5f/new.html"))],
     ["the index", () => join(root, DB_FILE)],
     ["the index in other letters", () => join(root, "Library.DB")],
     ...["-journal", "-wal", "-shm"].map((suffix): [string, () => string] => [`the index's ${suffix} file`, () => join(root, DB_FILE + suffix)]),
     ["a link to a page's file", () => (symlinkSync(join(page(), "archive.html"), join(root, "out.html")), join(root, "out.html"))],
     ["a link to a file that is not in the page's folder yet", () => (symlinkSync(join(listed, "new.html"), join(root, "out.html")), join(root, "out.html"))],
+    ["a link that leaves a linked folder by its parent", () => (mkdirSync(join(page(), "sub")), symlinkSync(join(page(), "sub"), join(root, "into")), symlinkSync("into/../archive.html", join(root, "out.html")), join(root, "out.html"))],
+    ["a page being saved, its folder in other letters", () => (writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""), join(root, "2026/01/Wrack-0A1B2C3D4E5F/new.html"))],
+    ["a page's folder that is a link, through a link to it", () => (mkdirSync(join(root, "away")), rmSync(page(), { recursive: true }), symlinkSync(join(root, "away"), page()), put(page()), symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["a link to a page's folder", () => (symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["an index that is a link", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), join(root, DB_FILE))],
     ["an index that is a link, through a link to it", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), symlinkSync(DB_FILE, join(root, "out.html")), join(root, "out.html"))],
-    ["a folder that may be a page's, when the library's folder cannot be listed", () => (chmodSync(root, 0o300), join(root, "2026/01/wrack/new.html"))],
+    ["a folder that may be a page's, when the library's folder cannot be listed", () => (chmodSync(root, 0o300), join(root, "2026/01/wrack-0a1b2c3d4e5f/new.html"))],
     ["a page's folder that is a link", () => (mkdirSync(join(root, "away")), rmSync(page(), { recursive: true }), symlinkSync(join(root, "away"), page()), put(page()), join(page(), "new.html"))],
   ])("names the library that keeps %s", (_, make) => {
     makeIndex();
@@ -114,6 +150,8 @@ describe("libraryKeeping", () => {
     ["beside the index", () => join(root, "notes.html")],
     ["beside the pages' folders", () => join(root, dirname(listed), "notes.html")],
     ["in a folder of the user's own", () => join(root, dirname(listed), "my-photographer", "notes.html")],
+    ["over a file in a folder of the user's own", () => (writeFileSync(join(root, dirname(listed), "my-photographer", "notes.html"), ""), join(root, dirname(listed), "my-photographer", "notes.html"))],
+    ["over an archive in a folder without a page's name", () => (mkdirSync(join(root, "2026/01/trip-undefined"), { recursive: true }), writeFileSync(join(root, "2026/01/trip-undefined/archive.html"), ""), join(root, "2026/01/trip-undefined/archive.html"))],
     ["in a new folder", () => join(root, "new", "deeper", "notes.html")],
     ["under a page's name in a folder that holds no page", () => join(root, "2026/01/library.db/notes.html")],
   ])("lets a file be written %s", (_, make) => {
@@ -126,6 +164,11 @@ describe("libraryKeeping", () => {
   it("refuses a link that leads back to itself", () => {
     symlinkSync("out.html", join(root, "out.html"));
     expect(() => libraryKeeping(join(root, "out.html"))).toThrow(/ELOOP/);
+  });
+
+  it("gives up on a link that leads back to itself under a folder that is not there", () => {
+    symlinkSync("out.html", join(root, "out.html"));
+    expect(libraryKeeping(`${root}/missing/../out.html`)).toBeNull();
   });
 
   it("lets a file be written into a capture of the user's own in a library's folder", () => {

@@ -27,13 +27,13 @@ function createEmpty(path: string): bigint {
   }
 }
 
-function headerId(path: string): number | undefined {
+function headerOf(path: string): Buffer {
   const header = Buffer.alloc(APPLICATION_ID_AT + 4);
   let fd: number;
   try {
     fd = openSync(path, "r");
   } catch (err) {
-    if ((err as { code?: string }).code === "ENOENT") return 0;
+    if ((err as { code?: string }).code === "ENOENT") return header;
     throw err;
   }
   try {
@@ -41,8 +41,14 @@ function headerId(path: string): number | undefined {
   } finally {
     closeSync(fd);
   }
-  const unwritten = header.every((byte) => byte === 0);
-  if (!unwritten && header.toString("latin1", 0, SQLITE_MAGIC.length) !== SQLITE_MAGIC) return undefined;
+  return header;
+}
+
+const isUnwritten = (header: Buffer): boolean => header.every((byte) => byte === 0);
+
+function headerId(path: string): number | undefined {
+  const header = headerOf(path);
+  if (!isUnwritten(header) && header.toString("latin1", 0, SQLITE_MAGIC.length) !== SQLITE_MAGIC) return undefined;
   return header.readUInt32BE(APPLICATION_ID_AT);
 }
 
@@ -177,10 +183,11 @@ function readsAsOurs(path: string): boolean {
 export function mayBeIndex(path: string): boolean {
   try {
     const found = statOf(path);
-    if (!found?.isFile()) return false;
+    if (!found) return SIDE_FILES.some((suffix) => existsSync(path + suffix));
+    if (!found.isFile()) return false;
     const id = headerId(path);
     if (id !== 0) return id === undefined || id === APPLICATION_ID;
-    return existsSync(`${path}-journal`) || readsAsOurs(path);
+    return !isUnwritten(headerOf(`${path}-journal`)) || readsAsOurs(path);
   } catch {
     return true;
   }
