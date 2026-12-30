@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { parseDocument } from "./dom.ts";
+import { finishArchive } from "./finish.ts";
 import { importHtml } from "./import.ts";
 
 const SET_ASIDE = "data-page-archiver-unfetched-srcdoc";
@@ -11,7 +13,7 @@ const stored = (body: string) => {
   expect(reader?.html).toContain("Kelp grows");
   return [html, reader!.html, JSON.stringify(meta)].join("\n");
 };
-const taken = (fields: number) => `removed the values of ${fields} secret fields`;
+const taken = (fields: number) => `removed the values of ${fields} secret ${fields === 1 ? "field" : "fields"}`;
 const notes = (body: string) => imported(body).meta.warnings.slice(1);
 
 const field = `<input name="userPin" value="s3cret">`;
@@ -46,10 +48,13 @@ describe("importHtml and secret fields", () => {
 
   it.each([
     ["the choice in a secret list", `<select name="cvc"><option>1</option><option selected>2</option></select>`, `<select name="cvc"><option>1</option><option>2</option></select>`, [taken(1)]],
+    ["the choice in a group of a secret list", `<select name="cvc"><optgroup label="g"><option selected>2</option></optgroup></select>`, `<select name="cvc"><optgroup label="g"><option>2</option></optgroup></select>`, [taken(1)]],
+    ["nothing from an ordinary list in a template in a secret list", `<select name="cvc"><template><select name="city"><option selected>Rome</option></select></template></select>`, `<option selected="">Rome</option>`, []],
     ["the text a secret list shows", `<select name="cvc">s3cret<option>1</option></select>`, `<select name="cvc"><option>1</option></select>`, [taken(1)]],
     ["nothing from a secret list with no choice", `<select name="cvc">\n<option>1</option>\n</select>`, `<select name="cvc">\n<option>1</option>\n</select>`, []],
     ["no word of a comment in a secret list", `<select name="cvc"><!-- x --><option>1</option></select>`, `<select name="cvc"><option>1</option></select>`, []],
     ["nothing from an empty secret field", `<input type="password"><textarea name="pin"></textarea>`, `<input type="password"><textarea name="pin"></textarea>`, []],
+    ["no word of a blank secret textarea", `<textarea name="pin"> \n </textarea>`, `<textarea name="pin"></textarea>`, []],
     ["no word of an empty value", `<input type="password" value="">`, `<input type="password">`, []],
     ["nothing from ordinary fields", `<input name="city" value="Lisbon"><textarea>note</textarea><x-field value="a"></x-field>`, `<input name="city" value="Lisbon"><textarea>note</textarea><x-field value="a"></x-field>`, []],
   ])("takes %s", (_what, body, kept, warned) => {
@@ -57,10 +62,19 @@ describe("importHtml and secret fields", () => {
     expect(notes(body)).toEqual(warned);
   });
 
-  it("imports a whole file of its own again without a word, and one with a secret in it without calling it edited", () => {
+  it("imports a file it cleaned before again, byte for byte", () => {
     const own = imported(field).html;
     const again = imported("", own);
     expect(again.html).toBe(own);
     expect(again.meta.warnings).toEqual(["imported from a saved file", taken(1)]);
+  });
+
+  it("takes the secret out of a whole file of its own without calling it edited", () => {
+    const page = parseDocument(`<!doctype html><title>Kelp</title><article>${prose}<template>${field}</template></article>`);
+    const own = finishArchive(page, { sourceUrl: "https://a.test/k", capturedAt: new Date(0), toolVersion: "0.0.0" }).html;
+    expect(own).toContain("s3cret");
+    const again = imported("", own);
+    expect(again.html).not.toContain("s3cret");
+    expect(again.meta.warnings).toEqual([taken(1)]);
   });
 });

@@ -85,7 +85,7 @@ function importNotes(header: SavedHeader | null, kept: readonly string[], remove
   if (header?.edited) notes.push("the file does not match its own hash: it was edited or cut short after it was saved");
   if (removed.elements || removed.attributes) notes.push(`removed ${removed.elements} script elements and ${removed.attributes} script attributes`);
   if (removed.documents) notes.push(`removed ${removed.documents} data: documents`);
-  if (removed.secrets) notes.push(`removed the values of ${removed.secrets} secret fields`);
+  if (removed.secrets) notes.push(`removed the values of ${removed.secrets} secret ${removed.secrets === 1 ? "field" : "fields"}`);
   if (header?.tool === "page-archiver") {
     const stamped = [...new Set([...kept, ...notes])];
     return { stamped, warnings: [...stamped] };

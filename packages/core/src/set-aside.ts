@@ -1,5 +1,5 @@
 import { FIELD_TAGS, holdsSecretValue, isCustomTag, type Markup } from "@page-archiver/serializer";
-import { allElements, detach, elementsOfTree, getAttr, hasAttr, isElement, isHtml, parseDocument, removeAttr, serializeDocument, setAttr, setText, textOf, type ChildNode, type Element, type ParentNode } from "./dom.ts";
+import { detach, elementsOfTree, getAttr, hasAttr, isElement, isHtml, parseDocument, removeAttr, serializeDocument, setAttr, setText, textOf, type ChildNode, type Element, type ParentNode } from "./dom.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { sanitizeDocument, sanitizeUntilStable, UnsettledHtmlError, type AlsoClean } from "./sanitize.ts";
 
@@ -71,11 +71,11 @@ function secretsOf(el: Element, markup: Markup<ParentNode | ChildNode, Element>)
 }
 
 function clearSecret(el: Element, { text }: { text: boolean }): boolean {
-  let held = Boolean(getAttr(el, "value")) || (text && textOf(el) !== "");
+  let held = Boolean(getAttr(el, "value")) || (text && textOf(el).trim() !== "");
   removeAttr(el, "value");
   if (text) setText(el, "");
   if (el.tagName !== "select") return held;
-  const inside = allElements(el);
+  const inside = elementsOfTree(el);
   for (const option of inside) {
     held ||= hasAttr(option, "selected");
     removeAttr(option, "selected");
