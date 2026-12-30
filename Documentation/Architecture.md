@@ -499,9 +499,10 @@ it gets no warning.
 
 Before the sanitizer removes `<base>`, `resolveByOwnBase` (`file-base.ts`) makes the links and the
 canonical URL absolute by it, without its user name and password; a frame's `srcdoc` has its own
-`<base>` or takes its page's. The images of the reader copy are resolved by it too. What the browser loads by itself (an image, a stylesheet) stays as
-written, so that opening the file asks for nothing it did not ask for before. A file without a
-`<base>` keeps its relative links. The warning about removed scripts counts `ScriptReport`
+`<base>` or takes its page's. The links, images and other media of the reader copy
+are resolved by it too. In the archive, what the browser loads by itself (an image, a stylesheet)
+stays as written, so that opening the file asks for nothing it did not ask for before. A file
+without a `<base>` keeps its relative links. The warning about removed scripts counts `ScriptReport`
 (`sanitize.ts`): `<script>`, handlers and script URLs; a `data:` document is counted apart, and
 `<noscript>`, `<base>` and hints are not mentioned.
 

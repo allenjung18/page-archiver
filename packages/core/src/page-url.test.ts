@@ -106,8 +106,11 @@ describe("dropLinkCredentials", () => {
     ["ht\ntps://bob:s3cret@a.test/k", "ht\ntps://a.test/k"],
     ["\u0001h\tt\rtp\ns\t:/\n/bob:s3\ncret@a.test/k", "\u0001h\tt\rtp\ns\t:/\n/a.test/k"],
     ["http\n:\t//bob:s3cret@a.test/k", "http\n:\t//a.test/k"],
-    ["ht\ntps:bob:s3cret@a.test/k", "https:a.test/k"],
+    ["ht\ntps:bob:s3cret@a.test/k", "ht\ntps:a.test/k"],
     ["https:bob:s3\r\ncret\t@a.test/k", "https:a.test/k"],
+    ["https://x.test/r?u=https://bob:s3\ncret@a.test/", "https://x.test/r?u=https://a.test/"],
+    ["https:bob:s3 c\"r<et@a.test/k", "https:a.test/k"],
+    ["https:bob:s3cret@%61.test/i.png", "https:%61.test/i.png"],
   ])("reads %j as a browser does", (value, clean) => {
     expect(link(value)).toBe(clean);
   });

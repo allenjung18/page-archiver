@@ -127,6 +127,7 @@ describe("importHtml", () => {
     ["data-bg", (url: string) => `url(${url}/1.png)`],
     ["data-value", (url: string) => `url(${url}/1.png)`],
     ["data-srcdoc", (url: string) => `${url}/1`],
+    ["href", (url: string) => `ht&#10;tps:${url.slice(2)}/1`],
   ])("takes the password out of %s", (name, value) => {
     const html = (url: string) => `<!doctype html><title>T</title><p ${name}="${value(url)}">x</p>`;
     const { html: clean, capturedAt } = importHtml(html("//bob:s3cret@a.test"), { url: "https://a.test/k" });
@@ -134,7 +135,7 @@ describe("importHtml", () => {
   });
 
   it.each(["title", "alt", "label", "summary", "placeholder", "value", "content", "aria-label", "href"])("leaves CSS written in %s alone", (name) => {
-    const text = `<p ${name}="b:url(//bob@a.test/1.png)">x</p>`;
+    const text = `<p ${name}="b:url(//bob@a.test/1.png)">x</p><p title="https: write to bob@a.test">y</p>`;
     expect(importHtml(`<!doctype html><title>T</title>${text}`, { url: "https://a.test/k" }).html).toContain(text);
   });
 
@@ -250,15 +251,15 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
   });
 
   it.each([
-    ["edited", (html: string) => html.replace("long enough", "short enough")],
-    ["cut short", (html: string) => html.slice(0, -40)],
-    ["cut short in its own stamp", (html: string) => html.slice(0, html.indexOf('<meta name="page-archiver:tool-version"'))],
-    ["edited, imported and edited again", (html: string) => importHtml(html.replace("long enough", "short enough"), { reader: false }).html.replace("short enough", "long")],
-  ])("warns once that a file %s since it was made does not match its hash", (_what, change) => {
-    const a = importHtml(change(ours()), { reader: false });
+    ["edited", true, (html: string) => html.replace("long enough", "short enough")],
+    ["cut short", true, (html: string) => html.slice(0, -40)],
+    ["cut short before its tool version", false, (html: string) => html.slice(0, html.indexOf('<meta name="page-archiver:tool-version"'))],
+    ["cut short before its date", false, (html: string) => html.slice(0, html.indexOf('<meta name="page-archiver:captured-at"'))],
+    ["edited, imported and edited again", true, (html: string) => importHtml(html.replace("long enough", "short enough"), { reader: false }).html.replace("short enough", "long")],
+  ])("warns once that a file %s since it was made does not match its hash", (_what, whole, change) => {
+    const a = importHtml(change(ours()), { url: "https://made.test/p", reader: false });
     const note = "the file does not match its own hash: it was edited or cut short after it was saved";
-    expect(a.meta.warnings.at(-1)).toBe(note);
-    expect(a.meta.warnings.filter((w) => w === note)).toHaveLength(1);
+    expect(a.meta.warnings.filter((w) => w !== "imported from a saved file")).toEqual([...(whole ? ["x.png: fetch failed (HTTP 404); set aside"] : []), note]);
     expect(readOwnStamp(a.html)?.warnings).toEqual(a.meta.warnings);
   });
 

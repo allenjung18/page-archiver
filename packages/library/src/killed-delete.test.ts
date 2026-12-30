@@ -130,6 +130,26 @@ describe("a delete that was killed", () => {
     expect(existsSync(lib.pathOf(page))).toBe(true);
   });
 
+  it.each([
+    ["is finished", 1, []],
+    ["is undone, for the file only it holds,", 2, ["page.png"]],
+  ])("%s when the file the page came from was imported again as another archive", async (_what, versions, extra) => {
+    const file = "<!doctype html><title>Gorse</title><p>The gorse is out.</p>";
+    const { page } = await lib.importHtml(file, { url: "https://moor.example/gorse" });
+    const path = lib.pathOf(page, META_FILE);
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), sha256: "0".repeat(64) }));
+    const aside = join(tmp, "aside");
+    for (const name of extra) writeFileSync(join(lib.pathOf(page, ""), name), "png");
+    renameSync(lib.pathOf(page, ""), aside);
+    lib.reindex();
+    const again = await lib.importHtml(file, { url: "https://moor.example/gorse" });
+    renameSync(aside, join(lib.root, `.deleting-${page.id}-99999`));
+    lib.reindex();
+    expect(leftovers()).toEqual([]);
+    expect(lib.list().filter((p) => p.url === page.url)).toMatchObject([{ versions }]);
+    expect(existsSync(lib.pathOf(again.page))).toBe(true);
+  });
+
   it("is undone to the folder the index names, though its meta.json is damaged", () => {
     const page = lib.search("zanzibarite")[0]!;
     renameSync(lib.pathOf(page, ""), join(lib.root, "2026/05/renamed"));

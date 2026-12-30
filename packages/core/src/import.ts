@@ -6,7 +6,7 @@ import { FRAME_ATTRIBUTES, resolveByOwnBase } from "./file-base.ts";
 import type { ReaderPageInfo } from "./extras/reader.ts";
 import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
-import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
+import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeUntilStable, UnsettledHtmlError, type ScriptReport } from "./sanitize.ts";
 import { canonicalUrl, readStamp, sha256 as hashOf, verifyStamp } from "./stamp.ts";
 
@@ -44,8 +44,8 @@ export function readSingleFileHeader(html: string): SingleFileHeader | null {
 
 export function readOwnStamp(html: string): SavedHeader | null {
   const s = readStamp(html.slice(0, STAMP_REACH));
-  if (!s["source-url"] || !s["captured-at"]) return null;
-  const at = new Date(s["captured-at"]);
+  if (!s["source-url"]) return null;
+  const at = new Date(s["captured-at"] ?? "");
   let warnings: string[] = [];
   try {
     const parsed: unknown = JSON.parse(s["warnings"] ?? "[]");
@@ -124,7 +124,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
           for (const kind of ["elements", "attributes", "documents"] as const) scripts[kind] += frame.scripts[kind];
           return serializeDocument(cleanDocument(frame.doc));
         }
-        const link = dropLinkCredentials(value, parsed.href, hosts);
+        const link = (NOT_CSS.test(name) && name !== "href" ? dropTextCredentials : dropLinkCredentials)(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
         return name === "style" || (CSS_VALUE.test(link) && !NOT_CSS.test(name)) ? dropCssCredentials(link, hosts) : link;
       },

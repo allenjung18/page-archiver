@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importHtml, META_FILE, type Archive, type CaptureOptions, type PageMeta } from "@page-archiver/core";
@@ -86,6 +86,15 @@ describe("a file imported a second time", () => {
     expect((JSON.parse(readFileSync(lib.pathOf(first, META_FILE), "utf8")) as PageMeta).sourceSha256).toBe(createHash("sha256").update(source).digest("hex"));
     changeMeta(first, change);
     await expect(lib.importFile(path)).rejects.toThrow(`already in the library as ${first.id}`);
+  });
+
+  it("is added when the archive of the first is gone", async () => {
+    const path = join(tmp, "gorse.html");
+    writeFileSync(path, source);
+    const first = await lib.importFile(path);
+    changeMeta(first, (meta) => ({ ...meta, sha256: "0".repeat(64) }));
+    rmSync(lib.pathOf(first));
+    expect((await lib.importFile(path)).id).not.toBe(first.id);
   });
 
   it("is not what two captures of one page are, which come from no file", async () => {
