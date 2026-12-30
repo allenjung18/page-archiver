@@ -1,7 +1,7 @@
 import { Readability } from "@mozilla/readability";
 import { JSDOM, VirtualConsole } from "jsdom";
-import type { DefaultTreeAdapterTypes as T } from "parse5";
-import { allElements, detach, getAttr, parseDocument, removeAttr, serializeDocument, setAttr, tokens, type Element } from "../dom.ts";
+import { html as parse5Html, type DefaultTreeAdapterTypes as T } from "parse5";
+import { allElements, detach, getAttr, hasAttr, parseDocument, removeAttr, serializeDocument, setAttr, tokens, type Element } from "../dom.ts";
 import { sanitizeHtml } from "../sanitize.ts";
 
 export const READER_FILE = "reader.html";
@@ -21,6 +21,7 @@ export interface ReaderView {
 const IMAGE_TOKEN = "page-archiver-image:";
 const IMAGE_URL = /\.(jpg|jpeg|png|webp)/i;
 const IMAGE_TAGS = new Set(["img", "picture", "figure", "source"]);
+const ICON_VIEWBOX_MAX = 64;
 
 function flattenShadowRoot(template: Element): void {
   const parent = template.parentNode;
@@ -28,6 +29,12 @@ function flattenShadowRoot(template: Element): void {
   const kids = (template as T.Template).content.childNodes;
   for (const k of kids) k.parentNode = parent;
   parent.childNodes.splice(parent.childNodes.indexOf(template), 1, ...kids);
+}
+
+function sizeIcon(svg: Element): void {
+  if ((svg.parentNode as Element).namespaceURI === parse5Html.NS.SVG || hasAttr(svg, "width")) return;
+  const [, , w = 0, h = 0] = (getAttr(svg, "viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+  if (w > 0 && h > 0 && Math.max(w, h) <= ICON_VIEWBOX_MAX) setAttr(svg, "width", `${Math.min(1, w / h)}em`);
 }
 
 function prepareForReader(html: string): { html: string; images: string[] } {
@@ -38,7 +45,8 @@ function prepareForReader(html: string): { html: string; images: string[] } {
     else if (el.tagName === "template") {
       if (getAttr(el, "shadowrootmode") !== null) flattenShadowRoot(el);
       else detach(el);
-    } else if (IMAGE_TAGS.has(el.tagName)) {
+    } else if (el.tagName === "svg") sizeIcon(el);
+    else if (IMAGE_TAGS.has(el.tagName)) {
       for (const a of [...el.attrs]) {
         if (a.name !== "src" && a.name !== "alt" && IMAGE_URL.test(a.value)) removeAttr(el, a.name);
       }
@@ -97,16 +105,17 @@ export const READER_CSS = `
 @media (prefers-color-scheme: dark) { :root { --bg: #17171a; --fg: #e8e6e1; --muted: #a29d92; --rule: #33322f; --link: #8fbaf0; } }
 html { background: var(--bg); color: var(--fg); }
 body { margin: 0; padding: 40px 20px 80px; font: 19px/1.65 Georgia, "Times New Roman", serif; }
-.pa-reader { max-width: 680px; margin: 0 auto; }
+.pa-reader { max-width: 680px; margin: 0 auto; overflow-wrap: anywhere; }
 .pa-reader header { border-bottom: 1px solid var(--rule); margin-bottom: 28px; padding-bottom: 16px; }
 .pa-site, .pa-byline, .pa-source { font: 14px/1.4 system-ui, -apple-system, sans-serif; color: var(--muted); margin: 6px 0; }
 .pa-reader h1 { font-size: 36px; line-height: 1.2; margin: 8px 0 12px; }
 .pa-content img, .pa-content video, .pa-content svg { max-width: 100%; height: auto; }
+.pa-content iframe { box-sizing: border-box; max-width: 100%; }
 .pa-content figure { margin: 28px 0; }
 .pa-content figcaption { font-size: 15px; color: var(--muted); }
-.pa-content blockquote { margin: 24px 0; padding-left: 18px; border-left: 3px solid var(--rule); font-style: italic; }
+.pa-content blockquote { margin: 24px 0; padding-inline-start: 18px; border-inline-start: 3px solid var(--rule); font-style: italic; }
 .pa-content pre { overflow-x: auto; font-size: 15px; }
-.pa-content table { border-collapse: collapse; }
+.pa-content table { display: block; overflow-x: auto; overflow-wrap: normal; border-collapse: collapse; }
 .pa-content td, .pa-content th { border: 1px solid var(--rule); padding: 4px 8px; }
 a { color: var(--link); }
 `.trim();
