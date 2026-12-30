@@ -125,7 +125,7 @@ describe("settle", () => {
     const scrolled: number[] = [];
     const reads: number[] = [];
     let gone = false;
-    vi.stubGlobal("window", { innerHeight: 800, scrollTo: (_x: number, y: number) => scrolled.push(gone ? -1 : y) });
+    vi.stubGlobal("window", { innerHeight: 800, scrollTo: ({ top }: { top: number }) => scrolled.push(gone ? -1 : top) });
     stubDocument({
       get documentElement() {
         const readAfter = scrolled.length;
@@ -141,6 +141,17 @@ describe("settle", () => {
     expect(await done).toEqual([]);
     expect(scrolled).toEqual([0, 800, 1_600, 2_400, 3_200, 4_000, 0]);
     expect(decode).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["says nothing of a page that ends on the last step", 48_000, []],
+    ["warns about a page that goes on past the last step", 48_001, ["scrolled 60 screens and stopped (endless page?)"]],
+  ])("%s", async (_, scrollHeight, expected) => {
+    vi.stubGlobal("window", { innerHeight: 800, scrollTo: () => undefined });
+    stubDocument({ documentElement: { scrollHeight }, fonts: { ready: Promise.resolve() } });
+    const done = settle(page, network, { dismissDefaults: false });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await done).toEqual(expected);
   });
 
   it("gives up on a page whose root element never comes back", async () => {

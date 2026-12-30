@@ -104,7 +104,7 @@ export async function settle(page: Page, network: NetworkTracker, opts: SettleOp
   }
   if (opts.dismissDefaults !== false && (await dismissConsent(page, (m) => warnings.push(m))).length) await idle("after dismissing consent");
 
-  const steps = await page.evaluate(
+  const cutShort = await page.evaluate(
     async ({ maxSteps }) => {
       const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
       const root = () => Reflect.get(Object.getPrototypeOf(document), "documentElement", document) as Element;
@@ -113,23 +113,24 @@ export async function settle(page: Page, network: NetworkTracker, opts: SettleOp
         return root().scrollHeight;
       };
       const step = window.innerHeight;
-      let n = 0;
-      for (let y = 0; y < (await height()) && n < maxSteps; y += step, n++) {
-        window.scrollTo(0, y);
+      let y = 0;
+      for (let n = 0; y < (await height()) && n < maxSteps; y += step, n++) {
+        window.scrollTo({ left: 0, top: y, behavior: "instant" });
         await frame();
         await frame();
       }
-      window.scrollTo(0, await height());
+      const end = await height();
+      window.scrollTo({ left: 0, top: end, behavior: "instant" });
       await frame();
-      return n;
+      return y < end;
     },
     { maxSteps: MAX_SCROLL_STEPS },
   );
-  if (steps >= MAX_SCROLL_STEPS) warnings.push(`scrolled ${MAX_SCROLL_STEPS} screens and stopped (endless page?)`);
+  if (cutShort) warnings.push(`scrolled ${MAX_SCROLL_STEPS} screens and stopped (endless page?)`);
   await idle("after scrolling");
 
   const fontsReady = await page.evaluate(async (fontsCapMs) => {
-    window.scrollTo(0, 0);
+    window.scrollTo({ left: 0, top: 0, behavior: "instant" });
     const fonts = Reflect.get(Object.getPrototypeOf(document), "fonts", document) as FontFaceSet;
     const ready = await Promise.race([fonts.ready.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), fontsCapMs))]);
     const images = Reflect.get(Object.getPrototypeOf(document), "images", document) as HTMLCollectionOf<HTMLImageElement>;
