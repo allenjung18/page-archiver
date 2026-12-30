@@ -389,7 +389,7 @@ describe("the same page imported twice at once", () => {
   ])("begins from the version before it, or from none, when another process deletes that one: %s", async (_, begin) => {
     const { page: first } = await lib.importHtml(page(), { tags: ["sea"] });
     lib.close();
-    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page("Kelp, again."), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page("Kelp, again.").replace("2026-05-01", "2026-06-01"), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
     const other = openLibrary(root, { busyTimeoutMs: 0 });
     const prepare = lib.db.prepare.bind(lib.db);
     const looked = vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
