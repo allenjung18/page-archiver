@@ -376,8 +376,9 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(readFileSync(join(root, v2.dir, PNG_FILE), "utf8")).toBe("a picture");
   });
 
-  it("is dropped as a copy when only its unfinished files are not in the page's folder", async () => {
+  it("is dropped as a copy when the page's folder lacks only its unfinished files, and an empty note is in both", async () => {
     const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    for (const { dir } of [v1, v2]) writeFileSync(join(root, dir, "note.txt"), "");
     writeFileSync(join(root, v2.dir, ".DS_Store"), "");
     writeFileSync(join(root, v2.dir, `${META_FILE}.tmp-${DEAD}`), "{");
     reopen();
