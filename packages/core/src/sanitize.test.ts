@@ -179,13 +179,25 @@ describe("sanitizer: markup that reads differently when parsed again", () => {
     ["<pre>", `<pre>${"\n".repeat(20)}x</pre>`, `<pre>${"\n".repeat(20)}x</pre>`],
     ["<textarea>", `<textarea>${"\n".repeat(20)}x</textarea>`, `<textarea>${"\n".repeat(20)}x</textarea>`],
     ["<listing>", `<listing>${"\n".repeat(20)}x</listing>`, `<listing>${"\n".repeat(20)}x</listing>`],
-    ["<textarea> in an SVG", "<svg><textarea>\nx</textarea></svg>", "<svg><textarea>\nx</textarea></svg>"],
+    ["<textarea> in an SVG", "<svg><textarea>\nx</textarea></svg>", "<svg><x-textarea>\nx</x-textarea></svg>"],
+    ["<title> in an SVG", "<svg><title>High &amp; low</title></svg>", "<svg><title>High &amp; low</title></svg>"],
+    ["<iframe>", "<iframe></iframe><xmp>x</xmp>", "<iframe></iframe><xmp>x</xmp>"],
     ["<plaintext> in an SVG", "<svg><plaintext>x</plaintext><circle></circle></svg>", "<svg><plaintext>x</plaintext><circle></circle></svg>"],
     ["<form> in an SVG", "<form><svg><form></form></svg></form>", "<form><svg><form></form></svg></form>"],
     ["<form> around one in an SVG", "<svg><form><desc><form>x</form></desc></form></svg>", "<svg><form><desc><form>x</form></desc></form></svg>"],
     ["<plaintext>", "<plaintext>a <b>", "<pre>a &lt;b&gt;</pre>"],
   ])("is not refused for an ordinary %s", (_what, html, kept) => {
     expect(sanitizeHtml(html)).toBe(`<html><head></head><body>${kept}</body></html>`);
+  });
+
+  it.each([
+    ...["textarea", "xmp", "iframe", "noembed", "noframes"].flatMap((tag) =>
+      ["svg", "math"].map((root) => [`<${root}><${tag}>a<!--b--></${tag}></${root}>`, `<${root}><x-${tag}>a<!--b--></x-${tag}></${root}>`]),
+    ),
+    ["<svg><title>High <b title='</title><img>'>and <i>low</i></b> tide<!--</title><img>--></title></svg>", "<svg><title>High and low tide</title></svg>"],
+    ["<math><title>a<!--b--></title></math>", "<math><title>a</title></math>"],
+  ])("leaves no tag to a reader that takes the inside of %s for plain text", (html, kept) => {
+    expect(sanitizeHtml(html!)).toBe(`<html><head></head><body>${kept}</body></html>`);
   });
 
   it("keeps the forms of a page that left the first one open, and writes that one as a <div>", () => {

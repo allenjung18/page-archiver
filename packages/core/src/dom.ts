@@ -150,6 +150,10 @@ export function textOf(el: Element): string {
   return el.childNodes.map((n) => ("value" in n && n.nodeName === "#text" ? n.value : "")).join("");
 }
 
+export function deepTextOf(el: Element): string {
+  return el.childNodes.map((n) => (isElement(n) ? deepTextOf(n) : "value" in n ? n.value : "")).join("");
+}
+
 export function setText(el: Element, text: string): void {
   for (const n of [...el.childNodes]) detach(n);
   ta.insertText(el, text);

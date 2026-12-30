@@ -417,6 +417,12 @@ Three harmless things would settle late or never: the parser drops a line break 
 in HTML, so an outer one (often a form a page never closed) is written as a `<div>` and the inner
 ones are kept.
 
+Chromium also looks for things to fetch in the HTML text, ahead of its parser, and there takes the
+inside of a `<title>`, `<textarea>`, `<xmp>`, `<iframe>`, `<noembed>` or `<noframes>` for plain text
+up to the first end tag. In SVG and MathML the parser reads markup there, so a comment could hide an
+end tag and a live `<img>`. `closeToTextReaders` (`sanitize.ts`) keeps only the text of such a
+`<title>` and puts `x-` before the name of the others, which SVG and MathML do not define.
+
 ## The archive file
 
 - `<meta name="page-archiver:*">` stamps (`STAMP_PREFIX`, `stamp`): source URL, canonical URL

@@ -1,4 +1,4 @@
-import { allElements, detach, getAttr, isElement, isHtml, listedFor, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
+import { allElements, deepTextOf, detach, getAttr, isElement, isHtml, listedFor, parseDocument, removeAttr, renameElement, serializeDocument, setText, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
 
 export const REMOVED_ELEMENTS = ["script", "noscript", "base"] as const;
 
@@ -18,6 +18,8 @@ export const REMOVED_LINK_RELS = [
 ] as const;
 
 export const URL_ATTRIBUTES = ["href", "src", "action", "formaction", "poster", "background", "cite", "data", "codebase", "xlink:href"] as const;
+
+const PLAIN_TEXT_IN_HTML = ["textarea", "xmp", "iframe", "noembed", "noframes"];
 
 const ANIMATION_VALUE_ATTRIBUTES = ["to", "from", "values", "by"] as const;
 
@@ -71,6 +73,12 @@ function unnestForms(form: Element): void {
   }
 }
 
+function closeToTextReaders(el: Element): void {
+  if (isHtml(el)) return;
+  if (el.tagName === "title") setText(el, deepTextOf(el));
+  if (PLAIN_TEXT_IN_HTML.includes(el.tagName)) renameElement(el, `x-${el.tagName}`);
+}
+
 export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => void): SanitizeReport {
   const report: SanitizeReport = { elements: 0, attributes: 0 };
   for (const el of allElements(doc)) {
@@ -82,6 +90,7 @@ export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => v
     }
     if (el.tagName === "plaintext" && isHtml(el)) renameElement(el, "pre");
     if (el.tagName === "form" && isHtml(el)) unnestForms(el);
+    closeToTextReaders(el);
     const before = el.attrs.length;
     const animates = ["set", "animate"].includes(el.tagName);
     const documentUrls = listedFor(DOCUMENT_URL_ATTRIBUTES, el.tagName.toLowerCase());

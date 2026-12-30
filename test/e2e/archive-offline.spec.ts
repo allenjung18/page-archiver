@@ -87,6 +87,11 @@ const pages: Array<[what: string, files: Record<string, Served>]> = [
     ["an at-rule with a string that holds an @import", `<style>/**/ @x";@import '${BEACON}';";h1 { color: red }</style>`],
     ["a slash, an @layer rule with an @import in a comment", `<style>/x@layer a /*;@import url(${BEACON});*/;h1 { color: red }</style>`],
   ].map(([what, head]): [string, Record<string, Served>] => [what!, { "/": page("", head) }]),
+  ...[
+    ["a tag in a comment in an SVG <title>", `<svg><title>Tide<!--</title><img src=${BEACON}>--></title></svg>`],
+    ["a tag in the CSS of an SVG <xmp>", `<svg><xmp><foreignObject><style>/*</xmp><img src=${BEACON}>*/</style></foreignObject></xmp></svg>`],
+    ["a tag in a comment in a MathML <noframes>", `<math><noframes><!--</noframes><img src=${BEACON}>--></noframes></math>`],
+  ].map(([what, body]): [string, Record<string, Served>] => [what!, { "/": page(body!) }]),
 ];
 
 for (const [what, files] of pages) {
