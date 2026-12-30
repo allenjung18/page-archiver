@@ -21,4 +21,5 @@ test.each([
 ])("the line above the list for %s", (_, results, failed, line) => {
   const html = renderToStaticMarkup(createElement(Results, { results, failed, selected: null, onOpen: () => {} }));
   expect(html.replace(/<[^>]*>/g, "")).toBe(line);
+  expect(html).not.toContain("<ul");
 });
