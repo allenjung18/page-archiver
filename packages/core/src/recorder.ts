@@ -1,5 +1,5 @@
 import type { Frame } from "playwright";
-import { FRAME_DEADLINE_MS, whileAnswering } from "./answers.ts";
+import { FRAME_DEADLINE_MS, inTime, SNAPSHOT_DEADLINE_MS, whileAnswering } from "./answers.ts";
 
 export const MB = 1024 * 1024;
 export const DEFAULT_RESOURCE_CAP = 25 * MB;
@@ -87,7 +87,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       }
       let bytes: Buffer;
       try {
-        bytes = await bodyOf(entry.response);
+        bytes = await inTime(bodyOf(entry.response), SNAPSHOT_DEADLINE_MS);
       } catch (err) {
         return { kind: "unusable", url, reason: `body unavailable: ${(err as Error).message.split("\n")[0]}`, refetch: true };
       }

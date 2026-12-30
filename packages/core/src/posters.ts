@@ -16,14 +16,14 @@ async function videosReady(frame: Frame): Promise<number> {
   }, VIDEO_READY_MS);
 }
 
-async function posterFrame(frame: Frame, i: number, warn: (message: string) => void): Promise<boolean> {
+async function posterFrame(frame: Frame, i: number, wanted: () => boolean, warn: (message: string) => void): Promise<boolean> {
   const video = frame.locator("video").nth(i);
   try {
     if (!(await video.isVisible())) return false;
     const box = await video.boundingBox();
     if (!box || box.width < 2 || box.height < 2) return false;
     const shows = await video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 || Boolean(v.poster));
-    if (!shows) return false;
+    if (!shows || !wanted()) return false;
     const restore = await video.evaluateHandle((v: HTMLVideoElement) => {
       const read = <K extends keyof Element>(e: Element, name: K) => Reflect.get(v, name, e) as Element[K];
       const saved: [Element, number, number][] = [];
@@ -46,6 +46,7 @@ async function posterFrame(frame: Frame, i: number, warn: (message: string) => v
       await restore.evaluate((put) => put()).catch(() => undefined);
       await restore.dispose().catch(() => undefined);
     }
+    if (!wanted()) return false;
     await video.evaluate(
       (v: HTMLVideoElement, [frameName, ratioName, uri]) => {
         v.setAttribute(frameName, uri);
@@ -65,7 +66,7 @@ export async function capturePosterFrames(page: Page, warn: (message: string) =>
   let done = 0;
   const posterFrames = async (frame: Frame, wanted: () => boolean) => {
     const count = await (frame === page.mainFrame() ? videosReady(frame) : inTime(videosReady(frame), FRAME_DEADLINE_MS));
-    for (let i = 0; i < count && wanted() && done < MAX_POSTER_FRAMES; i++) if (await posterFrame(frame, i, warn)) done++;
+    for (let i = 0; i < count && wanted() && done < MAX_POSTER_FRAMES; i++) if (await posterFrame(frame, i, wanted, warn)) done++;
   };
   for await (const frame of answeringFrames(page)) {
     if (!frame.isDetached()) await inFrame(page, frame, (wanted) => posterFrames(frame, wanted)).catch(() => undefined);

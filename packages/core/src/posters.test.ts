@@ -30,22 +30,36 @@ it("passes over a frame that stops answering while its videos load, but waits fo
   expect(seen).toEqual(["main", "last"]);
 });
 
-it("passes over a frame that stops answering between its videos", async () => {
+it.each(["isVisible", "screenshot"])("does nothing more in a frame that stopped answering at %s", async (stuckAt) => {
   vi.useFakeTimers();
   const seen: string[] = [];
   let silent = false;
-  let wake: (visible: boolean) => void = () => undefined;
-  const never = () => new Promise<never>(() => undefined);
+  let wake = () => undefined as void;
+  const step = (name: string, value: unknown) => () => {
+    seen.push(name);
+    if (name !== stuckAt || silent) return Promise.resolve(value);
+    silent = true;
+    return new Promise((resolve) => (wake = () => resolve(value)));
+  };
+  const video = {
+    isVisible: step("isVisible", true),
+    boundingBox: async () => ({ width: 9, height: 9 }),
+    evaluate: async (_: unknown, marks?: unknown) => (marks ? seen.push("marked") : true),
+    evaluateHandle: async () => ({ evaluate: async () => undefined, dispose: async () => undefined }),
+    screenshot: step("screenshot", Buffer.from("png")),
+  };
   const stuck = {
     isDetached: () => false,
-    evaluate: () => (silent ? never() : Promise.resolve(0)),
-    locator: () => ({ evaluateAll: async () => 2, nth: (i: number) => ({ isVisible: () => (seen.push(`stuck ${i}`), (silent = true), new Promise((resolve) => (wake = resolve))) }) }),
+    evaluate: () => (silent ? new Promise(() => undefined) : Promise.resolve(0)),
+    locator: () => ({ evaluateAll: async () => 2, nth: () => video }),
   } as unknown as Frame;
   const last = frame(Promise.resolve(1), () => seen.push("last"));
   const done = capturePosterFrames({ frames: () => [stuck, last], mainFrame: () => null } as unknown as Page, () => undefined);
   await vi.advanceTimersByTimeAsync(3 * FRAME_DEADLINE_MS);
   expect(await done).toBe(0);
-  wake(false);
+  const before = [...seen];
+  expect(before.slice(-2)).toEqual([stuckAt, "last"]);
+  wake();
   await vi.advanceTimersByTimeAsync(0);
-  expect(seen).toEqual(["stuck 0", "last"]);
+  expect(seen).toEqual(before);
 });

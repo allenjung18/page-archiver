@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FRAME_DEADLINE_MS } from "./answers.ts";
+import { FRAME_DEADLINE_MS, SNAPSHOT_DEADLINE_MS } from "./answers.ts";
 import { createRecorder, type ResponseLike, type ResponseSource } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
 
@@ -131,6 +131,8 @@ describe("recorder", () => {
     const LATE_MS = 9 * FRAME_DEADLINE_MS;
     const main = {};
     const never = () => new Promise<never>(() => undefined);
+    const gone = async () => { throw new Error("Frame was detached"); };
+    const refetched = { kind: "unusable", refetch: true };
     const late = () => new Promise<Buffer>((resolve) => setTimeout(() => resolve(Buffer.from("late")), LATE_MS));
     const child = (evaluate: () => Promise<unknown>) => ({ evaluate, page: () => ({ mainFrame: () => main }) });
     Object.assign(main, child(never));
@@ -139,16 +141,21 @@ describe("recorder", () => {
     afterEach(() => void vi.useRealTimers());
 
     it.each([
-      ["waits while its frame answers", () => child(async () => 0), late, { kind: "hit" }],
-      ["fetches it again when its frame has gone silent", () => child(never), never, { kind: "unusable", refetch: true }],
-      ["leaves the page's own frame to the page's limit", () => main, late, { kind: "hit" }],
-      ["waits when it has no frame", () => { throw new Error("Service Worker requests do not have an associated frame."); }, late, { kind: "hit" }],
-    ])("%s", async (_, frame, body, expected) => {
+      ["waits while its frame answers", () => child(async () => 0), late, LATE_MS, { kind: "hit" }],
+      ["fetches it again when its frame has gone silent", () => child(never), never, 2 * FRAME_DEADLINE_MS, refetched],
+      ["fetches it again when its frame was removed", () => child(gone), never, SNAPSHOT_DEADLINE_MS, refetched],
+      ["fetches it again when it never ends", () => main, never, SNAPSHOT_DEADLINE_MS, refetched],
+      ["leaves the page's own frame to the page's limit", () => main, late, LATE_MS, { kind: "hit" }],
+      ["waits when it has no frame", () => { throw new Error("Service Worker requests do not have an associated frame."); }, late, LATE_MS, { kind: "hit" }],
+    ])("%s", async (_, frame, body, waitMs, expected) => {
       const { page, emit } = fakePage();
       const rec = createRecorder(page);
       emit({ ...response("http://a.test/held"), frame: frame as NonNullable<ResponseLike["frame"]>, body });
       const got = rec.get("http://a.test/held");
-      await vi.advanceTimersByTimeAsync(LATE_MS);
+      const settled = vi.fn();
+      void got.then(settled);
+      await vi.advanceTimersByTimeAsync(waitMs);
+      expect(settled).toHaveBeenCalled();
       expect(await got).toMatchObject(expected);
     });
   });

@@ -173,8 +173,8 @@ What the serializer freezes from the live page, not the HTML source:
   never came to load, and one whose copy takes more than a minute.
 - **A page that stops answering**: when a script on the page runs without end, the capture stops after
   about a minute with an error, and nothing is saved. If that happens only while a picture, the PDF or the
-  MHTML copy is made, that copy and those made after it are left out, each
-  with a warning, and the rest is saved. A frame that the browser runs apart from the page is left empty instead.
+  MHTML copy is made, that copy and any later one of these is left out with a warning, and the rest is saved.
+  A looping frame that the browser runs apart from the page is left empty, and costs only these copies.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one
   source file the browser fetched.
 

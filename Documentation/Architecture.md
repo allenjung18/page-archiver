@@ -54,8 +54,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
 2. **Record.** `createRecorder` (`recorder.ts`) notes the status and MIME type of every response
    as it arrives and reads bodies lazily, when the archive asks. A body over
    `DEFAULT_RESOURCE_CAP` (25 MB), or past `DEFAULT_TOTAL_CAP` (200 MB) for the page, is not
-   used. A body is waited for as long as the child frame that asked for it answers; one held back by a frame that goes silent for
-   `FRAME_DEADLINE_MS` is fetched again. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
+   used. A body is waited for `SNAPSHOT_DEADLINE_MS` (60 s), or until the child frame that asked for it
+   has been silent for `FRAME_DEADLINE_MS`; then it is fetched again. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
 3. **Load and settle.** `page.goto(…, { waitUntil: "load" })` (60 s default, `timeoutMs`), then
    `settle` (`settle.ts`): wait for the network to be idle (`IDLE_QUIET_MS` 500 ms with nothing
    in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
