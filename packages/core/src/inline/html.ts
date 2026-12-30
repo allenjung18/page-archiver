@@ -36,7 +36,7 @@ async function inlineStylesheetLink(link: Element, ctx: HtmlContext): Promise<vo
     }
     text = decodeCss(res.bytes);
   }
-  const style = createElement("style");
+  const style = createElement("style", {}, link.namespaceURI);
   for (const name of ["media", "title"]) {
     const v = getAttr(link, name);
     if (v !== null) setAttr(style, name, v);

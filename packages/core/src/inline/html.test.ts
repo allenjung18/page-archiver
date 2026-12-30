@@ -395,6 +395,20 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(out).not.toContain(` src="http://evil.test/late.png"`);
   });
 
+  it.each([
+    ["a stylesheet linked in an SVG", `<svg><link rel="stylesheet" href="http://cdn.test/x/a.css"></svg>`],
+    ["a stylesheet linked in MathML", `<math><link rel="stylesheet" href="http://cdn.test/x/a.css"></math>`],
+    ["an HTML style named in a sprite", `<svg><use href="http://cdn.test/x/s.svg#html"></use></svg>`],
+    ["a MathML text holding an HTML style in a sprite", `<svg><use href="http://cdn.test/x/s.svg#math"></use></svg>`],
+  ])("writes no picture that only the next reading would show, from %s", async (_, body) => {
+    const picture = `<img src="http://evil.test/late.png">`;
+    const { out } = await run(body, {
+      "http://cdn.test/x/a.css": { mime: "text/css", body: `/* ${picture} */ a{color:red}` },
+      "http://cdn.test/x/s.svg": { mime: SVG, body: `<svg><g id="a"></g></svg><style id="html">${picture}</style><math><mtext id="math"><style>${picture}</style></mtext></math>` },
+    });
+    expect(allElements(parseDocument(out)).filter((e) => e.tagName === "img")).toEqual([]);
+  });
+
   it("sets aside a sprite that never reads the same twice, and keeps the page", async () => {
     const nested = `${"<math><mtext><table><mglyph><style></math>".repeat(20)}x${"</style></mglyph></table></mtext></math>".repeat(20)}`;
     const { out, warnings } = await run(`<svg><use href="http://cdn.test/x/bad.svg#a"></use></svg><p>Text.</p>`, {
@@ -445,7 +459,7 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(warnings.sort()).toEqual(
       [
         "use http://cdn.test/icons/sprite.svg: names no element of the file; set aside",
-        'use http://cdn.test/icons/sprite.svg#zz: the file has no element with id "zz"; set aside',
+        'use http://cdn.test/icons/sprite.svg#zz: the file has no SVG element with id "zz"; set aside',
         "use http://cdn.test/page.html#a: text/html is not an SVG file; set aside",
       ].sort(),
     );
@@ -533,7 +547,7 @@ describe("inlineDocument: SVG url() attributes that name another file", () => {
     expect(out).not.toContain(SPRITES_ATTRIBUTE);
     expect(warnings.sort()).toEqual(
       [
-        'clip-path http://cdn.test/fx/fx.svg#zz: the file has no element with id "zz"; set aside',
+        'clip-path http://cdn.test/fx/fx.svg#zz: the file has no SVG element with id "zz"; set aside',
         "filter http://cdn.test/page.html#a: text/html is not an SVG file; set aside",
         "marker-end http://cdn.test/fx/fx.svg: names no element of the file; set aside",
       ].sort(),
@@ -657,7 +671,7 @@ describe("inlineDocument: an SVG <set> or <animate> that writes into a URL attri
     for (const id of ["a", "b", "c", "d"]) expect(out.split(`id="${SPRITE_ID_PREFIX}0-${id}"`).length - 1, id).toBe(1);
     expect(out).toContain(`<set attributeName="href" to="#${SPRITE_ID_PREFIX}0-d">`);
     expect(live(out)).toEqual([]);
-    expect(warnings).toEqual(['animate href http://site.test/icons.svg#zz: the file has no element with id "zz"; set aside']);
+    expect(warnings).toEqual(['animate href http://site.test/icons.svg#zz: the file has no SVG element with id "zz"; set aside']);
   });
 
   it("copies in a filter, mask or paint an animation writes, and inlines a cursor's image, setting aside what cannot be had", async () => {

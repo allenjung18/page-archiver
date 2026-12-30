@@ -49,7 +49,7 @@ function loadSprite(url: string, ctx: HtmlContext, state: SpriteState): Promise<
       const byId = new Map<string, Element>();
       for (const e of allElements(tree)) {
         const id = getAttr(e, "id");
-        if (id !== null && !byId.has(id)) byId.set(id, e);
+        if (id !== null && e.namespaceURI === SVG_NAMESPACE && !byId.has(id)) byId.set(id, e);
       }
       return { n, byId, why: null };
     });
@@ -185,7 +185,7 @@ export async function spriteCopy(url: string, el: Element, ctx: HtmlContext, sta
   const sprite = await loadSprite(sheetUrl, ctx, state);
   if (!sprite) return { why: null };
   if (!sprite.byId) return { why: sprite.why };
-  if (!sprite.byId.has(id)) return { why: `the file has no element with id "${id}"` };
+  if (!sprite.byId.has(id)) return { why: `the file has no SVG element with id "${id}"` };
   const copies = copyFromSprite({ ...sprite, byId: sprite.byId }, id, spriteScope(treeOf(el), state));
   await state.inlineElements(
     copies.flatMap((c) => [c, ...allElements(c)]),
