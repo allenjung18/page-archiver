@@ -125,7 +125,14 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
 }
 
 function clearWork(folder: string): void {
-  for (const name of readdirSync(folder)) if (name.startsWith(".page-archiver-")) rmSync(join(folder, name), { recursive: true, force: true });
+  for (const name of readdirSync(folder)) {
+    if (!name.startsWith(".page-archiver-")) continue;
+    try {
+      rmSync(join(folder, name), { recursive: true, force: true });
+    } catch {
+      continue;
+    }
+  }
 }
 
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {

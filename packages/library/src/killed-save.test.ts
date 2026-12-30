@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,6 +145,20 @@ describe("a save killed", () => {
     expect(names(/\/meta\.json$/)).toHaveLength(2);
     expect(lib.reindex().indexed).toBe(2);
     expect(captures()).toEqual(both);
+  }, 30_000);
+});
+
+describe("a save killed when its files are in place", () => {
+  it("is listed even when its work folder cannot be erased", async () => {
+    await saveKilledAt(FILES_IN_PLACE);
+    const [work] = names(/\/\.page-archiver-saving$/);
+    chmodSync(join(root, work!), 0o555);
+    try {
+      reopen();
+      expect(captures()).toHaveLength(1);
+    } finally {
+      chmodSync(join(root, work!), 0o755);
+    }
   }, 30_000);
 });
 
