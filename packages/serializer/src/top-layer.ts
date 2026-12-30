@@ -33,8 +33,9 @@ function backdropStyle(style: CSSStyleDeclaration): string | null {
 }
 
 function parentBox(el: Element): Element | null {
-  const root = nodeProperty(el, "getRootNode").call(el) as Partial<ShadowRoot>;
-  return nodeProperty(el, "assignedSlot") ?? nodeProperty(el, "parentElement") ?? root.host ?? null;
+  const root = nodeProperty(el, "getRootNode").call(el);
+  const host = Reflect.get(Object.getPrototypeOf(root), "host", root) as Element | undefined;
+  return nodeProperty(el, "assignedSlot") ?? nodeProperty(el, "parentElement") ?? host ?? null;
 }
 
 function closestBox(from: Element | null, test: (el: Element) => boolean): Element | null {

@@ -47,6 +47,10 @@ const pages: Array<[what: string, body: string]> = [
     html(`<style>#y { inset: 20px auto auto 20px; margin: 0 }</style>`, `<dialog id="x">High water</dialog><div id="y" popover="manual">Saved</div>`, `x.showModal(); y.showPopover()`),
   ],
   [
+    "an absolute popover on a page with an image named host",
+    html(`<style>#x { position: absolute }</style>`, `<img name="host" alt=""><div id="x" popover>High water</div>`, `x.showPopover()`),
+  ],
+  [
     "a popover form with fields named like DOM members",
     html(
       `<style>#x::backdrop { background: rgba(0, 0, 0, 0.5) }</style>`,
