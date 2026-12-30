@@ -5,7 +5,8 @@ import { basename, relative } from "node:path";
 import { capture, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
 import { libraryAround, openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { CLOSE_WAIT_MS, DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
-import { parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError, type LibraryArgs, type SaveArgs, type ServeArgs } from "./args.ts";
+import { isLibraryCommand, parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError, type LibraryArgs, type ListArgs, type SaveArgs, type ServeArgs } from "./args.ts";
+import { printable, printableLines, size } from "./text.ts";
 
 const USAGE = `usage: pa <command> [args]
 
@@ -17,26 +18,22 @@ commands:
   save <url> -o <file>   capture a page into one self-contained HTML file
                          any save: [--profile <dir>] [--wait-for <selector>] [--dismiss <selector>]...
                          [--no-default-dismiss] [--headed]
-  list                   the library's pages, newest first; --all shows every version
+  list                   the library's pages, newest first
   search <words>...      full-text search: title, byline, site and the article's text
                          list and search: [--site <site>] [--tag <tag>]... [--since YYYY-MM-DD]
-                         [--until YYYY-MM-DD] [--limit <n>] [--json]; search: [--raw] (FTS5 syntax)
+                         [--until YYYY-MM-DD] [--limit <n>] [--json] [--all] (every version);
+                         search: [--raw] (FTS5 syntax)
   tag <id> [<tag>...]    add tags to a page (--remove <tag> to take one off); no tags: show them
   open <id>              open a page's archive in the browser (--reader: the reader copy;
                          --print: print the path instead)
   reindex                rebuild library.db from the library's folders
-  import <file.html>...  bring in pages saved by SingleFile [--url <url>] [--tag <tag>]...
+  import <file.html>...  bring in archives the extension downloaded, or pages saved by
+                         SingleFile [--url <url>] [--tag <tag>]...
   serve                  the reader UI and the local API on http://127.0.0.1:47320/, opened in the
                          browser; prints the write token [--port <n>] [--no-open]
 
 The library is --library <dir>, else $PA_LIBRARY, else ~/Archive/pages.
 PA_NO_OPEN=1 stops serve from opening a browser.`;
-
-const LIBRARY_COMMANDS = new Set(["list", "search", "tag", "open", "reindex", "import"]);
-
-function size(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
 
 function listFiles(archive: Archive): Array<{ path: string; bytes: number }> {
   const f = archive.files!;
@@ -76,8 +73,12 @@ async function save(argv: string[]): Promise<number> {
   } else {
     console.log(`saved ${archive.file} (${size(Buffer.byteLength(archive.html))})`);
   }
-  for (const w of archive.warnings) console.error(`warning: ${w}`);
+  printWarnings(archive);
   return 0;
+}
+
+function printWarnings(archive: Archive): void {
+  for (const w of archive.warnings) console.error(`warning: ${printable(w)}`);
 }
 
 function extrasOf(args: SaveArgs) {
@@ -90,7 +91,7 @@ async function saveToLibrary(args: SaveArgs, options: Parameters<Library["save"]
     const { archive, page } = await lib.save(args.url, { ...options, extras: extrasOf(args) });
     console.log(`saved ${page.id} (version ${page.version} of ${page.versions}) ${lib.pathOf(page, "")}`);
     for (const f of listFiles(archive)) console.log(`  ${basename(f.path)} (${size(f.bytes)})`);
-    for (const w of archive.warnings) console.error(`warning: ${w}`);
+    printWarnings(archive);
     return 0;
   } finally {
     lib.close();
@@ -99,7 +100,7 @@ async function saveToLibrary(args: SaveArgs, options: Parameters<Library["save"]
 
 function pageLine(p: PageRecord): string {
   const tags = p.tags.length ? `  ${p.tags.map((t) => `#${t}`).join(" ")}` : "";
-  return `${p.id}  ${p.capturedAt.slice(0, 10)}  v${p.version}/${p.versions}  ${p.site ?? "-"}  ${p.title}${tags}`;
+  return printable(`${p.id}  ${p.capturedAt.slice(0, 10)}  v${p.version}/${p.versions}  ${p.site ?? "-"}  ${p.title}${tags}`);
 }
 
 function openInBrowser(path: string): Promise<string | null> {
@@ -114,6 +115,8 @@ function openInBrowser(path: string): Promise<string | null> {
   });
 }
 
+const isFiltered = (args: ListArgs): boolean => Boolean(args.site ?? args.since ?? args.until) || args.tags.length > 0;
+
 async function libraryCommand(args: LibraryArgs): Promise<number> {
   const lib = openLibrary(resolveLibraryDir(args.library), { settleOnOpen: args.command !== "reindex", mustExist: args.command !== "import" });
   try {
@@ -121,26 +124,26 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
       case "list": {
         const pages = lib.list(args);
         if (args.json) console.log(JSON.stringify(pages, null, 2));
-        else if (!pages.length) console.error(`no pages in ${lib.root}`);
+        else if (!pages.length) console.error(`${isFiltered(args) ? "no pages match" : "no pages"} in ${lib.root}`);
         else for (const p of pages) console.log(pageLine(p));
         return 0;
       }
       case "search": {
         const hits: SearchHit[] = lib.search(args.query, args);
         if (args.json) console.log(JSON.stringify(hits, null, 2));
-        else for (const h of hits) console.log(`${pageLine(h)}\n    ${h.snippet}`);
+        else for (const h of hits) console.log(`${pageLine(h)}\n    ${printable(h.snippet)}`);
         if (!hits.length && !args.json) console.error(`no matches for ${args.query}`);
         return hits.length ? 0 : 1;
       }
       case "tag": {
         const page = args.add.length || args.remove.length ? lib.tag(args.id, args.add, args.remove) : lib.get(args.id);
-        console.log(`${page.id}  ${page.tags.length ? page.tags.join(", ") : "(no tags)"}`);
+        console.log(`${page.id}  ${page.tags.length ? printable(page.tags.join(", ")) : "(no tags)"}`);
         return 0;
       }
       case "open": {
         const page = lib.get(args.id);
         const path = lib.pathOf(page, args.reader ? READER_FILE : undefined);
-        if (!existsSync(path)) throw new QueryError(`${page.id} has no ${basename(path)}`);
+        if (!existsSync(path)) throw new Error(`${page.id} has no ${basename(path)}`);
         if (args.print) console.log(path);
         else {
           const failed = await openInBrowser(path);
@@ -155,8 +158,8 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
       case "reindex": {
         const report = lib.reindex();
         console.log(`indexed ${report.indexed} ${report.indexed === 1 ? "page" : "pages"} in ${lib.root}`);
-        for (const s of report.skipped) console.error(`skipped ${s.dir}: ${s.reason}`);
-        return 0;
+        for (const s of report.skipped) console.error(printable(`skipped ${s.dir}: ${s.reason}`));
+        return report.skipped.length ? 1 : 0;
       }
       case "import": {
         let failed = 0;
@@ -168,10 +171,10 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
           }
           try {
             const page = await lib.importFile(file, { url: args.url, tags: args.tags });
-            console.log(`imported ${file} as ${page.id} (version ${page.version} of ${page.versions}) ${relative(lib.root, lib.pathOf(page, "")) || "."}`);
+            console.log(printable(`imported ${file} as ${page.id} (version ${page.version} of ${page.versions}) ${relative(lib.root, lib.pathOf(page, "")) || "."}`));
           } catch (err) {
             failed++;
-            console.error(`pa: ${file}: ${(err as Error).message}`);
+            console.error(printableLines(`pa: ${file}: ${(err as Error).message}`));
           }
         }
         return failed ? 1 : 0;
@@ -189,7 +192,13 @@ const SAME_STOP_MS = 300;
 async function serve(args: ServeArgs): Promise<number> {
   const root = resolveLibraryDir(args.library);
   const server = await startServer({ library: root, port: args.port });
-  const count = server.library.list().length;
+  let count: number;
+  try {
+    count = server.library.list().length;
+  } catch (err) {
+    await server.close();
+    throw err;
+  }
   console.log(`page-archiver: serving ${root} (${count} ${count === 1 ? "page" : "pages"}) at ${server.url}`);
   console.log(`write token: ${server.token}`);
   if (args.open && !process.env["PA_NO_OPEN"]) {
@@ -219,14 +228,10 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (command === "save") return await save(rest);
     if (command === "serve") return await serve(parseServeArgs(rest));
-    if (LIBRARY_COMMANDS.has(command)) return await libraryCommand(parseLibraryArgs(command as LibraryArgs["command"], rest));
+    if (isLibraryCommand(command)) return await libraryCommand(parseLibraryArgs(command, rest));
   } catch (err) {
-    if (err instanceof UsageError || err instanceof QueryError) {
-      console.error(`pa: ${err.message}`);
-      return 2;
-    }
-    console.error(`pa: ${(err as Error).message}`);
-    return 1;
+    console.error(printableLines(`pa: ${(err as Error).message}`));
+    return err instanceof UsageError || err instanceof QueryError ? 2 : 1;
   }
   console.error(looksLikeUrl(command) ? "pa: a URL is not a command: pa save <url> captures a page" : `pa: unknown command '${command}' (pa help lists them)`);
   return 2;

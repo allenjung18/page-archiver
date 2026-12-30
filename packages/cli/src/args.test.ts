@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError } from "./args.ts";
+import { isLibraryCommand, parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError } from "./args.ts";
 
 const NOTHING_SKIPPED = { skip: { reader: false, mhtml: false, png: false, pdf: false } };
 
@@ -45,7 +45,7 @@ describe("parseSaveArgs", () => {
   });
 
   it("refuses an empty place to write rather than fall through to the default library", () => {
-    for (const flag of ["-o", "-d", "--library", "--profile", "--wait-for"]) {
+    for (const flag of ["-o", "-d", "--library", "--profile", "--wait-for", "--tag", "--dismiss"]) {
       expect(() => parseSaveArgs(["https://a.test/", flag, ""]), flag).toThrow(/needs a value, not an empty string/);
     }
   });
@@ -57,6 +57,10 @@ describe("parseSaveArgs", () => {
 });
 
 describe("parseLibraryArgs", () => {
+  it("knows a library command from any other word", () => {
+    expect(["list", "search", "tag", "open", "reindex", "import", "save", "constructor"].filter(isLibraryCommand)).toEqual(["list", "search", "tag", "open", "reindex", "import"]);
+  });
+
   it("reads list and search with their filters", () => {
     expect(parseLibraryArgs("list", ["--all", "--site", "s", "--tag", "a", "--tag", "b", "--since", "2026-01-01", "--until", "2026-02-01", "--limit", "5", "--json", "--library", "l"])).toEqual({
       command: "list",
@@ -70,6 +74,12 @@ describe("parseLibraryArgs", () => {
       json: true,
     });
     expect(parseLibraryArgs("search", ["fog", "bell", "--raw"])).toEqual({ command: "search", query: "fog bell", raw: true, tags: [], allVersions: false, json: false });
+  });
+
+  it("trims the tags to look for or take off, as stored tags are", () => {
+    expect(parseLibraryArgs("list", ["--tag", " kelp "])).toMatchObject({ tags: ["kelp"] });
+    expect(parseLibraryArgs("search", ["fog", "--tag", " kelp "])).toMatchObject({ tags: ["kelp"] });
+    expect(parseLibraryArgs("tag", ["abcd", "--remove", " kelp "])).toMatchObject({ remove: ["kelp"] });
   });
 
   it("reads tag, open, reindex and import", () => {
@@ -106,6 +116,10 @@ describe("parseLibraryArgs", () => {
       ["reindex", ["--library", ""]],
       ["import", ["a.html", "--library", ""]],
       ["import", ["a.html", "--url", ""]],
+      ["list", ["--tag", ""]],
+      ["list", ["--tag", "kelp", "--tag", "  "]],
+      ["tag", ["abcd", "--remove", ""]],
+      ["import", ["a.html", "--tag", ""]],
     ] as const) {
       expect(() => parseLibraryArgs(command, [...argv]), `${command} ${argv.join(" ")}`).toThrow(/needs a value, not an empty string/);
     }
