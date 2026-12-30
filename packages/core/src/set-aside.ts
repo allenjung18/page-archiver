@@ -1,7 +1,7 @@
 import { FIELD_TAGS, holdsSecretValue, isCustomTag, type Markup } from "@page-archiver/serializer";
 import { allElements, detach, elementsOfTree, getAttr, hasAttr, isElement, isHtml, parseDocument, removeAttr, serializeDocument, setAttr, setText, textOf, type ChildNode, type Element, type ParentNode } from "./dom.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
-import { sanitizeDocument, sanitizeUntilStable, UnsettledHtmlError } from "./sanitize.ts";
+import { sanitizeDocument, sanitizeUntilStable, UnsettledHtmlError, type AlsoClean } from "./sanitize.ts";
 
 export const SET_ASIDE_SRCDOC = `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`;
 
@@ -70,18 +70,28 @@ function secretsOf(el: Element, markup: Markup<ParentNode | ChildNode, Element>)
   return value ? { text } : null;
 }
 
-function clearSecret(el: Element, { text }: { text: boolean }): void {
+function clearSecret(el: Element, { text }: { text: boolean }): boolean {
+  let held = Boolean(getAttr(el, "value")) || (text && textOf(el) !== "");
   removeAttr(el, "value");
   if (text) setText(el, "");
-  if (el.tagName !== "select") return;
+  if (el.tagName !== "select") return held;
   const inside = allElements(el);
-  for (const option of inside) removeAttr(option, "selected");
-  for (const list of [el, ...inside.filter((child) => child.tagName === "optgroup")]) {
-    for (const node of [...list.childNodes]) if (!isElement(node)) detach(node);
+  for (const option of inside) {
+    held ||= hasAttr(option, "selected");
+    removeAttr(option, "selected");
   }
+  for (const list of [el, ...inside.filter((child) => child.tagName === "optgroup")]) {
+    for (const node of [...list.childNodes]) {
+      const shown = "value" in node ? node.value : null;
+      if (isElement(node) || shown?.trim() === "") continue;
+      held ||= shown !== null;
+      detach(node);
+    }
+  }
+  return held;
 }
 
-function secretCleaner(): (el: Element) => void {
+export function secretCleaner(taken: () => void = () => {}): AlsoClean {
   const judged = new Map<ParentNode, Map<Element, { text: boolean }>>();
   const judge = (root: ParentNode): Map<Element, { text: boolean }> => {
     const markup = parsedMarkup(root);
@@ -93,14 +103,14 @@ function secretCleaner(): (el: Element) => void {
     judged.set(root, secrets);
     return secrets;
   };
-  const clean = (el: Element): void => {
+  const clean: AlsoClean = (el, scripts) => {
     const root = rootOf(el);
     const secrets = (judged.get(root) ?? judge(root)).get(el);
-    if (secrets) clearSecret(el, secrets);
+    if (secrets && clearSecret(el, secrets)) taken();
     const kept = getAttr(el, SET_ASIDE_SRCDOC);
     if (kept === null) return;
     const inner = parseDocument(kept);
-    sanitizeDocument(inner, clean);
+    sanitizeDocument(inner, clean, scripts);
     setAttr(el, SET_ASIDE_SRCDOC, serializeDocument(inner));
   };
   return clean;

@@ -97,7 +97,9 @@ function removalOf(el: Element, name: string, value: string): keyof ScriptReport
   return null;
 }
 
-export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => void, scripts = noScripts()): SanitizeReport {
+export type AlsoClean = (el: Element, scripts: ScriptReport) => void;
+
+export function sanitizeDocument(doc: ParentNode, alsoClean?: AlsoClean, scripts = noScripts()): SanitizeReport {
   const report: SanitizeReport = { elements: 0, attributes: 0 };
   for (const el of allElements(doc)) {
     if (!el.parentNode) continue;
@@ -117,7 +119,7 @@ export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => v
       return !removal;
     });
     report.attributes += before - el.attrs.length;
-    alsoClean?.(el);
+    alsoClean?.(el, scripts);
     const srcdoc = getAttr(el, "srcdoc");
     if (srcdoc !== null) {
       const inner = parseDocument(srcdoc);
@@ -131,7 +133,7 @@ export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => v
   return report;
 }
 
-export function sanitizeUntilStable(html: string, alsoClean?: (el: Element) => void): Settled {
+export function sanitizeUntilStable(html: string, alsoClean?: AlsoClean): Settled {
   const removed: SanitizeReport = { elements: 0, attributes: 0 };
   const scripts = noScripts();
   let current = html;

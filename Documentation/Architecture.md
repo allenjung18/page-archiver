@@ -230,7 +230,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   or a card number (`hidesCustomValue`); the
   `value` a page gives a checkbox, a radio button or a button is kept). The rule itself is
   `holdsSecretValue` (`secret.ts`), which reads a field through a `Markup`: the live DOM here, the parsed
-  tree of a `srcdoc` set aside in core's `set-aside.ts`;
+  tree of an imported file or of a `srcdoc` set aside in core's `set-aside.ts`;
   `planScroll` keeps a scrolled box's position, measured on each axis from the edge its content
   starts at (`startsAtEnd`): the right one in a right-to-left box, for one.
 
@@ -508,6 +508,12 @@ stays as written, so that opening the file asks for nothing it did not ask for b
 without a `<base>` keeps its relative links. The warning about removed scripts counts `ScriptReport`
 (`sanitize.ts`): `<script>`, handlers and script URLs; a `data:` document is counted apart, and
 `<noscript>`, `<base>` and hints are not mentioned.
+
+That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
+the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, before anything is stamped or read
+for the reader copy and `meta.json`. It calls back for each field that held a value, and the warning gives that
+count. A secret list loses its `selected` marks, and any text or comment that is not in an option. `sourceSha256`
+is still the hash of the file as it was given, so importing it again is refused.
 
 `capture` and `importHtml` share `makeReader` and `describePage` (`describe.ts`) for the reader copy
 and `meta.json`. A page without a reader view is named by its title: the live page's, or in an

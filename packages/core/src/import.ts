@@ -1,13 +1,14 @@
 import { TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { describePage, documentTitle, makeReader } from "./describe.ts";
-import { rewriteText, serializeDocument, type Document } from "./dom.ts";
+import { parseDocument, rewriteText, serializeDocument, type Document } from "./dom.ts";
 import { FRAME_ATTRIBUTES, resolveByOwnBase } from "./file-base.ts";
 import type { ReaderPageInfo } from "./extras/reader.ts";
 import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeUntilStable, UnsettledHtmlError, type ScriptReport } from "./sanitize.ts";
+import { secretCleaner } from "./set-aside.ts";
 import { canonicalUrl, readStamp, sha256 as hashOf, verifyStamp } from "./stamp.ts";
 
 export interface SingleFileHeader {
@@ -79,11 +80,12 @@ export interface ImportOptions {
 const CSS_VALUE = /(url|image-set)\(/i;
 const NOT_CSS = /^(title|alt|label|summary|placeholder|value|content|href|aria-.*)$/;
 
-function importNotes(header: SavedHeader | null, kept: readonly string[], removed: ScriptReport, source = "a saved file"): { stamped: string[]; warnings: string[] } {
+function importNotes(header: SavedHeader | null, kept: readonly string[], removed: ScriptReport & { secrets: number }, source = "a saved file"): { stamped: string[]; warnings: string[] } {
   const notes: string[] = [];
   if (header?.edited) notes.push("the file does not match its own hash: it was edited or cut short after it was saved");
   if (removed.elements || removed.attributes) notes.push(`removed ${removed.elements} script elements and ${removed.attributes} script attributes`);
   if (removed.documents) notes.push(`removed ${removed.documents} data: documents`);
+  if (removed.secrets) notes.push(`removed the values of ${removed.secrets} secret fields`);
   if (header?.tool === "page-archiver") {
     const stamped = [...new Set([...kept, ...notes])];
     return { stamped, warnings: [...stamped] };
@@ -119,11 +121,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
       (value, name) => {
-        if (FRAME_ATTRIBUTES.includes(name)) {
-          const frame = sanitizeUntilStable(value);
-          for (const kind of ["elements", "attributes", "documents"] as const) scripts[kind] += frame.scripts[kind];
-          return serializeDocument(cleanDocument(frame.doc));
-        }
+        if (FRAME_ATTRIBUTES.includes(name)) return serializeDocument(cleanDocument(parseDocument(value)));
         const link = (NOT_CSS.test(name) && name !== "href" ? dropTextCredentials : dropLinkCredentials)(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
         return name === "style" || (CSS_VALUE.test(link) && !NOT_CSS.test(name)) ? dropCssCredentials(link, hosts) : link;
@@ -132,10 +130,11 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     return page;
   };
   const { html: resolved, base } = resolveByOwnBase(html, { url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) });
-  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolved);
+  let secrets = 0;
+  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolved, secretCleaner(() => secrets++));
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
-  const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], scripts, opts.source);
+  const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], { ...scripts, secrets }, opts.source);
   const { doc, html: archiveHtml, sha256 } = finishArchive(cleaned, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: stamped });
 
   const reader = opts.reader === false ? undefined : readerCopy(archiveHtml, { url: parsed.href, capturedAt }, base, warnings);

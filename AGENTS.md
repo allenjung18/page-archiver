@@ -61,7 +61,8 @@ Known gaps in these rules are in Review.md. Do not add a new one.
    never left as a live URL (exception: item 61). An imported file keeps its own URLs (item 63).
    `ARCHIVE_CSP` covers only an archive opened through `pa serve`, not the file.
 2. **Secrets are never written.** The value of a field `hidesValue` (serializer) matches stays out of
-   the HTML; the pictures and the MHTML copy are made with it hidden, or left out. A page whose own
+   the HTML; the pictures and the MHTML copy are made with it hidden, or left out. `importHtml` (core)
+   takes such values out of a file's markup by the same rule (`holdsSecretValue`). A page whose own
    address has a user name or password is refused. README.md names what cannot be recognised.
 3. **`meta.json` is the truth.** It is written last, so a folder that has one is complete.
    `library.db` is only an index: `pa reindex` rebuilds it from the folders, so nothing may live

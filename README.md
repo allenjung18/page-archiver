@@ -140,7 +140,7 @@ What the serializer freezes from the live page, not the HTML source:
   is not split. A custom element (a hyphen in its name) with one of these hints, or
   with a card number in its `value` attribute, loses that attribute too, in the archive and the MHTML copy,
   but the pictures draw it as it is, and a field inside it is judged by its own hints only.
-  A secret `value` inside an ordinary `<template>` element stays in the archive's HTML.
+  A secret `value` inside an ordinary `<template>` element of the live page stays in the archive's HTML.
   The `value` a page gives a checkbox, a radio button or a
   button is the page's own and is kept. The screenshot, the PDF and the stills of videos show the same fields as
   dots, the way a password field looks: they are restyled while each picture is made and
@@ -261,6 +261,10 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   `import` also takes a user name or password out of the http and https URLs of the page's own host in the file, links and text, share links that hold one included;
   one written in another way (on its own, encoded twice, or without `http:` anywhere but in a
   link, a `srcset` or a URL in CSS) stays.
+- `import` keeps the values of secret fields out of what it stores, by the rule under **State** above, read from the
+  file's markup: in the page, in a frame's `srcdoc`, in one set aside, and in a `<template>` in any of them. A warning
+  says how many fields held one, and never what it was. The file you import is not changed, so it still holds them.
+  A value in an HTML comment, or one the page copied into its text, is not recognised.
 - `save` and `import` refuse a page whose HTML still reads differently after ten rounds of cleaning,
   since a script hidden in it could run when the saved page is opened. Nothing is written.
 - `import` brings in archives page-archiver made, such as the extension's downloads, and pages
