@@ -35,8 +35,36 @@ const pages: Array<[what: string, body: string]> = [
     ),
   ],
   [
+    "a popover centred on the page from inside a shadow root on a placed box",
+    html(
+      `<style>#box { position: relative; margin: 50px 0 0 300px; width: 200px }</style>`,
+      `<div id="box"><template shadowrootmode="open"><style>div { position: absolute; top: 80px }</style><div popover>High water</div></template></div>`,
+      `box.shadowRoot.querySelector("div").showPopover()`,
+    ),
+  ],
+  [
+    "a popover opened over a modal dialog",
+    html(`<style>#y { inset: 20px auto auto 20px; margin: 0 }</style>`, `<dialog id="x">High water</dialog><div id="y" popover="manual">Saved</div>`, `x.showModal(); y.showPopover()`),
+  ],
+  [
+    "a popover form with fields named like DOM members",
+    html(
+      `<style>#x::backdrop { background: rgba(0, 0, 0, 0.5) }</style>`,
+      `<img name="elementFromPoint" alt=""><form id="x" popover><input name="setAttribute"><input name="getAttribute"><input name="parentNode"></form>`,
+      `HTMLElement.prototype.showPopover.call(x)`,
+    ),
+  ],
+  [
+    "a modal dialog with slotted content over another",
+    html(
+      `<style>#y { width: 500px; height: 200px }</style>`,
+      `<div id="host"><template shadowrootmode="open"><dialog id="a"><slot></slot></dialog><dialog id="b" style="width: 500px; height: 200px">Low water</dialog></template><p>High water</p></div>`,
+      `host.shadowRoot.querySelector("#b").showModal(); host.shadowRoot.querySelector("#a").showModal()`,
+    ),
+  ],
+  [
     "a modal dialog with the browser's own style",
-    html(`<style>dialog + p { color: red }</style>`, `<dialog id="x">High water</dialog><p>Low water</p>`, `x.showModal()`),
+    html(`<style>body > * { max-width: 60rem; margin-inline: auto } dialog + p { color: red }</style>`, `<dialog id="x">High water</dialog><p>Low water</p>`, `x.showModal()`),
   ],
   [
     "a modal dialog opened over a later one, its backdrop below the heading",

@@ -32,39 +32,51 @@ function backdropStyle(style: CSSStyleDeclaration): string | null {
   return BACKDROP_STYLES.filter((name) => value(name)).map((name) => `${name}:${value(name)}`).join(";");
 }
 
-function isCovered(el: Element): boolean {
+function parentBox(el: Element): Element | null {
+  const root = nodeProperty(el, "getRootNode").call(el) as Partial<ShadowRoot>;
+  return nodeProperty(el, "assignedSlot") ?? nodeProperty(el, "parentElement") ?? root.host ?? null;
+}
+
+function closestBox(from: Element | null, test: (el: Element) => boolean): Element | null {
+  let box = from;
+  while (box && !test(box)) box = parentBox(box);
+  return box;
+}
+
+function isCovered(el: Element, state: TopLayerState): boolean {
   const { left, top, width, height } = nodeProperty(el, "getBoundingClientRect").call(el);
-  const root = nodeProperty(el, "getRootNode").call(el) as Document | ShadowRoot;
-  const hit = root.elementFromPoint?.(left + width / 2, top + height / 2);
-  return Boolean(hit && !nodeProperty(el, "contains").call(el, hit));
+  const root = nodeProperty(el, "getRootNode").call(el) as Document;
+  const hit = documentValue(root, "elementFromPoint")?.call(root, left + width / 2, top + height / 2) ?? null;
+  if (!hit || closestBox(hit, (box) => box === el)) return false;
+  return state === "modal" || !closestBox(hit, (box) => topLayerState(box) === "modal");
 }
 
 function placeInAncestor(el: Element, style: CSSStyleDeclaration, view: Window): string {
   if (style.position !== "absolute") return "";
-  let box = nodeProperty(el, "parentElement");
-  while (box && view.getComputedStyle(box).position === "static") box = nodeProperty(box, "parentElement");
+  const box = closestBox(parentBox(el), (up) => view.getComputedStyle(up).position !== "static");
   if (!box) return "";
   const edge = nodeProperty(box, "getBoundingClientRect").call(box);
-  const left = parseFloat(style.left) - edge.left - view.scrollX - box.clientLeft + box.scrollLeft;
-  const top = parseFloat(style.top) - edge.top - view.scrollY - box.clientTop + box.scrollTop;
-  return `;inset:auto!important;left:${left}px!important;top:${top}px!important;width:${style.width}!important;height:${style.height}!important`;
+  const left = parseFloat(style.left) - edge.left - view.scrollX - nodeProperty(box, "clientLeft") + nodeProperty(box, "scrollLeft");
+  const top = parseFloat(style.top) - edge.top - view.scrollY - nodeProperty(box, "clientTop") + nodeProperty(box, "scrollTop");
+  const margin = [style.marginTop, style.marginRight, style.marginBottom, style.marginLeft].join(" ");
+  return `;inset:auto!important;left:${left}px!important;top:${top}px!important;width:${style.width}!important;height:${style.height}!important;margin:${margin}!important`;
 }
 
 export function holdTopLayer(live: Element, clone: Element, state: TopLayerState): () => void {
   const view = documentValue(nodeProperty(live, "ownerDocument"), "defaultView");
   const style = view?.getComputedStyle(live);
   const place = view && style ? placeInAncestor(live, style, view) : "";
-  const front = isCovered(live) ? FRONT - 2 : FRONT;
+  const front = isCovered(live, state) ? FRONT - 2 : FRONT;
   const behind = view ? backdropStyle(view.getComputedStyle(live, "::backdrop")) : null;
   return () => {
-    clone.setAttribute(TOP_LAYER_ATTRIBUTE, state);
+    nodeProperty(clone, "setAttribute").call(clone, TOP_LAYER_ATTRIBUTE, state);
     appendStyle(clone, `position:${style?.position ?? "fixed"}!important;z-index:${front}!important${place}`);
     if (behind === null) return;
-    const backdrop = clone.ownerDocument.createElement("page-archiver-backdrop");
-    backdrop.setAttribute("style", `display:block;position:fixed;inset:0;z-index:${front - 1};pointer-events:none;${behind}`);
-    const slot = clone.getAttribute("slot");
+    const backdrop = nodeProperty(clone, "ownerDocument").createElement("page-archiver-backdrop");
+    backdrop.setAttribute("style", `all:initial;display:block;position:fixed;inset:0;z-index:${front - 1};pointer-events:none;${behind}`);
+    const slot = nodeProperty(clone, "getAttribute").call(clone, "slot");
     if (slot !== null) backdrop.setAttribute("slot", slot);
-    clone.parentNode?.append(backdrop);
+    nodeProperty(clone, "parentNode")?.appendChild(backdrop);
   };
 }
 
