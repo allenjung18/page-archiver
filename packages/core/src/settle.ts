@@ -102,7 +102,7 @@ export async function settle(page: Page, network: NetworkTracker, opts: SettleOp
       warnings.push(`--dismiss ${selector} could not be clicked`);
     }
   }
-  if (opts.dismissDefaults !== false && (await dismissConsent(page)).length) await idle("after dismissing consent");
+  if (opts.dismissDefaults !== false && (await dismissConsent(page, (m) => warnings.push(m))).length) await idle("after dismissing consent");
 
   const steps = await page.evaluate(
     async ({ maxSteps }) => {

@@ -131,7 +131,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   drawing operators); what `meta.json` says of a page with no title and no article that redirected to
   another host, or left for `about:blank`.
 - **`looping.spec.ts`**: a page whose script loops for ever, at six moments of a capture, ends it with
-  one plain error, no folder and no open page; one that starts to loop as its picture is made loses only
+  one plain error, no folder and no open page; one that only loads too slowly keeps its load error; one that starts to loop as its picture is made loses only
   the picture.
 - **`library.spec.ts`**: every capture fixture saved with `pa save` and the SingleFile saves
   brought in with `pa import`, then search, a rebuilt index, versions, tags and `pa open`. Every

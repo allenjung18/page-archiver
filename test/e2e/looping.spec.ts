@@ -15,6 +15,7 @@ let go: ServerResponse | undefined;
 const server = createServer((req, res) => {
   if (req.url === "/go") go = res;
   else if (req.url === "/late.png") go?.end();
+  else if (req.url === "/never.png") return;
   else res.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html><title>Busy</title><p>Text.</p>${html}`);
 });
 
@@ -45,6 +46,11 @@ for (const [when, body, timeoutMs, deadlineMs] of [
     expect(browser.contexts()).toHaveLength(0);
   });
 }
+
+test("a page that answers but does not finish loading in time is not said to loop", async ({ browser }) => {
+  html = '<img src="/never.png">';
+  await expect(capture(origin, { browser, timeoutMs: 1_000 })).rejects.toThrow(/^page\.goto: Timeout 1000ms exceeded/);
+});
 
 test("a page that starts to loop as its picture is made loses the picture, not the archive", async ({ browser }) => {
   html = `<input type="password">${watch("input")}`;

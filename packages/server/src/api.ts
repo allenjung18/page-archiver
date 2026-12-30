@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { pageUrl, RefusedUrlError, summarizeWarnings } from "@page-archiver/core";
+import { pageUrl, RefusedUrlError, STOPPED, summarizeWarnings } from "@page-archiver/core";
 import { AlreadySavedError, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
@@ -126,6 +126,12 @@ function sameToken(given: string, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+function failureAnswer(message: string): string {
+  if (message === STOPPED) return STOPPED;
+  const notLoaded = /^page\.goto: (?:net::)?(ERR_[A-Z0-9_]+|Timeout \d+ms exceeded|Download is starting)/.exec(message)?.[1];
+  return notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}`;
+}
+
 export function createApp(opts: AppOptions): Hono {
   const { library: lib, token } = opts;
   const uiDir = opts.uiDir ?? DEFAULT_UI_DIR;
@@ -145,8 +151,7 @@ export function createApp(opts: AppOptions): Hono {
       const tagging = err.cause instanceof LibraryError ? TO_DO[err.cause.kind].answer : `tagging it failed: ${SEE_OUTPUT}`;
       return c.json({ error: `already in the library as ${err.id}; ${tagging}` }, 409);
     }
-    const notLoaded = /^page\.goto: (?:net::)?(ERR_[A-Z0-9_]+|Timeout \d+ms exceeded|Download is starting)/.exec(err.message)?.[1];
-    return c.json({ error: notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}` }, 500);
+    return c.json({ error: failureAnswer(err.message) }, 500);
   });
 
   app.use("*", async (c, next) => {

@@ -33,7 +33,7 @@ export async function answers(frame: Answering): Promise<boolean> {
   return answered;
 }
 
-export function whileAnswering<T>(frame: Answering, work: () => Promise<T>, deadlineMs: number): Promise<T> {
+export function whileAnswering<T>(frame: Answering, work: (wanted: () => boolean) => Promise<T>, deadlineMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
   const lost = new Promise<never>((_, reject) => {
@@ -48,14 +48,14 @@ export function whileAnswering<T>(frame: Answering, work: () => Promise<T>, dead
     };
     ask();
   });
-  return Promise.race([work(), lost]).finally(() => {
+  return Promise.race([work(() => !over), lost]).finally(() => {
     over = true;
     clearTimeout(timer);
   });
 }
 
-export function inFrame<T>(page: Page, frame: Frame, work: () => Promise<T>): Promise<T> {
-  return frame === page.mainFrame() ? work() : whileAnswering(frame, work, FRAME_DEADLINE_MS);
+export function inFrame<T>(page: Page, frame: Frame, work: (wanted: () => boolean) => Promise<T>): Promise<T> {
+  return frame === page.mainFrame() ? work(() => true) : whileAnswering(frame, work, FRAME_DEADLINE_MS);
 }
 
 export async function* answeringFrames(page: Page): AsyncGenerator<Frame> {

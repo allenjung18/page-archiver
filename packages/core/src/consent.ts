@@ -1,5 +1,5 @@
 import type { Frame, Page } from "playwright";
-import { answeringFrames, inFrame } from "./answers.ts";
+import { answeringFrames, FRAME_DEADLINE_MS, inFrame } from "./answers.ts";
 
 export const DEFAULT_DISMISS_SELECTORS: readonly string[] = [
   "#onetrust-reject-all-handler",
@@ -31,11 +31,12 @@ export const DEFAULT_DISMISS_SELECTORS: readonly string[] = [
 
 const AFTER_CLICK_MS = 400;
 
-async function dismissIn(frame: Frame, selectors: readonly string[]): Promise<string | undefined> {
+async function dismissIn(frame: Frame, selectors: readonly string[], wanted: () => boolean): Promise<string | undefined> {
   for (const selector of selectors) {
     try {
       const target = frame.locator(selector).first();
       if (!(await target.isVisible())) continue;
+      if (!wanted()) return undefined;
       await target.click({ timeout: 2_000 });
       await frame.page().waitForTimeout(AFTER_CLICK_MS);
       return selector;
@@ -46,10 +47,12 @@ async function dismissIn(frame: Frame, selectors: readonly string[]): Promise<st
   return undefined;
 }
 
-export async function dismissConsent(page: Page, selectors: readonly string[] = DEFAULT_DISMISS_SELECTORS): Promise<string[]> {
+export async function dismissConsent(page: Page, warn: (message: string) => void, selectors: readonly string[] = DEFAULT_DISMISS_SELECTORS): Promise<string[]> {
   const clicked: string[] = [];
   for await (const frame of answeringFrames(page)) {
-    const selector = await inFrame(page, frame, () => dismissIn(frame, selectors)).catch(() => undefined);
+    const selector = await inFrame(page, frame, (wanted) => dismissIn(frame, selectors, wanted)).catch(() => {
+      warn(`frame ${frame.url()}: did not answer within ${FRAME_DEADLINE_MS / 1000} s; its consent buttons were passed over`);
+    });
     if (selector) clicked.push(selector);
   }
   return clicked;

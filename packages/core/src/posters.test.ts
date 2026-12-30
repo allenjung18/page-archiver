@@ -34,15 +34,18 @@ it("passes over a frame that stops answering between its videos", async () => {
   vi.useFakeTimers();
   const seen: string[] = [];
   let silent = false;
+  let wake: (visible: boolean) => void = () => undefined;
   const never = () => new Promise<never>(() => undefined);
   const stuck = {
     isDetached: () => false,
     evaluate: () => (silent ? never() : Promise.resolve(0)),
-    locator: () => ({ evaluateAll: async () => 1, nth: () => ({ isVisible: () => ((silent = true), never()) }) }),
+    locator: () => ({ evaluateAll: async () => 2, nth: (i: number) => ({ isVisible: () => (seen.push(`stuck ${i}`), (silent = true), new Promise((resolve) => (wake = resolve))) }) }),
   } as unknown as Frame;
   const last = frame(Promise.resolve(1), () => seen.push("last"));
   const done = capturePosterFrames({ frames: () => [stuck, last], mainFrame: () => null } as unknown as Page, () => undefined);
   await vi.advanceTimersByTimeAsync(3 * FRAME_DEADLINE_MS);
   expect(await done).toBe(0);
-  expect(seen).toEqual(["last"]);
+  wake(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toEqual(["stuck 0", "last"]);
 });

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FRAME_DEADLINE_MS } from "./answers.ts";
 import { createRecorder, type ResponseLike, type ResponseSource } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
@@ -127,18 +127,30 @@ describe("recorder", () => {
     expect(await rec.get("http://a.test/gone")).toMatchObject({ kind: "unusable", refetch: true });
   });
 
-  it("marks a body that never comes as refetchable", async () => {
-    vi.useFakeTimers();
-    try {
+  describe("reading a body that is not there yet", () => {
+    const LATE_MS = 9 * FRAME_DEADLINE_MS;
+    const main = {};
+    const never = () => new Promise<never>(() => undefined);
+    const late = () => new Promise<Buffer>((resolve) => setTimeout(() => resolve(Buffer.from("late")), LATE_MS));
+    const child = (evaluate: () => Promise<unknown>) => ({ evaluate, page: () => ({ mainFrame: () => main }) });
+    Object.assign(main, child(never));
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it.each([
+      ["waits while its frame answers", () => child(async () => 0), late, { kind: "hit" }],
+      ["fetches it again when its frame has gone silent", () => child(never), never, { kind: "unusable", refetch: true }],
+      ["leaves the page's own frame to the page's limit", () => main, late, { kind: "hit" }],
+      ["waits when it has no frame", () => { throw new Error("Service Worker requests do not have an associated frame."); }, late, { kind: "hit" }],
+    ])("%s", async (_, frame, body, expected) => {
       const { page, emit } = fakePage();
       const rec = createRecorder(page);
-      emit({ ...response("http://a.test/held"), body: () => new Promise(() => {}) });
+      emit({ ...response("http://a.test/held"), frame: frame as NonNullable<ResponseLike["frame"]>, body });
       const got = rec.get("http://a.test/held");
-      await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
-      expect(await got).toMatchObject({ kind: "unusable", refetch: true });
-    } finally {
-      vi.useRealTimers();
-    }
+      await vi.advanceTimersByTimeAsync(LATE_MS);
+      expect(await got).toMatchObject(expected);
+    });
   });
 
   it("stops recording after stop()", async () => {

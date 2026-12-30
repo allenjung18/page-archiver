@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answeringFrames, answers, FRAME_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
+import { answeringFrames, answers, FRAME_DEADLINE_MS, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
 
 const never = () => new Promise<unknown>(() => undefined);
 
@@ -36,6 +36,10 @@ describe("answers", () => {
 
 describe("whileAnswering", () => {
   const LIMIT = 3000;
+
+  it("allows a page a minute of silence", () => {
+    expect(PAGE_DEADLINE_MS).toBe(60_000);
+  });
 
   it.each([
     ["answers", async () => 0],

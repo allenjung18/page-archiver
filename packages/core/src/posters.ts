@@ -63,12 +63,12 @@ async function posterFrame(frame: Frame, i: number, warn: (message: string) => v
 
 export async function capturePosterFrames(page: Page, warn: (message: string) => void): Promise<number> {
   let done = 0;
-  const posterFrames = async (frame: Frame) => {
+  const posterFrames = async (frame: Frame, wanted: () => boolean) => {
     const count = await (frame === page.mainFrame() ? videosReady(frame) : inTime(videosReady(frame), FRAME_DEADLINE_MS));
-    for (let i = 0; i < count && done < MAX_POSTER_FRAMES; i++) if (await posterFrame(frame, i, warn)) done++;
+    for (let i = 0; i < count && wanted() && done < MAX_POSTER_FRAMES; i++) if (await posterFrame(frame, i, warn)) done++;
   };
   for await (const frame of answeringFrames(page)) {
-    if (!frame.isDetached()) await inFrame(page, frame, () => posterFrames(frame)).catch(() => undefined);
+    if (!frame.isDetached()) await inFrame(page, frame, (wanted) => posterFrames(frame, wanted)).catch(() => undefined);
   }
   return done;
 }

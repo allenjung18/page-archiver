@@ -1,4 +1,5 @@
-import { FRAME_DEADLINE_MS, inTime } from "./answers.ts";
+import type { Frame } from "playwright";
+import { FRAME_DEADLINE_MS, whileAnswering } from "./answers.ts";
 
 export const MB = 1024 * 1024;
 export const DEFAULT_RESOURCE_CAP = 25 * MB;
@@ -9,6 +10,7 @@ export interface ResponseLike {
   status(): number;
   headers(): Record<string, string>;
   body(): Promise<Buffer>;
+  frame?(): Frame;
   request(): { redirectedFrom(): { url(): string; redirectedFrom(): unknown } | null };
 }
 
@@ -85,7 +87,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       }
       let bytes: Buffer;
       try {
-        bytes = await inTime(entry.response.body(), FRAME_DEADLINE_MS);
+        bytes = await bodyOf(entry.response);
       } catch (err) {
         return { kind: "unusable", url, reason: `body unavailable: ${(err as Error).message.split("\n")[0]}`, refetch: true };
       }
@@ -111,6 +113,20 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     bytesRead: () => total,
     stop: () => void page.off("response", onResponse),
   };
+}
+
+function childFrameOf(response: ResponseLike): Frame | undefined {
+  try {
+    const frame = response.frame?.();
+    return frame === frame?.page().mainFrame() ? undefined : frame;
+  } catch {
+    return undefined;
+  }
+}
+
+function bodyOf(response: ResponseLike): Promise<Buffer> {
+  const frame = childFrameOf(response);
+  return frame ? whileAnswering(frame, () => response.body(), FRAME_DEADLINE_MS) : response.body();
 }
 
 function ok(status: number): boolean {

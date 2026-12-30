@@ -45,8 +45,7 @@ Steps 2 to 7 run inside `whileAnswering` (`answers.ts`), which asks the page for
 `PAGE_DEADLINE_MS` (60 s) at a stretch, the capture fails with `STOPPED`, writes nothing and closes the
 browser; a page that is only slow answers in between, so it is not cut off. A frame in the page's own process stops the
 page too. A page that does not load in time fails with `STOPPED` too when it also gives no answer within
-`FRAME_DEADLINE_MS`. A recorded body that a frame in a process of its own holds back that long is fetched
-again. The extras (8) have limits of their own and cost only the copy.
+`FRAME_DEADLINE_MS`. The extras (8) have limits of their own and cost only the copy.
 
 1. **Launch.** `openBrowser` (`browser.ts`): Chromium at `VIEWPORT` 1280x900, device scale 1,
    `bypassCSP: true` (`contextOptions`) so the serializer runs on pages with a strict CSP. A
@@ -55,7 +54,8 @@ again. The extras (8) have limits of their own and cost only the copy.
 2. **Record.** `createRecorder` (`recorder.ts`) notes the status and MIME type of every response
    as it arrives and reads bodies lazily, when the archive asks. A body over
    `DEFAULT_RESOURCE_CAP` (25 MB), or past `DEFAULT_TOTAL_CAP` (200 MB) for the page, is not
-   used. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
+   used. A body is waited for as long as the child frame that asked for it answers; one held back by a frame that goes silent for
+   `FRAME_DEADLINE_MS` is fetched again. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
 3. **Load and settle.** `page.goto(…, { waitUntil: "load" })` (60 s default, `timeoutMs`), then
    `settle` (`settle.ts`): wait for the network to be idle (`IDLE_QUIET_MS` 500 ms with nothing
    in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
@@ -65,7 +65,7 @@ again. The extras (8) have limits of their own and cost only the copy.
    (`answers.ts`), such as a `loading="lazy"` one far down the page or one whose server never
    replies, is waited for `FRAME_DEADLINE_MS` (5 s), all the frames at the same time, and then
    passed over at once in this step and the next two until it does answer (one that goes silent while its buttons or its videos are
-   worked on is given up after the same time, `inFrame`); the MHTML copy, the
+   worked on is given up after the same time, `inFrame`, clicks nothing more and, for its buttons, is a warning); the MHTML copy, the
    screenshot and the PDF (step 8) each wait for it again and are dropped. Then a scroll to the bottom in
    viewport steps (at most `MAX_SCROLL_STEPS`, 60), idle again, back to the top,
    `document.fonts.ready` (at most `FONTS_CAP_MS`, 5 s: a web font that starts loading after

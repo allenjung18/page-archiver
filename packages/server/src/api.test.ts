@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { importHtml, RefusedUrlError } from "@page-archiver/core";
+import { importHtml, RefusedUrlError, STOPPED } from "@page-archiver/core";
 import { AlreadySavedError, LibraryError, openLibrary, type Library, type LibraryErrorKind, type PageRecord } from "@page-archiver/library";
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
 import { startServer, type RunningServer } from "./index.ts";
@@ -303,6 +303,7 @@ describe("an error the server did not expect", () => {
     { name: "a page that cannot be reached", message: `page.goto: net::ERR_CONNECTION_REFUSED at https://new.example/\n  - log in ${SECRET_PATH}`, answer: "the page could not be loaded: ERR_CONNECTION_REFUSED" },
     { name: "a page whose error code has a digit", message: "page.goto: net::ERR_HTTP2_PROTOCOL_ERROR at https://new.example/", answer: "the page could not be loaded: ERR_HTTP2_PROTOCOL_ERROR" },
     { name: "a page that is too slow, at a URL that names a code", message: 'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "https://new.example/?q=page.goto: net::ERR_FAKE"', answer: "the page could not be loaded: Timeout 60000ms exceeded" },
+    { name: "a page that stopped answering", message: STOPPED, answer: STOPPED },
     { name: "a URL that starts a download", message: "page.goto: Download is starting\nCall log:", answer: "the page could not be loaded: Download is starting" },
     { name: "a step after the page load that is too slow", message: "page.screenshot: Timeout 30000ms exceeded.", answer: FIXED },
     { name: "a file whose name holds a code", message: `ENOENT: no such file, open '${SECRET_PATH}/page.goto: net::ERR_FAKE'`, answer: FIXED },
