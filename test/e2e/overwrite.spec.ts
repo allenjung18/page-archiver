@@ -18,7 +18,8 @@ const contents = (dir: string) => Object.fromEntries(readdirSync(dir).map((name)
 
 test("a page that now answers with an HTTP error does not replace its earlier save, and is saved where there is none", async () => {
   let status = 200;
-  const server = createServer((_, res) => res.writeHead(status, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title><p>Answer ${status}.</p>`));
+  const hides = "<script>performance.getEntriesByType = () => []</script>";
+  const server = createServer((_, res) => res.writeHead(status, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title><p>Answer ${status}.</p>${status === 404 ? hides : ""}`));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`;
   const dir = test.info().outputPath("capture");
@@ -47,7 +48,8 @@ test("a page that moves to an HTTP error once it is open does not replace its ea
   const server = createServer((req, res) => {
     const kelp = req.url === "/kelp";
     const move = '<script>addEventListener("load", () => setTimeout(() => location.replace("/gone"), 50))</script>';
-    res.writeHead(kelp ? 200 : 404, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title><p>Kelp.</p>${kelp && moves ? move : ""}`);
+    const gone = req.url === "/gone";
+    res.writeHead(gone ? 404 : 200, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title><p>Kelp.</p>${kelp && moves ? move : ""}${gone ? '<iframe src="/frame"></iframe>' : ""}`);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`;
@@ -79,6 +81,32 @@ test("a page that first answers with an HTTP error and then loads replaces its e
   try {
     expect(await save(`http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`, "-o", out)).toMatchObject({ code: 0 });
     expect(readFileSync(out, "utf8")).toContain("Whole kelp.");
+  } finally {
+    server.close();
+  }
+});
+
+test("an error page that reloads into a good one while its frames are read does not replace its earlier save", async () => {
+  let answers = 0;
+  const server = createServer((req, res) => {
+    const frame = req.url === "/frame";
+    const status = frame || answers++ ? 200 : 503;
+    const busy = "<script>onmessage = () => { const end = Date.now() + 2000; while (Date.now() < end); }</script><p>Frame.</p>";
+    const reload = `<iframe src="http://localhost:${(server.address() as AddressInfo).port}/frame"></iframe><script>
+      const frame = document.querySelector("iframe");
+      new MutationObserver(() => { frame.contentWindow.postMessage("", "*"); setTimeout(() => location.reload(), 300); }).observe(frame, { attributes: true });
+    </script>`;
+    res.writeHead(status, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title>${frame ? busy : status === 503 ? reload : "<p>Whole kelp.</p>"}`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const out = test.info().outputPath("kelp.html");
+  writeFileSync(out, "earlier");
+  try {
+    const { code, stderr } = await save(`http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`, "-o", out);
+    expect(stderr).toContain("not saved: the page answered HTTP 503");
+    expect(code).toBe(1);
+    expect(answers).toBe(2);
+    expect(readFileSync(out, "utf8")).toBe("earlier");
   } finally {
     server.close();
   }

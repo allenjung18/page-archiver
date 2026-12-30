@@ -159,13 +159,21 @@ async function openAndSettle(page: Page, url: string, bundle: string, opts: Capt
 }
 
 async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, opts: CaptureOptions, output: Output): Promise<FrameCapture> {
-  const script = `(() => { ${bundle}\n; return PageArchiverSerializer.snapshot({}); })()`;
-  const tree = await snapshotFrames(page.mainFrame(), (f: Frame) => f.evaluate(script) as Promise<Snapshot>, {
+  const script = `(() => { ${bundle}\n;
+    const answered = () => { try { return performance.getEntriesByType("navigation")[0].responseStatus; } catch { return 0; } };
+    return [PageArchiverSerializer.snapshot({}), answered()];
+  })()`;
+  let shown = 0;
+  const read = async (f: Frame) => {
+    const [snap, answered] = await f.evaluate<[Snapshot, number]>(script);
+    if (f === page.mainFrame()) shown = answered;
+    return snap;
+  };
+  const tree = await snapshotFrames(page.mainFrame(), read, {
     maxDepth: opts.maxFrameDepth ?? MAX_FRAME_DEPTH,
     warn: (m) => warnings.push(m),
   });
   refuseEnd(tree.url, opts.server);
-  const shown = await page.evaluate(() => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.responseStatus ?? 0).catch(() => 0);
   output.answered(shown || status);
   if (shown >= 400 && shown !== status) warnings.push(`the page moved to one that answered HTTP ${shown}`);
   return tree;
