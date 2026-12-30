@@ -32,7 +32,8 @@ saves in a local, searchable library. Start here, then read only the part you ne
 - The reader UI imports only types from library and server: it runs in a browser.
 - What `portable.ts` exports is bundled into a service worker: no Playwright, and nothing from
   Node but `node:crypto`, which the extension's build replaces.
-- `fixtures/` holds the test pages and their server; `test/` the end-to-end, oracle and smoke runs.
+- `fixtures/`: test pages and their server; `test/`: end-to-end, oracle and smoke runs, and
+  `killed-save/`, the process a library test kills.
 
 ## Commands
 
