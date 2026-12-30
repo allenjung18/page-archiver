@@ -199,7 +199,8 @@ element that was not in that place as the clone was made, or one tree ends befor
 `inlineDocument` (`inline/html.ts`) walks the document; the parts it calls are in files of their own:
 `inline/css.ts` (stylesheets), `inline/css-scan.ts` (reading CSS text, nothing fetched),
 `inline/sprites.ts` (SVG references to other files), `inline/animation.ts` (SVG animations),
-`inline/media.ts` (video and audio) and `inline/links.ts` (absolute URLs and what is set aside).
+`inline/media.ts` (video and audio), `inline/links.ts` (absolute URLs and what is set aside) and
+`inline/remote.ts` (the last check that nothing remote is left, "Sanitizing" below).
 `inline/sprites.ts` inlines what it copied through `SpriteState.inlineElements`, which
 `inlineDocument` sets, so it does not import `inline/html.ts`.
 
@@ -260,7 +261,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   `X-Content-Type-Options: nosniff`, whose body Chromium's ORB blocks, so the recorder holds no
   bytes for it), stays a live URL, and an archive opened from
   disk with no CSP fetches it if that value ever applies; served by the library, the CSP refuses it.
-- `img src` (with `srcset`, `sizes`, `loading` removed), `input type=image`, `video poster`,
+- `img src` (with `srcset`, `sizes`, `loading` removed, and `srcset` and `sizes` of a `<source>` too), `input type=image`, `video poster`,
   SVG `<image>`/`<feImage>` `href`, and `background` become `data:` URIs (`inlineAttr`); one that
   cannot be had is set aside and reported.
 - **Set aside**: a resource the capture cannot have (an HTTP error, a cap) never stays a
@@ -283,6 +284,10 @@ element that was not in that place as the clone was made, or one tree ends befor
   as the fetch did) followed by a `/* page-archiver unfetched: <url> */` comment (`unfetchedNote`),
   and an `@import` becomes a `/* page-archiver unfetched @import: <url> */` comment. Each one's
   warning ends `; set aside`.
+- **The type of a `data:` URI** (`effectiveMime`, `inline/datauri.ts`) is the response's
+  `Content-Type` only when it is written as a type (`MIME_TYPE`); any other text, a quote in it for
+  one, counts as no type and the bytes are read instead, so a server cannot end the string or the
+  attribute the URI stands in.
 - **`<object>` and `<embed>`** (`inlineEmbedded`): an image in one (`object data`, `embed src`,
   by its declared `type` or the response's) becomes an `<img>` of it as a `data:` URI in the
   element's place, keeping its other attributes, so it takes the page's `img` rules. Anything else
@@ -319,7 +324,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   `href` (`xlink:href` too) or one of `SVG_REF_ATTRIBUTES` or `SVG_IMAGE_ATTRIBUTES`, every value
   it writes (`to`, `from`, `by`, and each of `values`, split at every `;` as Chromium splits it) is
   made what that attribute itself is made. For an `href` that depends on the element animated
-  (the one the animation's `href="#id"` names, else its parent): an `<image>` or `<feImage>`'s
+  (the one the animation's `href="#id"` names in its own tree, the page's or one shadow root's, else its parent): an `<image>` or `<feImage>`'s
   image becomes a `data:` URI, a `<use>`'s element is copied in and the value is the copy's `#id`,
   an `<a>`'s link is made absolute, and any other element's (or no element's) is set aside with a
   warning. A `url()` value is inlined or copied in as the attribute's is. In a `values` list a
@@ -391,6 +396,15 @@ settle too. After `MAX_SANITIZE_PASSES` the save is refused with an `UnsettledHt
 anything is written; a reader copy
 that does not settle is left out, and a sprite is set aside, with a warning. `sanitizeHtml` is the same over a string, and makes the reader copy. The MHTML
 copy is Chromium's own and is not cleaned: Chromium runs no script in an MHTML file.
+
+In `finishArchive` a capture's passes also run `setRemoteAside` (`inline/remote.ts`) on every
+element: an absolute `http(s)` URL still in a place the browser loads by itself (an `img`, frame,
+media, SVG image or stylesheet or icon link attribute, a `srcset`, a `background`, CSS in a
+`<style>`, a `style` or an SVG attribute, a value an animation writes) is set aside as above. The
+inlining leaves none it knows of, so this catches what it missed or what only a second parse shows.
+It adds no warning, as the stamp that lists them is already written. Links, text, metadata, other
+`data-` attributes and the strings of item 61 (Review.md) stay. An imported file keeps its URLs
+(item 63), so `importHtml` does not pass it.
 
 Three harmless things would settle late or never: the parser drops a line break right after `<pre>`,
 `<textarea>` and `<listing>`, so `serializeDocument` writes one more where the text starts with one;

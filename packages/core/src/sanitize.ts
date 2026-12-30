@@ -71,7 +71,7 @@ function unnestForms(form: Element): void {
   }
 }
 
-export function sanitizeDocument(doc: ParentNode): SanitizeReport {
+export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => void): SanitizeReport {
   const report: SanitizeReport = { elements: 0, attributes: 0 };
   for (const el of allElements(doc)) {
     if (!el.parentNode) continue;
@@ -96,10 +96,11 @@ export function sanitizeDocument(doc: ParentNode): SanitizeReport {
       return true;
     });
     report.attributes += before - el.attrs.length;
+    alsoClean?.(el);
     const srcdoc = getAttr(el, "srcdoc");
     if (srcdoc !== null) {
       const inner = parseDocument(srcdoc);
-      const r = sanitizeDocument(inner);
+      const r = sanitizeDocument(inner, alsoClean);
       report.elements += r.elements;
       report.attributes += r.attributes;
       removeAttr(el, "srcdoc");
@@ -109,12 +110,12 @@ export function sanitizeDocument(doc: ParentNode): SanitizeReport {
   return report;
 }
 
-export function sanitizeUntilStable(html: string): Settled {
+export function sanitizeUntilStable(html: string, alsoClean?: (el: Element) => void): Settled {
   const removed: SanitizeReport = { elements: 0, attributes: 0 };
   let current = html;
   for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass++) {
     const doc = parseDocument(current);
-    const { elements, attributes } = sanitizeDocument(doc);
+    const { elements, attributes } = sanitizeDocument(doc, alsoClean);
     removed.elements += elements;
     removed.attributes += attributes;
     const next = serializeDocument(doc);

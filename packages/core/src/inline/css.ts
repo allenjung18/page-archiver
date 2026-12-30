@@ -94,20 +94,40 @@ function unescapeImportName(at: AtRule): void {
   at.raws.afterName = " ";
 }
 
-export async function inlineUrls(
-  text: string,
-  base: string,
-  ctx: CssContext,
-  unfetched: (url: string, index: number) => string = (url) => `${UNFETCHED_URL} /*${unfetchedNote("", url)}*/`,
-  dataUri: (bytes: Uint8Array, mime: string) => string = toDataUri,
-): Promise<string> {
-  if (!hasCssRefs(text)) return text;
+function cssUrls(text: string): CssRef[] {
   const all = [...urlTokens(text), ...(/image-set\(|\\/i.test(text) ? imageSetStrings(text) : [])].sort((a, b) => a.index - b.index);
   const refs: CssRef[] = [];
   for (const r of all) {
     const prev = refs.at(-1);
     if (!prev || r.index >= prev.index + prev.length) refs.push(r);
   }
+  return refs;
+}
+
+const unfetchedUrl = (url: string) => `${UNFETCHED_URL} /*${unfetchedNote("", url)}*/`;
+
+export function setUrlsAside(css: string, base: string): string {
+  if (!hasCssRefs(css)) return css;
+  let out = "";
+  let last = 0;
+  for (const r of cssUrls(css)) {
+    const url = resolveCssUrl(r.raw, base);
+    if (!url) continue;
+    out += css.slice(last, r.index) + unfetchedUrl(url);
+    last = r.index + r.length;
+  }
+  return out + css.slice(last);
+}
+
+export async function inlineUrls(
+  text: string,
+  base: string,
+  ctx: CssContext,
+  unfetched: (url: string, index: number) => string = unfetchedUrl,
+  dataUri: (bytes: Uint8Array, mime: string) => string = toDataUri,
+): Promise<string> {
+  if (!hasCssRefs(text)) return text;
+  const refs = cssUrls(text);
   const replacements = await Promise.all(
     refs.map(async (r) => {
       const url = resolveCssUrl(r.raw, base);
@@ -169,7 +189,7 @@ function decode(bytes: Uint8Array): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-function setImportsAside(css: string, sheetUrl: string): string {
+export function setImportsAside(css: string, sheetUrl: string): string {
   let out = "";
   let last = 0;
   let i = 0;

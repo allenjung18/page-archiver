@@ -6,6 +6,7 @@ import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
 import { createFontFilter } from "./inline/fonts.ts";
 import { inlineDocument } from "./inline/html.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
+import { setRemoteAside } from "./inline/remote.ts";
 import type { Resolver } from "./resources.ts";
 import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
 import { canonicalUrl } from "./stamp.ts";
@@ -90,6 +91,6 @@ export async function assemble(opts: AssembleOptions): Promise<Assembled> {
   if (tooBig) all.push(tooBig);
   const summary = summarizeWarnings(all);
   const canonical = canonicalUrl(doc);
-  const finished = finishArchive(doc, { sourceUrl: opts.sourceUrl, canonicalUrl: canonical, capturedAt: opts.capturedAt, captureId: opts.captureId, toolVersion: TOOL_VERSION, warnings: summary });
+  const finished = finishArchive(doc, { sourceUrl: opts.sourceUrl, canonicalUrl: canonical, capturedAt: opts.capturedAt, captureId: opts.captureId, toolVersion: TOOL_VERSION, warnings: summary }, setRemoteAside);
   return { ...finished, canonicalUrl: canonical, warnings: all, summary, built };
 }
