@@ -116,7 +116,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   `securitypolicyviolation` event is collected. Before its full-page screenshot it waits for
   fonts and decodes every image, so an image the archive has is never photographed blank.
 - **`reparsed-script.spec.ts`**: markup that turns into a script when it is parsed again, in a captured
-  page, an imported file and a frame of each, opened from disk: no script runs. A page whose markup
+  page, an imported file and a frame of each, opened from disk: no script runs, and a captured page
+  does not fetch a picture that appears that way. A page whose markup
   never settles is refused and leaves no folder.
 - **`offline-harness.spec.ts`** proves that harness can see what the offline spec asserts is
   absent: a network request, a CSP violation, a script, and a request Chromium makes only from a

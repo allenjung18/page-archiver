@@ -11,7 +11,7 @@ const FIRST_LINE_BREAK_DROPPED = new Set(["pre", "textarea", "listing"]);
 function serializeTree(root: Document | T.DocumentFragment): string {
   const texts: T.TextNode[] = [];
   for (const el of allElements(root)) {
-    if (el.namespaceURI !== html5.NS.HTML || !FIRST_LINE_BREAK_DROPPED.has(el.tagName)) continue;
+    if (!isHtml(el) || !FIRST_LINE_BREAK_DROPPED.has(el.tagName)) continue;
     const first = el.childNodes[0];
     if (first?.nodeName === "#text" && (first as T.TextNode).value.startsWith("\n")) texts.push(first as T.TextNode);
   }
@@ -85,6 +85,8 @@ export function removeAttr(el: Element, name: string): void {
 export function tokens(el: Element, name: string): string[] {
   return (getAttr(el, name) ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 }
+
+export const isHtml = (el: Element): boolean => el.namespaceURI === html5.NS.HTML;
 
 export function renameElement(el: Element, tagName: string): void {
   el.tagName = tagName;

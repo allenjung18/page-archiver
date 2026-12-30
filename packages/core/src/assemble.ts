@@ -1,13 +1,13 @@
 import { TOOL_VERSION } from "./archive.ts";
 import { utf8Length } from "./bytes.ts";
-import { allElements, getAttr, parseDocument, removeAttr, serializeDocument, setAttr, type Document } from "./dom.ts";
+import { allElements, getAttr, removeAttr, serializeDocument, setAttr, type Document } from "./dom.ts";
 import { finishArchive } from "./finish.ts";
 import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
 import { createFontFilter } from "./inline/fonts.ts";
 import { inlineDocument } from "./inline/html.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import type { Resolver } from "./resources.ts";
-import { sanitizeDocument, type SanitizeReport } from "./sanitize.ts";
+import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
 import { canonicalUrl } from "./stamp.ts";
 import { dropCredentials } from "./page-url.ts";
 import { sizeWarning, summarizeWarnings } from "./warnings.ts";
@@ -23,8 +23,7 @@ export interface BuildContext {
 export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Promise<Document> {
   const { snap } = capture;
   for (const w of snap.warnings ?? []) ctx.warn(capture.depth ? `frame ${capture.url}: ${w}` : w);
-  const doc = parseDocument(snap.html);
-  const removed = sanitizeDocument(doc);
+  const { doc, removed } = sanitizeUntilStable(snap.html);
   ctx.built.removed.elements += removed.elements;
   ctx.built.removed.attributes += removed.attributes;
   const fonts = createFontFilter(snap.fonts);
@@ -91,8 +90,6 @@ export async function assemble(opts: AssembleOptions): Promise<Assembled> {
   if (tooBig) all.push(tooBig);
   const summary = summarizeWarnings(all);
   const canonical = canonicalUrl(doc);
-  const { removed, ...finished } = finishArchive(doc, { sourceUrl: opts.sourceUrl, canonicalUrl: canonical, capturedAt: opts.capturedAt, captureId: opts.captureId, toolVersion: TOOL_VERSION, warnings: summary });
-  built.removed.elements += removed.elements;
-  built.removed.attributes += removed.attributes;
+  const finished = finishArchive(doc, { sourceUrl: opts.sourceUrl, canonicalUrl: canonical, capturedAt: opts.capturedAt, captureId: opts.captureId, toolVersion: TOOL_VERSION, warnings: summary });
   return { ...finished, canonicalUrl: canonical, warnings: all, summary, built };
 }

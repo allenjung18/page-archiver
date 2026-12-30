@@ -181,6 +181,7 @@ describe("sanitizer: markup that reads differently when parsed again", () => {
     ["<textarea>", `<textarea>${"\n".repeat(20)}x</textarea>`, `<textarea>${"\n".repeat(20)}x</textarea>`],
     ["<listing>", `<listing>${"\n".repeat(20)}x</listing>`, `<listing>${"\n".repeat(20)}x</listing>`],
     ["<textarea> in an SVG", "<svg><textarea>\nx</textarea></svg>", "<svg><textarea>\nx</textarea></svg>"],
+    ["<plaintext> in an SVG", "<svg><plaintext>x</plaintext><circle></circle></svg>", "<svg><plaintext>x</plaintext><circle></circle></svg>"],
     ["<plaintext>", "<plaintext>a <b>", "<pre>a &lt;b&gt;</pre>"],
   ])("is not refused for an ordinary %s", (_what, html, kept) => {
     expect(sanitizeHtml(html)).toBe(`<html><head></head><body>${kept}</body></html>`);

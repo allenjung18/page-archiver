@@ -191,9 +191,12 @@ async function makeExtras(page: Page, bundle: string, html: string, snap: Snapsh
   refuseEnd(page.url(), opts.server);
   if (extras.pdf && opts.headed) warn("no PDF: Chromium prints PDFs only when headless");
   if (extras.reader) {
-    const view = await attempt("reader copy", warn, async () => extractReader(html, snap.url || sourceUrl));
-    if (view) copies.reader = { view, html: renderReader(view, { url: sourceUrl, capturedAt }) };
-    else if (view === null) warn("no reader copy: no article found in the page");
+    const reader = await attempt("reader copy", warn, async () => {
+      const article = extractReader(html, snap.url || sourceUrl);
+      return article && { view: article, html: renderReader(article, { url: sourceUrl, capturedAt }) };
+    });
+    if (reader) copies.reader = reader;
+    else if (reader === null) warn("no reader copy: no article found in the page");
   }
   if (mhtml !== undefined) copies.mhtml = mhtml;
   if (png) copies.png = png;

@@ -1,4 +1,4 @@
-import { allElements, detach, getAttr, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
+import { allElements, detach, getAttr, isHtml, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
 
 export const REMOVED_ELEMENTS = ["script", "noscript", "base"] as const;
 
@@ -74,7 +74,7 @@ export function sanitizeDocument(doc: ParentNode): SanitizeReport {
       report.elements++;
       continue;
     }
-    if (el.tagName === "plaintext") renameElement(el, "pre");
+    if (el.tagName === "plaintext" && isHtml(el)) renameElement(el, "pre");
     const before = el.attrs.length;
     const animates = ["set", "animate"].includes(el.tagName);
     const documentUrls = DOCUMENT_URL_ATTRIBUTES[el.tagName.toLowerCase()] ?? [];
@@ -115,7 +115,7 @@ export function sanitizeUntilStable(html: string): Settled {
     current = next;
   }
   throw new UnsettledHtmlError(
-    `the page is not saved: its HTML reads differently each time it is parsed (${MAX_SANITIZE_PASSES} times), so a script hidden in it could run when the saved page is opened`,
+    `refused: the HTML reads differently each time it is parsed (${MAX_SANITIZE_PASSES} times), so a script hidden in it could run when the saved file is opened`,
   );
 }
 

@@ -4,9 +4,10 @@ import { expect, test, type Browser } from "@playwright/test";
 import { capture, importHtml, writeCapture, type Archive } from "@page-archiver/core";
 
 const HANDLER = `console.log('page script ran'); new Image().src = 'http://evil.test/beacon'`;
-const nestedForms = (times: number): string =>
-  times ? `<form><math><mtext></form><form><mglyph><style></math></form>${nestedForms(times - 1)}</style></mglyph></form></mtext></math></form>` : `<img src onerror="${HANDLER}">`;
-const NESTED_FORMS = nestedForms(2);
+const nestedForms = (times: number, late = `<img src onerror="${HANDLER}">`): string =>
+  times ? `<form><math><mtext></form><form><mglyph><style></math></form>${nestedForms(times - 1, late)}</style></mglyph></form></mtext></math></form>` : late;
+const atThreeDepths = (late?: string) => [1, 2, 3].map((times) => nestedForms(times, late)).join("");
+const NESTED_FORMS = atThreeDepths();
 const TEXT = `<h1>Tides</h1>${"<p>The tide comes in twice a day, and the moon decides how far up the beach it reaches.</p>".repeat(8)}`;
 const attribute = (html: string) => html.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 const written = (html: string) => `<xmp id="x"></xmp><script>document.getElementById("x").textContent = ${JSON.stringify(`</xmp>${html}`)}</script>`;
@@ -55,12 +56,18 @@ for (const [what, save] of saves) {
     const archive = await save(browser);
     const files = await writeCapture(testInfo.outputPath("page"), archive);
     expect(await openFromDisk(browser, files.archive)).toEqual([]);
-    expect(archive.stats.removed.attributes).toBe(1);
+    expect(archive.stats.removed.attributes).toBe(3);
   });
 }
 
+test("a picture that only the second reading of a captured page shows is not fetched when it is opened", async ({ browser }, testInfo) => {
+  const late = atThreeDepths(`<img src="http://evil.test/late.png">`);
+  const files = await writeCapture(testInfo.outputPath("page"), await capture(PAGE_URL, { browser: serving(browser, page(written(late))) }));
+  expect(await openFromDisk(browser, files.archive)).toEqual([]);
+});
+
 test("a page whose markup never reads the same twice is refused, and nothing is written", async ({ browser }, testInfo) => {
   const outDir = testInfo.outputPath("refused");
-  await expect(capture(PAGE_URL, { browser: serving(browser, page(written(nestedForms(20)))), outDir })).rejects.toThrow(/^the page is not saved: its HTML reads differently each time it is parsed/);
+  await expect(capture(PAGE_URL, { browser: serving(browser, page(written(nestedForms(20)))), outDir })).rejects.toThrow(/^refused: the HTML reads differently each time it is parsed/);
   expect(existsSync(outDir)).toBe(false);
 });

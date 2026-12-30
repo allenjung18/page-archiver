@@ -217,6 +217,16 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     expect(verifyStamp(a.html)).toBe(true);
   });
 
+  it("drops the password of a link that only a second reading shows", () => {
+    const nested = "<form><math><mtext></form><form><mglyph><style></math><a href=//user:pw@made.test/x>x</a></style></mglyph></form></mtext></math></form>";
+    expect(importHtml(`<!doctype html><title>T</title>${nested}`, { url: "https://made.test/p", reader: false }).html).not.toContain("user:pw");
+  });
+
+  it("keeps a <plaintext> frame free of the tags written after it", () => {
+    const { html } = importHtml(`<!doctype html><title>T</title><iframe srcdoc="<plaintext>hi"></iframe>`, { url: "https://made.test/p", reader: false });
+    expect(html).toContain(`<pre>hi</pre></body></html>"`);
+  });
+
   it("prefers its own intact stamp to a SingleFile comment the page carried, and SingleFile's to a stamp edited since", () => {
     expect(readSavedHeader(SAVE)).toMatchObject({ tool: "singlefile", url: "https://example.org/notes/kelp#top" });
     expect(readSavedHeader("<!doctype html><p>x")).toBeNull();

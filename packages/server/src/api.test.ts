@@ -415,7 +415,7 @@ describe("save with the archive's html (the Chrome extension)", () => {
     const nested = "<form><math><mtext></form><form><mglyph><style></math></form>".repeat(20) + '<img src onerror="x()">' + "</style></mglyph></form></mtext></math></form>".repeat(20);
     const res = await write("POST", "/api/save", { url: "https://members.example/unsettled", html: nested });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toMatch(/^the page is not saved: its HTML reads differently each time it is parsed/);
+    expect(((await res.json()) as { error: string }).error).toMatch(/^refused: the HTML reads differently each time it is parsed/);
     expect(lib.list().map((p) => p.url)).not.toContain("https://members.example/unsettled");
   });
 
