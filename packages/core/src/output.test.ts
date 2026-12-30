@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeCapture } from "./capture-files.ts";
 import { importHtml } from "./import.ts";
-import { openOutput } from "./output.ts";
+import { isDevice, openOutput } from "./output.ts";
 
 const page = (word: string) => importHtml(`<!doctype html><title>${word}</title><p>${word}.</p>`, { url: "https://blog.example/kelp", reader: false });
 const next = page("Urchin");
@@ -145,4 +145,13 @@ describe("a capture into a folder", () => {
     expect(readdirSync(dir).sort()).toEqual(["archive.html", "meta.json"]);
     expect(readFileSync(join(dir, "archive.html"), "utf8")).toBe(other.html);
   });
+});
+
+it.each([
+  ["/dev/stdout", true],
+  ["/dev/fd/3", true],
+  ["/dev/shm/page.html", false],
+  ["/home/dev/page.html", false],
+])("takes %s for a device: %s", (file, device) => {
+  expect(isDevice(file)).toBe(device);
 });

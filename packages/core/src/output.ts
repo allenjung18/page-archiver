@@ -11,7 +11,7 @@ export interface Output {
   write(archive: Archive): Promise<void>;
 }
 
-const isDevice = (file: string) => resolve(file).startsWith("/dev/");
+export const isDevice = (file: string) => /^\/dev\/(?!shm\/)/.test(resolve(file));
 const statOf = (file: string) => statSync(file, { throwIfNoEntry: false });
 
 function holdsFile(file: string): boolean {
