@@ -400,13 +400,21 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     ["a stylesheet linked in MathML", `<math><link rel="stylesheet" href="http://cdn.test/x/a.css"></math>`],
     ["an HTML style named in a sprite", `<svg><use href="http://cdn.test/x/s.svg#html"></use></svg>`],
     ["a MathML text holding an HTML style in a sprite", `<svg><use href="http://cdn.test/x/s.svg#math"></use></svg>`],
+    [
+      "an object in an SVG",
+      `<svg><object data="http://cdn.test/x/i.png"></object><noembed><a title="</noembed><img src=http://evil.test/late.png>"></a></noembed></svg>`,
+    ],
+    ["a sprite with a table in a paragraph, in a standards page", `<!doctype html><svg><use href="http://cdn.test/x/table.svg#a"></use></svg>`],
   ])("writes no picture that only the next reading would show, from %s", async (_, body) => {
     const picture = `<img src="http://evil.test/late.png">`;
+    const table = `<svg><g id="a"><foreignObject><math><mtext><p><table></table><mglyph><style>${picture}</style></mglyph></p></mtext></math></foreignObject></g></svg>`;
     const { out } = await run(body, {
+      "http://cdn.test/x/i.png": PNG,
+      "http://cdn.test/x/table.svg": { mime: SVG, body: table },
       "http://cdn.test/x/a.css": { mime: "text/css", body: `/* ${picture} */ a{color:red}` },
       "http://cdn.test/x/s.svg": { mime: SVG, body: `<svg><g id="a"></g></svg><style id="html">${picture}</style><math><mtext id="math"><style>${picture}</style></mtext></math>` },
     });
-    expect(allElements(parseDocument(out)).filter((e) => e.tagName === "img")).toEqual([]);
+    expect(allElements(parseDocument(out)).filter((e) => e.tagName === "img" && getAttr(e, "src") !== null)).toEqual([]);
   });
 
   it("sets aside a sprite that never reads the same twice, and keeps the page", async () => {

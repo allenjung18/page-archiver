@@ -29,7 +29,7 @@ const SPRITE_MIMES = ["image/svg+xml", "text/xml", "application/xml", "applicati
 
 function settledSprite(svg: string): Document | UnsettledHtmlError {
   try {
-    return sanitizeUntilStable(svg).doc;
+    return sanitizeUntilStable(`<!DOCTYPE html>${svg}`).doc;
   } catch (err) {
     if (err instanceof UnsettledHtmlError) return err;
     throw err;

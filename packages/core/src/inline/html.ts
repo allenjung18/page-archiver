@@ -1,4 +1,4 @@
-import { allElements, createElement, detach, getAttr, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
+import { allElements, createElement, detach, getAttr, isHtml, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
 import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, UNFETCHED_URL } from "./css.ts";
@@ -181,6 +181,7 @@ async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sp
         break;
       case "object":
       case "embed": {
+        if (!isHtml(el)) break;
         const before = jobs.slice(own);
         jobs.push(Promise.all(before).then(() => inlineEmbedded(el, ctx)));
         break;
