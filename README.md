@@ -140,8 +140,8 @@ What the serializer freezes from the live page, not the HTML source:
   is not split. A custom element (a hyphen in its name) with one of these hints, or
   with a card number in its `value` attribute, loses that attribute too, in the archive and the MHTML copy,
   but the pictures draw it as it is, and a field inside it is judged by its own hints only.
-  A secret `value` inside an ordinary `<template>` element of the live page stays in the HTML of the archive
-  that `pa save` writes or the extension downloads. `import`, and a save from the extension to `pa serve`, take it out.
+  A secret `value` inside an ordinary `<template>` element of the live page stays in the HTML of a
+  capture (`pa save`, **Re-capture**, the extension's download). `import`, and a save from the extension to `pa serve`, take it out.
   The `value` a page gives a checkbox, a radio button or a
   button is the page's own and is kept. The screenshot, the PDF and the stills of videos show the same fields as
   dots, the way a password field looks: they are restyled while each picture is made and
@@ -266,8 +266,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   file's markup: in the page, in a frame's `srcdoc`, in one set aside, and in a `<template>` in any of them. A warning
   says how many fields held one, and never what it was. The file you import is not changed, so it still holds them.
   A value in an HTML comment, in markup held as text (`<noframes>`, a `data:` link), or one the page copied into
-  its text, is not recognised. A page imported by an earlier version still holds its values: delete it in the
-  reader, then import the file again.
+  its text, is not recognised. A page imported by an earlier version still holds its values, and importing
+  its file again is refused, so that does not clean it.
 - `save` and `import` refuse a page whose HTML still reads differently after ten rounds of cleaning,
   since a script hidden in it could run when the saved page is opened. Nothing is written.
 - `import` brings in archives page-archiver made, such as the extension's downloads, and pages

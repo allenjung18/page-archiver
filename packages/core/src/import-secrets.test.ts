@@ -49,6 +49,7 @@ describe("importHtml and secret fields", () => {
   it.each([
     ["the choice in a secret list", `<select name="cvc"><option>1</option><option selected>2</option></select>`, `<select name="cvc"><option>1</option><option>2</option></select>`, [taken(1)]],
     ["the choice in a group of a secret list", `<select name="cvc"><optgroup label="g"><option selected>2</option></optgroup></select>`, `<select name="cvc"><optgroup label="g"><option>2</option></optgroup></select>`, [taken(1)]],
+    ["the choice in a template in a secret list", `<select name="cvc"><template><option selected>2</option></template></select>`, `<template><option>2</option></template>`, [taken(1)]],
     ["nothing from an ordinary list in a template in a secret list", `<select name="cvc"><template><select name="city"><option selected>Rome</option></select></template></select>`, `<option selected="">Rome</option>`, []],
     ["the text a secret list shows", `<select name="cvc">s3cret<option>1</option></select>`, `<select name="cvc"><option>1</option></select>`, [taken(1)]],
     ["nothing from a secret list with no choice", `<select name="cvc">\n<option>1</option>\n</select>`, `<select name="cvc">\n<option>1</option>\n</select>`, []],
