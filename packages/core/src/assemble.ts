@@ -11,7 +11,7 @@ import type { Resolver } from "./resources.ts";
 import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
 import { SET_ASIDE_SRCDOC, withoutSecretValues } from "./set-aside.ts";
 import { canonicalUrl } from "./stamp.ts";
-import { dropCredentials } from "./page-url.ts";
+import { dropCredentials, refuseWriteToken } from "./page-url.ts";
 import { sizeWarning, summarizeWarnings } from "./warnings.ts";
 
 export interface BuildContext {
@@ -103,6 +103,7 @@ export async function assemble(opts: AssembleOptions): Promise<Assembled> {
   const warnings = [...(opts.warnings ?? [])];
   const built = { removed: { elements: 0, attributes: 0 }, frames: 0, fontFacesDropped: 0 };
   const doc = await buildFrame(opts.tree, { resolver: opts.resolver, fetched: opts.fetched, requested: opts.requested, warn: (m) => warnings.push(m), built });
+  refuseWriteToken(doc);
   const all = [...warnings, ...opts.resolver.warnings].map((w) => dropCredentials(w));
   const tooBig = sizeWarning(utf8Length(serializeDocument(doc)));
   if (tooBig) all.push(tooBig);

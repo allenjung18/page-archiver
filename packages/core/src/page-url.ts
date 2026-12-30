@@ -1,3 +1,4 @@
+import { allElements, getAttr, type Document } from "./dom.ts";
 import { isServer } from "./hosts.ts";
 
 export class RefusedUrlError extends Error {}
@@ -66,4 +67,9 @@ export function refuseEnd(url: string, server?: string): void {
   const u = new URL(url);
   if (hasCredentials(u)) throw new RefusedUrlError(`the page ends on ${CREDENTIALS}: it is not saved`);
   if (server && isServer(u, new URL(server))) throw new RefusedUrlError(`the page ends on ${SERVER_PAGE}: it is not saved`);
+}
+
+export function refuseWriteToken(doc: Document): void {
+  const carries = allElements(doc).some((el) => el.tagName === "meta" && getAttr(el, "name") === "pa-token" && getAttr(el, "content"));
+  if (carries) throw new RefusedUrlError(`the page ends on ${SERVER_PAGE}: it is not saved`);
 }

@@ -30,7 +30,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 | `packages/serializer` | the page | `snapshot()`: the live DOM frozen into an inert clone plus a manifest of resource URLs; bundled to one IIFE, global `PageArchiverSerializer` (`packages/serializer/build.mjs`) |
 | `packages/core` | Node (and, through `portable.ts`, the extension) | `capture`, `assemble`, inlining, sanitizing, stamping, the extras, `meta.json`, `importHtml` |
 | `packages/library` | Node | the capture folders and `library.db`: `openLibrary` (`library.ts`) |
-| `packages/cli` | Node | `pa` (`index.ts`; argument parsing in `args.ts`) |
+| `packages/cli` | Node | `pa` (`index.ts`; argument parsing in `args.ts`; page text made safe to print in `text.ts`) |
 | `packages/server` | Node | the local API and the reader UI: `startServer` (`index.ts`), `createApp` (`api.ts`), `archiveResponse` (`serve-archive.ts`), the React UI in `ui/` |
 | `packages/extension` | Chrome (MV3) | service worker `background.ts`, content script `content.ts`, popup `popup.ts` |
 
@@ -122,6 +122,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    save) is cleaned the same way (`cleanUnusedSrcdoc`). An `<iframe>` too deep,
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
    (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one that was kept.
+   A top document with a non-empty `<meta name="pa-token">` is a page of the library server, on
+   whatever port: `refuseWriteToken` (`page-url.ts`) refuses it, so the write token is never stored.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
    `finishArchive` (`finish.ts`): `stamp`, the last cleaning ("Sanitizing", below) and
    `finalizeStamp` (`stamp.ts`).
