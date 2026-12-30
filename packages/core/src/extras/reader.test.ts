@@ -100,7 +100,8 @@ describe("renderReader", () => {
   it("turns neither a hostile title nor a quoted image URI into remote markup", () => {
     const uri = `data:image/png;base64,AAAA"&quot;><img src="http://t.invalid/y.png">`;
     const { html, url } = fixture("plain-article");
-    const content = extractReader(html.replace(`${ASSETS}/img/figure.png`, uri.replace(/&/g, "&amp;").replace(/"/g, "&quot;")), url)!.content;
+    const page = html.replace(`${ASSETS}/img/figure.png`, uri.replace(/&/g, "&amp;").replace(/"/g, "&quot;")).replace("<blockquote>", "<p>see page-archiver-image:0 here</p><blockquote>");
+    const content = extractReader(page, url)!.content;
     const title = `a</title></h1><img src="http://t.invalid/x.png">`;
     const elements = allElements(parseDocument(renderReader({ ...view, title, content }, { url: "https://example.com/", capturedAt: new Date(0) })));
     const sources = elements.map((el) => getAttr(el, "src")).filter((src) => src !== null);

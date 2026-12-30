@@ -62,10 +62,13 @@ function prepareForReader(html: string): { html: string; images: string[] } {
   return { html: serializeDocument(doc), images };
 }
 
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
+
 function restoreImages(content: string, images: readonly string[]): string {
   return content.replace(new RegExp(`${IMAGE_TOKEN}(\\d+)`, "g"), (m, n: string) => {
     const uri = images[Number(n)];
-    return uri === undefined ? m : uri.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+    return uri === undefined ? m : esc(uri);
   });
 }
 
@@ -97,9 +100,6 @@ export function extractReader(html: string, url: string): ReaderView | null {
   }
 }
 
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
-
 export const READER_CSS = `
 :root { color-scheme: light dark; --bg: #fbfaf7; --fg: #1d1b16; --muted: #6b6455; --rule: #e2ddd0; --link: #1f5fa8; }
 @media (prefers-color-scheme: dark) { :root { --bg: #17171a; --fg: #e8e6e1; --muted: #a29d92; --rule: #33322f; --link: #8fbaf0; } }
@@ -110,7 +110,7 @@ body { margin: 0; padding: 40px 20px 80px; font: 19px/1.65 Georgia, "Times New R
 .pa-site, .pa-byline, .pa-source { font: 14px/1.4 system-ui, -apple-system, sans-serif; color: var(--muted); margin: 6px 0; }
 .pa-reader h1 { font-size: 36px; line-height: 1.2; margin: 8px 0 12px; }
 .pa-content img, .pa-content video, .pa-content svg { max-width: 100%; height: auto; }
-.pa-content iframe { box-sizing: border-box; max-width: 100%; }
+.pa-content iframe, .pa-content embed, .pa-content object { box-sizing: border-box; max-width: 100%; }
 .pa-content figure { margin: 28px 0; }
 .pa-content figcaption { font-size: 15px; color: var(--muted); }
 .pa-content blockquote { margin: 24px 0; padding-inline-start: 18px; border-inline-start: 3px solid var(--rule); font-style: italic; }
