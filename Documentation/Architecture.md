@@ -146,12 +146,17 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    `UNCLEARED`. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
-9. **Write.** `writeCapture` (`capture-files.ts`) writes the folder's files with `meta.json` last, flushes each to the
-   disk before the next and renames `meta.json` into place once it is whole, so a folder with a
-   `meta.json` is complete; or `outFile` gets the archive alone. When the folder holds a capture's
-   file already, `replaceCapture` writes the new files to a `.page-archiver-…` folder inside it, then
-   moves the earlier files into that one's `earlier` (`meta.json` first) and the new ones out of it
-   (`meta.json` last); an error undoes the moves in reverse, so the earlier capture stays.
+9. **Write.** `openOutput` (`output.ts`) looks at the target before the browser starts, refuses an
+   HTTP error over an earlier save as soon as the page answers, and writes at the end. `outFile` goes
+   through `writeWhole`: a temporary file beside the end of any symlink, flushed, then renamed.
+   `outDir` goes through `writeCapture` (`capture-files.ts`): the new files go to a private
+   `.page-archiver-<pid>-…` folder inside it, each flushed; that folder is renamed to
+   `.page-archiver-saving`, which only one save can hold; the earlier files move into its `earlier`
+   (`meta.json` first) and the new ones out of it (`meta.json` last), so a folder with a `meta.json`
+   is complete. An error undoes the moves in reverse. `capture-folder.ts` holds that claim, the check
+   that the files there are a capture's (`heldIn`, asked again under the claim: a folder that changed
+   since the start is refused) and the names of folders that a cut-off save left. The CLI asks
+   `libraryAround` (`layout.ts` of the library) first, since core does not know libraries.
 
 `pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI,
 the server and the extension: it refuses what is not http or https, a URL with a user name or a password, and a

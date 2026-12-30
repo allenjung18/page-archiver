@@ -177,7 +177,7 @@ describe("capture", () => {
 });
 
 describe("writeCapture", () => {
-  it("leaves no meta.json when it stops before that file is whole", async () => {
+  it("leaves nothing when it stops before meta.json is whole", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
     const archive = importHtml("<!doctype html><title>Kelp</title><p>Kelp.</p>", { url: "https://blog.example/kelp", reader: false });
     const probe = await open(join(dir, "probe"), "w");
@@ -185,8 +185,7 @@ describe("writeCapture", () => {
     await probe.close();
     try {
       await expect(writeCapture(dir, archive)).rejects.toThrow("no space left");
-      expect(existsSync(join(dir, "archive.html"))).toBe(true);
-      expect(existsSync(join(dir, "meta.json"))).toBe(false);
+      expect(readdirSync(dir)).toEqual(["probe"]);
     } finally {
       spy.mockRestore();
       rmSync(dir, { recursive: true, force: true });
@@ -201,12 +200,12 @@ describe("writeCapture", () => {
     ["mhtml", { mhtml: unwritable }],
     ["png", { png: unwritable }],
     ["pdf", { pdf: unwritable }],
-  ])("leaves no meta.json when the %s file cannot be written", async (_, broken) => {
+  ])("leaves nothing when the %s file cannot be written", async (_, broken) => {
     const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
     const archive = importHtml("<!doctype html><title>Kelp</title><p>The shelf is where the urchins gather.</p>", { url: "https://blog.example/kelp" });
     try {
       await expect(writeCapture(dir, { ...archive, ...broken })).rejects.toThrow();
-      expect(existsSync(join(dir, "meta.json"))).toBe(false);
+      expect(readdirSync(dir)).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -245,7 +244,9 @@ describe("writeCapture", () => {
     async function earlier(run: (dir: string, before: Record<string, string>) => Promise<void>): Promise<void> {
       const dir = mkdtempSync(join(tmpdir(), "pa-write-"));
       try {
-        await writeCapture(dir, { ...page("Kelp"), mhtml: "old mhtml", pdf: Buffer.from("old pdf") });
+        const kelp = page("Kelp");
+        Object.assign(kelp.meta.bytes, { mhtml: 9, pdf: 7 });
+        await writeCapture(dir, { ...kelp, mhtml: "old mhtml", pdf: Buffer.from("old pdf") });
         writeFileSync(join(dir, "notes.txt"), "mine");
         await run(dir, contents(dir));
       } finally {
@@ -293,7 +294,7 @@ describe("writeCapture", () => {
           if (existsSync(join(dir, "meta.json"))) expect(contents(dir)).toMatchObject(before);
         };
         try {
-          for (let fails = 2; fails <= 8; fails++) {
+          for (let fails = 1; fails <= 8; fails++) {
             let n = 0;
             rename.mockImplementation(async (from, to) => {
               if (++n === fails) throw new Error("no such luck");
@@ -316,17 +317,36 @@ describe("writeCapture", () => {
         const real = rename.getMockImplementation()!;
         let n = 0;
         rename.mockImplementation(async (from, to) => {
-          if (++n > 3) throw new Error("no such luck");
+          n++;
+          if (n === 4 || n === 5) throw new Error("no such luck");
           await real(from, to);
         });
         try {
           const message = await writeCapture(dir, page("Urchin")).then(() => "", (err: Error) => err.message);
           const kept = /its files are in (.+) and (.+)$/.exec(message)?.[1];
+          expect(kept).not.toContain(".page-archiver-saving");
           expect(readFileSync(join(kept!, "meta.json"), "utf8")).toBe(before["meta.json"]);
           expect(readFileSync(join(kept!, "archive.html"), "utf8")).toBe(before["archive.html"]);
         } finally {
           rename.mockImplementation(real);
         }
+      }));
+
+    it("names its own work folder when that cannot be cleared away", () =>
+      earlier(async (dir) => {
+        const rename = vi.mocked(promises.rename);
+        const real = rename.getMockImplementation()!;
+        const next = page("Urchin");
+        rename.mockImplementation(async (from, to) => {
+          if (String(from).endsWith(".page-archiver-saving")) throw new Error("no such luck");
+          await real(from, to);
+        });
+        try {
+          await writeCapture(dir, next);
+        } finally {
+          rename.mockImplementation(real);
+        }
+        expect(next.warnings).toContainEqual(expect.stringContaining(`${join(dir, ".page-archiver-saving")} was left by`));
       }));
 
     it("stops before it touches anything when a folder has the name of a file", () =>

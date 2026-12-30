@@ -256,10 +256,21 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
   and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
   added to the page already there.
-- `save -d` on a folder that holds an earlier capture replaces it once the new files are all
-  written; a save that fails leaves the earlier one as it was. One that is killed can leave a
-  `.page-archiver-…` folder there; when no `meta.json` is left beside that folder, the earlier
-  capture's files are in its `earlier` folder, apart from any that had not been moved yet.
+- `save -o` writes a temporary file beside the target and renames it into place once it is whole, so
+  a save that fails leaves the earlier file as it was. A symlink stays, and the file it points to
+  is replaced. A save that is killed can leave a `.page-archiver-….tmp` file there: delete it.
+- `save -d` on a folder that holds an earlier capture, of the same page or another one, replaces it
+  once the new files are all written; a save that fails leaves the earlier one as it was. It is
+  refused, before the page is opened, when the folder is inside a library or when it holds files
+  with a capture's names (`archive.html`, `reader.html`, `archive.mhtml`, `shot.png`, `shot.pdf`,
+  `meta.json`) that its `meta.json` does not show to be a capture's.
+- Of two saves into one folder at once, one is kept whole and the other fails and says so.
+- A `save -d` that is killed can leave a `.page-archiver-…` folder there; when no `meta.json` is left
+  beside that folder, the earlier capture's files are in its `earlier` folder, apart from any that
+  had not been moved yet. The next save there keeps that folder and names it in a `warning:` line:
+  look in it, then delete it.
+- A page that answers with an HTTP error (400 and up) never replaces an earlier save: `save -o` and
+  `save -d` are refused when something is saved at that path already.
 - A save or import that is killed is settled by the next command: if all its files were written the
   page is listed, once, with the tags given with it and those the version before it has by then (a
   copy of a page already there only adds its tags to that page); if not, the page is not listed, and
@@ -271,7 +282,7 @@ Exit status, for every command: 0 when it did what was asked, 1 when it failed a
 page id, a search query FTS5 refuses). A second Ctrl-C ends `pa serve` with 130. `pa help`, `--help` and `-h` print the usage text.
 `pa save` takes at most one of `-o`, `-d` and `--library`; `--tag` and the `--no-*` extras are
 refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `warning:` line
-(a warning is not a failure). `pa serve --library <dir>` serves another library, `--port 0`
+(a warning is not a failure), unless `-o` or `-d` names an earlier save. `pa serve --library <dir>` serves another library, `--port 0`
 picks any free port, and a port in use fails with `port N is in use: pass another with --port`.
 Environment: `PA_LIBRARY` (the library folder; set but empty it means `~/Archive/pages`, while
 `--library ""` is refused), `PA_NO_OPEN=1` (no browser), and `PAGES_PORT` / `ASSETS_PORT` for the

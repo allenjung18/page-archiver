@@ -1,0 +1,93 @@
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { writeCapture } from "./capture-files.ts";
+import { importHtml } from "./import.ts";
+import { openOutput } from "./output.ts";
+
+const page = (word: string) => importHtml(`<!doctype html><title>${word}</title><p>${word}.</p>`, { url: "https://blog.example/kelp", reader: false });
+const next = page("Urchin");
+
+let dir: string;
+let file: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pa-output-"));
+  file = join(dir, "page.html");
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const save = (outFile: string) => openOutput({ outFile }).write(next);
+
+describe("an archive written to one file", () => {
+  it("leaves the earlier file, and nothing beside it, when the write fails", async () => {
+    writeFileSync(file, "earlier");
+    const probe = await open(file);
+    const spy = vi.spyOn(Object.getPrototypeOf(probe) as typeof probe, "sync").mockRejectedValue(new Error("no space left"));
+    await probe.close();
+    try {
+      await expect(save(file)).rejects.toThrow("no space left");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readdirSync(dir)).toEqual(["page.html"]);
+    expect(readFileSync(file, "utf8")).toBe("earlier");
+  });
+
+  it.each([["a file", true], ["nothing yet", false]])("goes where a symlink points, to %s, and the link stays", async (_, there) => {
+    mkdirSync(join(dir, "real"));
+    if (there) writeFileSync(join(dir, "real", "a.html"), "earlier");
+    symlinkSync(join("real", "a.html"), file);
+    await save(file);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(dir, "real", "a.html"), "utf8")).toBe(next.html);
+    expect(readdirSync(join(dir, "real"))).toEqual(["a.html"]);
+  });
+
+  it("keeps the permissions of the file it replaces, and refuses one that is read-only", async () => {
+    writeFileSync(file, "earlier");
+    chmodSync(file, 0o606);
+    await save(file);
+    expect(statSync(file).mode & 0o777).toBe(0o606);
+    writeFileSync(file, "earlier");
+    chmodSync(file, 0o400);
+    await expect(save(file)).rejects.toThrow(/EACCES/);
+    expect(readFileSync(file, "utf8")).toBe("earlier");
+  });
+
+  it("goes into a device as it is", async () => {
+    await save("/dev/null");
+    expect(lstatSync("/dev/null").isCharacterDevice()).toBe(true);
+  });
+});
+
+describe("an answer with an HTTP error", () => {
+  it.each([400, 404, 500])("%i never replaces an earlier save, in a file or a folder", async (status) => {
+    writeFileSync(file, "earlier");
+    const outDir = join(dir, "capture");
+    await writeCapture(outDir, page("Kelp"));
+    for (const [target, path] of [[{ outFile: file }, file], [{ outDir }, outDir]] as const) {
+      expect(() => openOutput(target).answered(status)).toThrow(`not saved: the page answered HTTP ${status}, and ${path} holds an earlier save`);
+    }
+    expect(() => openOutput({ outFile: file }).answered(399)).not.toThrow();
+  });
+
+  it("is saved where there is nothing, or an empty file", async () => {
+    writeFileSync(file, "");
+    for (const target of [{ outFile: file }, { outFile: join(dir, "new.html") }, { outDir: join(dir, "capture") }]) {
+      const output = openOutput(target);
+      output.answered(404);
+      await output.write(next);
+      expect(readFileSync(next.file!, "utf8")).toBe(next.html);
+    }
+  });
+
+  it("does not replace a file saved while it was captured", async () => {
+    const output = openOutput({ outFile: file });
+    output.answered(404);
+    writeFileSync(file, "earlier");
+    await expect(output.write(next)).rejects.toThrow(/holds an earlier save/);
+    expect(readFileSync(file, "utf8")).toBe("earlier");
+  });
+});

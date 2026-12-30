@@ -1,6 +1,4 @@
 import { readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
 import type { Frame, Page } from "playwright";
@@ -8,7 +6,6 @@ import { answers, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import { assemble, type Assembled } from "./assemble.ts";
 import { openBrowser, type BrowserOptions } from "./browser.ts";
-import { writeCapture } from "./capture-files.ts";
 import { getAttr, isElement, type Document } from "./dom.ts";
 import { captureMhtml } from "./extras/mhtml.ts";
 import { extractReader, renderReader, type ReaderView } from "./extras/reader.ts";
@@ -16,6 +13,7 @@ import { printPdf, screenshotPng, withSecretsCleared, withSecretsHidden } from "
 import { MAX_FRAME_DEPTH, snapshotFrames, type FrameCapture } from "./frames.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
+import { openOutput, type Output } from "./output.ts";
 import { pageRequests, type PageRequests } from "./page-requests.ts";
 import { pageUrl, refuseEnd } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
@@ -143,7 +141,7 @@ interface Copies extends Pick<Archive, "reader" | "mhtml" | "png" | "pdf"> {
   warnings: string[];
 }
 
-async function openAndSettle(page: Page, url: string, bundle: string, opts: CaptureOptions): Promise<Loaded> {
+async function openAndSettle(page: Page, url: string, bundle: string, opts: CaptureOptions, output: Output): Promise<Loaded> {
   const recorder = createRecorder(page, { resourceCap: opts.resourceCap, totalCap: opts.totalCap });
   const network = trackNetwork(page);
   const warnings: string[] = [];
@@ -151,6 +149,7 @@ async function openAndSettle(page: Page, url: string, bundle: string, opts: Capt
   const response = await page.goto(url, { waitUntil: "load", timeout: opts.timeoutMs ?? 60_000 }).catch(async (err: unknown) => {
     throw (await answers(page.mainFrame())) ? err : new Error(STOPPED);
   });
+  if (response) output.answered(response.status());
   if (!response) warnings.push("navigation returned no response");
   else if (response.status() >= 400) warnings.push(`the page answered HTTP ${response.status()}`);
   warnings.push(...(await settle(page, network, opts)));
@@ -243,7 +242,7 @@ function describeCapture(built: Built, snap: Snapshot, { reader, mhtml, png, pdf
 
 export async function capture(url: string, opts: CaptureOptions = {}, pageDeadlineMs = PAGE_DEADLINE_MS): Promise<Archive> {
   const sourceUrl = pageUrl(url, opts.server).href;
-  if (opts.outDir && opts.outFile) throw new Error("capture takes outDir or outFile, not both");
+  const output = openOutput(opts);
   const bundle = serializerBundle();
   const now = opts.now ?? (() => new Date());
 
@@ -254,7 +253,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     const requests = await pageRequests(page);
     closeRequests = requests.close;
     const readPage = async () => {
-      const loaded = await openAndSettle(page, sourceUrl, bundle, opts);
+      const loaded = await openAndSettle(page, sourceUrl, bundle, opts, output);
       const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
       const tree = await takeSnapshot(loaded, bundle, opts);
       return { taken, tree, built: await buildArchive(loaded, requests, tree, taken, opts) };
@@ -277,14 +276,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
       ...extras,
     };
 
-    if (opts.outFile) {
-      await mkdir(dirname(opts.outFile), { recursive: true });
-      await writeFile(opts.outFile, archive.html, "utf8");
-      archive.file = opts.outFile;
-    } else if (opts.outDir) {
-      archive.files = await writeCapture(opts.outDir, archive);
-      archive.file = archive.files.archive;
-    }
+    await output.write(archive);
     return archive;
   } finally {
     await closeRequests?.().catch(() => undefined);
