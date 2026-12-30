@@ -30,7 +30,11 @@ use (`api.test.ts`); the extension's `ANSWER_TIMEOUT_MS` abort and `credentials:
 (`popup.test.ts`); the 12-character page id's rejection of the biased bytes (`meta.test.ts`, the
 random source fed by hand); a finish event the network tracker never saw start (`settle.test.ts`);
 the id a child frame's element is given, and that it is given before the parent is read
-(`frames.test.ts`); the icon, TrueType, OpenType and AVIF signatures (`datauri.test.ts`).
+(`frames.test.ts`); the icon, TrueType, OpenType and AVIF signatures (`datauri.test.ts`). The `ONCLICK`
+cases of `sanitize.test.ts` cannot fail on their own: parse5 lower-cases attribute names first.
+`startServer` is tested on ports below 60000, above it and on any free one (`PORT_CASES`,
+`api.test.ts`), because the server library answers `127.1:<port>` itself on some ports and leaves it
+to the app's own `Host` check on the others.
 
 ## The fixture server (`fixtures/server.ts`)
 
@@ -45,7 +49,8 @@ One page per hard case of a capture, in `fixtures/pages/`: adopted sheets, an `a
 attribution request (`attribution-src`), canvas, a cookie wall, CSS-in-JS, stylesheets written as `data:` URLs and one that does not parse
 (`data-sheets`), form state, a secret field the page's own style or script tries to show in
 the screenshot or the PDF (`secret-field`), nested same- and cross-origin iframes, `srcdoc` frames nested past
-the depth cap (`deep-frames`), an `@import` chain, an `@import` written with CSS escapes
+the depth cap (`deep-frames`; the one past it is set aside, not inlined, as its markup is what the
+page had before its scripts ran, not what it showed), an `@import` chain, an `@import` written with CSS escapes
 (`escaped-import`), elements named like the document's own properties on a page with its own `Document` (`named-elements`), `url()` and `image-set()` names written with CSS escapes (`escaped-url`), `url()`s
 and `image-set()` strings in the shapes only the CSS tokenizer reads (left open at the end of a
 `<style>` or a `style` attribute, a backslash-newline in a string, a comment before the `)`, a
@@ -108,8 +113,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
 - **`library.spec.ts`**: every capture fixture saved with `pa save` and the SingleFile saves
   brought in with `pa import`, then search, a rebuilt index, versions, tags and `pa open`. Every
   command names its library and `PA_LIBRARY` points there too, so no test reaches
-  `~/Archive/pages`. Four `pa save` of one URL at once each save one version, 1 to 4 (Review.md,
-  row 55); two captures given the same millisecond are both saved, and importing either file again is refused.
+  `~/Archive/pages`. Four `pa save` of one URL at once each save one version, 1 to 4 (one
+  failure of this is unexplained: Review.md, item 55); two captures given the same millisecond
+  are both saved, and importing either file again is refused.
 - **`reader-ui.spec.ts`**: `pa serve` over a test library (search, filters, Original/Reader,
   tags, versions, delete, re-capture, late and failed replies, days in three time zones, and re-capture of a page that now answers 500 or cannot be reached,
   against a loopback page the test controls), the archive route's CSP header byte for byte, and a planted script
@@ -175,4 +181,4 @@ pages you care about.
 
 A bug found on a real page gets a fixture in `fixtures/pages/` that reproduces it offline, and an
 entry in `FIXTURES` (`offline.spec.ts`) that fails without the fix. The smoke run finds bugs; the
-fixture keeps them fixed. [Review.md](Review.md) lists the fixes this rule produced.
+fixture keeps them fixed. A problem left open goes in [Review.md](Review.md).

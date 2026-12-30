@@ -167,4 +167,4 @@ archive:    the archive's path (pa open <id> --print)
 
 Keep the archive: it is the evidence. A problem that turns out to be page-archiver's becomes a
 fixture in `fixtures/pages/` that reproduces it offline, as [Testing.md](Testing.md#adding-a-fix)
-describes, and a line in [Review.md](Review.md).
+describes; until it is fixed it has an entry in [Review.md](Review.md).
