@@ -1,3 +1,4 @@
+import { selectAll } from "./dom.ts";
 import { openShadowRoot } from "./shadow.ts";
 import { hidesValue } from "./state.ts";
 
@@ -31,7 +32,7 @@ function inputType(el: Element): string {
 const drawsSecret = (el: Element): boolean => hidesValue(el) && inputType(el) !== "file";
 
 export function secretFields(root: Document | ShadowRoot, secret: (el: Element) => boolean = drawsSecret, found: HTMLElement[] = []): HTMLElement[] {
-  for (const el of Array.from(root.querySelectorAll("*"))) {
+  for (const el of selectAll(root, "*")) {
     if (secret(el)) found.push(el as HTMLElement);
     const inner = openShadowRoot(el);
     if (inner) secretFields(inner, secret, found);

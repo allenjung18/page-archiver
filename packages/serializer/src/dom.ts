@@ -2,6 +2,10 @@ export function documentValue<K extends keyof Document>(doc: Document, name: K):
   return Reflect.get(Object.getPrototypeOf(doc), name, doc) as Document[K];
 }
 
+export function selectAll(root: Document | ShadowRoot, selector: string): Element[] {
+  return Array.from(documentValue(root as Document, "querySelectorAll").call(root, selector));
+}
+
 export function nodeProperty<K extends keyof Element>(node: Node, name: K): Element[K] {
   let last: object | null = null;
   let owner: object | null = null;

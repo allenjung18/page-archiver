@@ -837,6 +837,13 @@ describe("hiding secret fields for a picture of the page", () => {
     expect(document.documentElement.outerHTML).toBe(before);
   });
 
+  it("finds the fields on a page that names an image querySelectorAll", () => {
+    document.body.innerHTML = `<input id="a" name="pin">`;
+    Object.defineProperty(document, "querySelectorAll", { value: document.createElement("img"), configurable: true });
+    onTestFinished(() => void Reflect.deleteProperty(document, "querySelectorAll"));
+    expect(hideSecretFields().count).toBe(1);
+  });
+
   it("undoes what it marked when it fails partway", () => {
     document.body.innerHTML = `<input id="a" name="pin"><input id="b" name="pin" type="date">`;
     const before = document.body.innerHTML;
