@@ -172,7 +172,10 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    is complete. An error undoes the moves in reverse. `capture-folder.ts` holds that claim, the check
    that the files there are a capture's (`heldIn`, asked again under the claim: a folder that changed
    since the start is refused) and the names of folders that a cut-off save left. The CLI asks
-   `libraryAround` (`layout.ts` of the library) first, since core does not know libraries.
+   `libraryAround` for an `outDir` and `libraryKeeping` for an `outFile` (`around.ts` of the library) first,
+   since core does not know libraries. A folder is a library when its pages' folders say so or when its
+   `library.db` may be an index (`mayBeIndex`, `index-file.ts`, which reads a copy in memory, so nothing is
+   made beside the file); a file is kept by one when it, or a link on the way to it, is the index or lies in a page's folder.
 
 `pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI,
 the server and the extension: it refuses what is not http or https, a URL with a user name or a password, and a

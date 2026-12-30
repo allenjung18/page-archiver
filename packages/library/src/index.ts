@@ -1,3 +1,4 @@
+export { libraryAround, libraryKeeping } from "./around.ts";
 export { ensureIndex, indexEntry, openIndex, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags, type Index, type RebuildReport } from "./db.ts";
 export { AlreadySavedError, LibraryError, type LibraryErrorKind } from "./errors.ts";
 export {
@@ -5,7 +6,6 @@ export {
   DB_FILE,
   DEFAULT_LIBRARY_DIR,
   LIBRARY_ENV,
-  libraryAround,
   listCaptureFolders,
   readCaptureFolder,
   resolveLibraryDir,

@@ -276,12 +276,15 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   a save that fails leaves the earlier file as it was, and the folder must be one you can write to (a
   pipe or a device is written straight). A symlink stays, and the file it points to
   is replaced. A save that is killed can leave a `.page-archiver-….tmp` file there: delete it.
+  It is refused, before the page is opened, when the file is inside a library page's folder or is a
+  library's `library.db` (or its `-journal`, `-wal` or `-shm` file); elsewhere in a library's folder it is saved.
 - `save -d` on a folder that holds an earlier capture, of the same page or another one, replaces it
   once the new files are all written; a save that fails leaves the earlier one as it was. It is
   refused, before the page is opened, when the folder is inside a library or when it holds files
   with a capture's names (`archive.html`, `reader.html`, `archive.mhtml`, `shot.png`, `shot.pdf`,
   `meta.json`) that neither its `meta.json` nor one that a cut-off save left there shows to be a
-  capture's.
+  capture's. A `library.db` that is plainly another program's does not make its folder a library; one
+  that may be a damaged or unreadable index does.
 - Of two saves into one folder at once, one is kept whole and the other fails and says so.
 - A `save -d` that is killed can leave a `.page-archiver-…` folder there; when no `meta.json` is left
   beside that folder, the earlier capture's files are in its `earlier` folder, apart from any that

@@ -1,9 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { importHtml, serializeMeta } from "@page-archiver/core";
 import { describe, expect, it } from "vitest";
-import { captureFolder, DB_FILE, libraryAround, resolveLibraryDir, slugify } from "./layout.ts";
+import { captureFolder, resolveLibraryDir, slugify } from "./layout.ts";
 import { archiveText, MAX_TEXT, readerText } from "./text.ts";
 import { toFtsQuery } from "./search.ts";
 import { urlKey } from "./versions.ts";
@@ -75,47 +71,4 @@ describe("urlKey", () => {
     expect(urlKey("https://a.test/p?q=1#section")).toBe("https://a.test/p?q=1");
     expect(urlKey("not a url")).toBe("not a url");
   });
-});
-
-describe("libraryAround", () => {
-  const { meta } = importHtml("<!doctype html><title>Kelp</title><p>Kelp.</p>", { url: "https://blog.example/kelp", reader: false });
-  const listed = captureFolder(meta);
-
-  function inTemp(run: (root: string) => void): void {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "pa-around-")));
-    try {
-      run(root);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }
-
-  function put(dir: string): void {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "meta.json"), serializeMeta(meta));
-  }
-
-  it.each([".", "2026", "2026/01/new-one/deeper"])("finds the library a folder is in: %s", (folder) =>
-    inTemp((root) => {
-      writeFileSync(join(root, DB_FILE), "");
-      mkdirSync(join(root, "2026"));
-      expect(libraryAround(join(root, folder))).toBe(root);
-    }));
-
-  it("finds it through a link from outside", () =>
-    inTemp((root) => {
-      mkdirSync(join(root, "lib", "2026"), { recursive: true });
-      writeFileSync(join(root, "lib", DB_FILE), "");
-      symlinkSync(join("lib", "2026"), join(root, "link"));
-      expect(libraryAround(join(root, "link"))).toBe(join(root, "lib"));
-      expect(libraryAround(root)).toBeNull();
-    }));
-
-  it("knows a library by its pages' folders when its index is gone, and a capture saved elsewhere is none", () =>
-    inTemp((root) => {
-      put(join(root, "lib", listed));
-      for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, "lib", folder))).toBe(join(root, "lib"));
-      put(join(root, dirname(listed), "kelp"));
-      expect(libraryAround(join(root, dirname(listed), "kelp"))).toBeNull();
-    }));
 });

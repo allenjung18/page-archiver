@@ -14,7 +14,12 @@ const save = (...args: string[]) =>
     execFile(process.execPath, [PA, "save", ...args], (err, _, stderr) => resolve({ code: err ? Number(err.code) : 0, stderr }));
   });
 
-const contents = (dir: string) => Object.fromEntries(readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "latin1")]));
+const contents = (dir: string) =>
+  Object.fromEntries(
+    readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map(({ name }) => [name, readFileSync(join(dir, name), "latin1")]),
+  );
 
 test("a page that now answers with an HTTP error does not replace its earlier save, and is saved where there is none", async () => {
   let status = 200;
@@ -135,7 +140,7 @@ for (const [first, then, flag] of [[503, 200, "-o"], [200, 404, "-d"]] as const)
   });
 }
 
-test("pa save -d is refused, before the page is opened, in a library and over files that are not a capture", async () => {
+test("pa save is refused, before the page is opened, in a library's own files and over files that are not a capture", async () => {
   const root = test.info().outputPath("lib");
   expect(await save(fixtureUrl("plain-article"), "--library", root)).toMatchObject({ code: 0 });
   const [meta] = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("meta.json"));
@@ -143,9 +148,15 @@ test("pa save -d is refused, before the page is opened, in a library and over fi
   const mine = test.info().outputPath("mine");
   mkdirSync(mine);
   writeFileSync(join(mine, "shot.pdf"), "mine");
-  for (const [dir, why] of [[page, /^pa: not saved: .* is inside the library /], [mine, /^pa: not saved: .* holds shot\.pdf, but no meta\.json/]] as const) {
+  const targets = [
+    ["-d", page, page, /^pa: not saved: .* is inside the library /],
+    ["-d", mine, mine, /^pa: not saved: .* holds shot\.pdf, but no meta\.json/],
+    ["-o", join(page, "archive.html"), page, /^pa: not saved: .* belongs to the library /],
+    ["-o", join(root, "library.db"), root, /^pa: not saved: .* belongs to the library /],
+  ] as const;
+  for (const [flag, target, dir, why] of targets) {
     const before = contents(dir);
-    const { code, stderr } = await save("http://127.0.0.1:1/never-asked", "-d", dir);
+    const { code, stderr } = await save("http://127.0.0.1:1/never-asked", flag, target);
     expect(stderr).toMatch(why);
     expect(code).toBe(1);
     expect(contents(dir)).toEqual(before);

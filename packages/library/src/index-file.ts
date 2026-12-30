@@ -1,10 +1,11 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync, renameSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync } from "node:fs";
 import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
 
 export const APPLICATION_ID = 0x50414c42;
 const SQLITE_MAGIC = "SQLite format 3\0";
 const APPLICATION_ID_AT = 68;
+const WAL_VERSIONS_AT = [18, 19];
 const UNMARKED_INDEX = "page_versions pages pages_captured_at pages_fts pages_fts_config pages_fts_content pages_fts_data pages_fts_docsize pages_fts_idx pages_url_key";
 
 export function isLost(err: unknown): boolean {
@@ -54,6 +55,9 @@ const notOurs = (path: string) =>
   new Error(`${path} is not a page-archiver index, or is too damaged to tell: choose another library folder, or move that file away together with any -journal, -wal or -shm file beside it`);
 
 const SIDE_FILES = ["-journal", "-wal", "-shm"];
+const INDEX_FILES = ["", ...SIDE_FILES].map((suffix) => DB_FILE + suffix);
+
+export const isIndexFile = (name: string): boolean => INDEX_FILES.includes(name.toLowerCase());
 
 const LOOK_AGAIN_FOR_MS = 250;
 const LOOK_AGAIN_EVERY_MS = 10;
@@ -156,5 +160,28 @@ export function hasBrokenText(db: Database.Database): boolean {
     return false;
   } catch (err) {
     return isSqlError(err);
+  }
+}
+
+function readsAsOurs(path: string): boolean {
+  const copy = readFileSync(path);
+  for (const at of WAL_VERSIONS_AT) if (copy[at] === 2) copy[at] = 1;
+  const db = new Database(copy);
+  try {
+    return isOurs(db);
+  } finally {
+    db.close();
+  }
+}
+
+export function mayBeIndex(path: string): boolean {
+  try {
+    const found = statOf(path);
+    if (!found?.isFile()) return false;
+    const id = headerId(path);
+    if (id !== 0) return id === undefined || id === APPLICATION_ID;
+    return existsSync(`${path}-journal`) || readsAsOurs(path);
+  } catch {
+    return true;
   }
 }

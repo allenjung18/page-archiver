@@ -150,7 +150,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   and words, wide tables, iframes and embeds), puts the quote bar on the reading side, and keeps small
   SVG icons icon-sized while larger drawings fill the column.
 - **`overwrite.spec.ts`**: a page that now answers 404 does not replace its earlier save with `-o` or
-  `-d`, nor does one that moves to or from an error while it is read; `-d` into a library, or over files that are not a capture, exits 1 and changes nothing.
+  `-d`, nor does one that moves to or from an error while it is read; `-d` into a library, or over files that are not a capture, and `-o` onto a page's file or the index, exit 1 and change nothing.
 - **`capture-truth.spec.ts`**: a page that reloads or moves on before or during its copies loses them, with a
   warning each, and one that only changes its address keeps them; an image whose response breaks off is
   fetched again or set aside with a warning; a page that scrolls smoothly is read at its top.

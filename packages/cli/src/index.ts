@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { capture, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
-import { libraryAround, openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
+import { libraryAround, libraryKeeping, openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { CLOSE_WAIT_MS, DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
 import { isLibraryCommand, parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError, type LibraryArgs, type ListArgs, type SaveArgs, type ServeArgs } from "./args.ts";
 import { printable, printableLines, size } from "./text.ts";
@@ -61,6 +61,8 @@ async function save(argv: string[]): Promise<number> {
   if (!args.out && !args.dir) return saveToLibrary(args, options);
   const library = args.dir ? libraryAround(args.dir) : null;
   if (library) throw new Error(`not saved: ${args.dir} is inside the library ${library}, whose folders each belong to one page; save without -d to add a version, or save to a folder outside it`);
+  const keeper = args.out ? libraryKeeping(args.out) : null;
+  if (keeper) throw new Error(`not saved: ${args.out} belongs to the library ${keeper}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere`);
   const archive = await capture(args.url, {
     ...options,
     outFile: args.out,

@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { isPageId, looksLikeMark } from "./mark-names.ts";
 import { archiveText, readerText } from "./text.ts";
@@ -106,30 +106,6 @@ export function readMeta(root: string, dir: string): PageMeta {
   const metaPath = join(root, dir, META_FILE);
   if (!existsSync(metaPath)) throw new Error("no meta.json (an unfinished capture)");
   return checkMeta(JSON.parse(readFileSync(metaPath, "utf8")));
-}
-
-function listsPages(root: string): boolean {
-  const listed = (dir: string): boolean => {
-    try {
-      return captureFolder(readMeta(root, dir)) === dir;
-    } catch {
-      return false;
-    }
-  };
-  try {
-    return existsSync(join(root, DB_FILE)) || listCaptureFolders(root).some(listed);
-  } catch {
-    return false;
-  }
-}
-
-export function libraryAround(folder: string): string | null {
-  let dir = resolve(folder);
-  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
-  for (let at = realpathSync(dir); ; at = dirname(at)) {
-    if (listsPages(at)) return at;
-    if (dirname(at) === at) return null;
-  }
 }
 
 export function readCaptureFolder(root: string, dir: string): FolderEntry {

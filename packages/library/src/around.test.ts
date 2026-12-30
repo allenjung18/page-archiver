@@ -1,0 +1,127 @@
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { importHtml, serializeMeta } from "@page-archiver/core";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { libraryAround, libraryKeeping } from "./around.ts";
+import { APPLICATION_ID } from "./index-file.ts";
+import { captureFolder, DB_FILE } from "./layout.ts";
+import { openLibrary } from "./library.ts";
+import { markName } from "./mark-names.ts";
+
+const { meta } = importHtml("<!doctype html><title>Kelp</title><p>Kelp.</p>", { url: "https://blog.example/kelp", reader: false });
+const listed = captureFolder(meta);
+let root: string;
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), "pa-around-")));
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function put(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "meta.json"), serializeMeta(meta));
+}
+
+function makeDb(sql: string): void {
+  const db = new Database(join(root, DB_FILE));
+  db.exec(sql);
+  db.close();
+}
+
+const makeIndex = () => openLibrary(root).close();
+
+describe("libraryAround", () => {
+  it.each([".", "2026", "2026/01/new-one/deeper"])("finds the library a folder is in: %s", (folder) => {
+    makeIndex();
+    mkdirSync(join(root, "2026"));
+    expect(libraryAround(join(root, folder))).toBe(root);
+  });
+
+  it("finds it through a link from outside", () => {
+    mkdirSync(join(root, "lib", "2026"), { recursive: true });
+    writeFileSync(join(root, "lib", DB_FILE), "");
+    symlinkSync(join("lib", "2026"), join(root, "link"));
+    expect(libraryAround(join(root, "link"))).toBe(join(root, "lib"));
+    expect(libraryAround(root)).toBeNull();
+  });
+
+  it("knows a library by its pages' folders when its index is gone, and a capture saved elsewhere is none", () => {
+    put(join(root, "lib", listed));
+    for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, "lib", folder))).toBe(join(root, "lib"));
+    put(join(root, dirname(listed), "kelp"));
+    expect(libraryAround(join(root, dirname(listed), "kelp"))).toBeNull();
+  });
+
+  it.each<[string, () => void]>([
+    ["tables of its own", () => makeDb("CREATE TABLE notes (note TEXT)")],
+    ["tables of its own and a write-ahead log", () => makeDb("PRAGMA journal_mode = WAL; CREATE TABLE notes (note TEXT)")],
+    ["its own application id", () => makeDb("PRAGMA application_id = 7")],
+    ["a folder of that name", () => mkdirSync(join(root, DB_FILE))],
+  ])("passes over another program's library.db, and leaves it as it was, unless pages are listed beside it: %s", (_, make) => {
+    make();
+    const held = () => readdirSync(root, { withFileTypes: true }).map((entry) => [entry.name, entry.isFile() && readFileSync(join(root, entry.name), "latin1")]);
+    const before = held();
+    expect(libraryAround(join(root, "sub"))).toBeNull();
+    expect(held()).toEqual(before);
+    put(join(root, listed));
+    expect(libraryAround(join(root, "sub"))).toBe(root);
+  });
+
+  it.each<[string, () => void]>([
+    ["our application id over damage", () => (makeDb(`CREATE TABLE notes (note TEXT); PRAGMA application_id = ${APPLICATION_ID}`), writeFileSync(join(root, DB_FILE), readFileSync(join(root, DB_FILE)).subarray(0, 200)))],
+    ["an index made before the application id", () => (makeIndex(), makeDb("PRAGMA application_id = 0"))],
+    ["a header that is not SQLite's", () => writeFileSync(join(root, DB_FILE), "notes")],
+    ["no application id over damage", () => writeFileSync(join(root, DB_FILE), Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(8192)]))],
+    ["a write under way", () => (makeDb("CREATE TABLE notes (note TEXT)"), writeFileSync(join(root, `${DB_FILE}-journal`), "half"))],
+    ["a file that cannot be read", () => (makeDb("CREATE TABLE notes (note TEXT)"), chmodSync(join(root, DB_FILE), 0))],
+  ])("takes a library.db that may be an index for one: %s", (_, make) => {
+    make();
+    expect(libraryAround(join(root, "sub"))).toBe(root);
+  });
+});
+
+describe("libraryKeeping", () => {
+  const page = () => join(root, listed);
+
+  it.each<[string, () => string]>([
+    ["a file of a page", () => join(page(), "archive.html")],
+    ["a new file deeper in a page's folder", () => join(page(), "notes", "deeper", "new.html")],
+    ["a page whose meta.json is damaged", () => (writeFileSync(join(page(), "meta.json"), "{"), join(page(), "new.html"))],
+    ["a page being saved", () => (writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""), join(root, "2026/01/wrack-0a1b2c3d4e5f/new.html"))],
+    ["the index", () => join(root, DB_FILE)],
+    ["the index in other letters", () => join(root, "Library.DB")],
+    ...["-journal", "-wal", "-shm"].map((suffix): [string, () => string] => [`the index's ${suffix} file`, () => join(root, DB_FILE + suffix)]),
+    ["a link to a page's file", () => (symlinkSync(join(page(), "archive.html"), join(root, "out.html")), join(root, "out.html"))],
+    ["a link to a file that is not in the page's folder yet", () => (symlinkSync(join(listed, "new.html"), join(root, "out.html")), join(root, "out.html"))],
+    ["a link to a page's folder", () => (symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
+    ["an index that is a link", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), join(root, DB_FILE))],
+    ["a page's folder that is a link", () => (mkdirSync(join(root, "away")), rmSync(page(), { recursive: true }), symlinkSync(join(root, "away"), page()), put(page()), join(page(), "new.html"))],
+  ])("names the library that keeps %s", (_, make) => {
+    makeIndex();
+    put(page());
+    expect(libraryKeeping(make())).toBe(root);
+  });
+
+  it.each<[string, () => string]>([
+    ["beside the index", () => join(root, "notes.html")],
+    ["beside the pages' folders", () => join(root, dirname(listed), "notes.html")],
+    ["in a folder of the user's own", () => join(root, dirname(listed), "my-photographer", "notes.html")],
+    ["in a new folder", () => join(root, "new", "deeper", "notes.html")],
+    ["under a page's name in a folder that holds no page", () => join(root, "2026/01/library.db/notes.html")],
+  ])("lets a file be written %s", (_, make) => {
+    makeIndex();
+    put(page());
+    mkdirSync(join(root, dirname(listed), "my-photographer"));
+    expect(libraryKeeping(make())).toBeNull();
+  });
+
+  it("lets a file be written into a capture that no library lists", () => {
+    put(join(root, "2026/01/kelp"));
+    expect(libraryKeeping(join(root, "2026/01/kelp/archive.html"))).toBeNull();
+  });
+});
