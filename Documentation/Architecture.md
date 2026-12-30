@@ -186,7 +186,17 @@ element that was not in that place as the clone was made, or one tree ends befor
 - **Styles** (`styles.ts`): a `<style>` whose rules script changed is written from its CSSOM
   (`styleElementText`, `cssomText`); sheets in `adoptedStyleSheets` become `<style>` elements
   marked `ADOPTED_ATTRIBUTE` at the end of their root (`adoptedStyles`); a disabled sheet stays
-  off (`sheetDisabled`).
+  off, one whose `<link>` has a `disabled` attribute too (`sheetDisabled`).
+- **Top layer** (`top-layer.ts`): an open popover or modal dialog (`topLayerState`) gets
+  `TOP_LAYER_ATTRIBUTE`, its computed `position` and the highest `z-index` (`holdTopLayer`); a
+  backdrop that paints becomes a `<page-archiver-backdrop>` right after it. What the browser's
+  own sheet does for the open state is a `<style>` in the first cascade layer of the root
+  (`topLayerSheet`), so any rule of the page wins over it. In core, `matchTopLayer`
+  (`inline/top-layer.ts`) lets `:popover-open` and `:modal` in the page's rules match the mark;
+  a page without a mark keeps its CSS as it is.
+- **Line breaks** (`doubleFirstLineBreaks`): an HTML parser drops a line break right after
+  `<pre>` or `<textarea>`, so one that belongs to the text is written twice, as
+  `serializeDocument` does in core.
 - **Shadow DOM** (`shadow.ts`): open roots become `<template shadowrootmode="open">`
   (`shadowTemplate`); closed roots cannot be read (`openShadowRoot`).
 - **Canvas** (`canvas.ts`): `readCanvas` → `canvasToImage`, an `<img>` of the bitmap marked
@@ -205,7 +215,8 @@ element that was not in that place as the clone was made, or one tree ends befor
   `<textarea>`, is dropped, and so is that of a custom element with such a mark
   or a card number (`hidesCustomValue`); the
   `value` a page gives a checkbox, a radio button or a button is kept);
-  `planScroll` keeps a scrolled box's position.
+  `planScroll` keeps a scrolled box's position, measured on each axis from the edge its content
+  starts at (`startsAtEnd`): the right one in a right-to-left box, for one.
 
 ## Making the document self-contained (`packages/core/src/inline/`)
 
@@ -218,7 +229,8 @@ element that was not in that place as the clone was made, or one tree ends befor
 `inlineDocument` sets, so it does not import `inline/html.ts`.
 
 - `<link rel=stylesheet>` becomes a `<style>` of the sheet inlined by `inlineCss`; an alternate
-  stylesheet is dropped with a warning; a sheet that cannot be had stays a `<link>` with no
+  stylesheet is dropped with a warning; one in an SVG or MathML, which no browser applies, only
+  has its URL set aside; a sheet that cannot be had stays a `<link>` with no
   `href`, its absolute URL set aside (below).
 - `<style>` text and `style` attributes have their `url()`s, and the string arguments of
   `image-set()` and `-webkit-image-set()`, inlined (`inlineUrls`). A function's name is read as
@@ -614,7 +626,8 @@ Playwright then ends a browser that is still open.
 `createApp` (`api.ts`) refuses (403) any request whose `Host` is not exactly the address and
 port the server bound (`127.0.0.1:<port>`, from the listener's `AddressInfo`), so a page at a
 public name that resolves to 127.0.0.1 (`127.0.0.1.nip.io`, DNS rebinding) cannot read the API or
-the token page; `localhost:<port>` is refused too. Some spellings never reach it: `@hono/node-server`
+the token page; `localhost:<port>` is refused too. On port 80 the address alone
+is accepted as well, because browsers leave `:80` out of the header. Some spellings never reach it: `@hono/node-server`
 answers `127.1:<port>` at a port below 1000 or above 59999 with 400 ("Invalid host header"). Every write needs `Authorization: Bearer <token>`. The reader UI is
 served under `UI_CSP`. Archives are served by `archiveResponse` (`serve-archive.ts`) with
 `ARCHIVE_HEADERS` (`ARCHIVE_CSP`, `nosniff`, `no-referrer`, `no-store`) at

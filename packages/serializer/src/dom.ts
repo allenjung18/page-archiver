@@ -16,6 +16,20 @@ export function nodeProperty<K extends keyof Element>(node: Node, name: K): Elem
   return Reflect.get(owner as object, name, node) as Element[K];
 }
 
+export function appendStyle(el: Element, decls: string): void {
+  const prev = (nodeProperty(el, "getAttribute").call(el, "style") ?? "").trim();
+  nodeProperty(el, "setAttribute").call(el, "style", prev ? `${prev.replace(/;?$/, ";")}${decls}` : decls);
+}
+
+export function doubleFirstLineBreaks(root: Element | DocumentFragment): void {
+  for (const el of root.querySelectorAll("pre, textarea, listing, template")) {
+    if (el.localName === "template") {
+      const { content } = el as HTMLTemplateElement;
+      if (content) doubleFirstLineBreaks(content);
+    } else if (/^[\r\n]/.test(el.innerHTML)) el.prepend("\n");
+  }
+}
+
 export function elementById(field: Element, id: string): Element | null {
   const root = nodeProperty(field, "getRootNode").call(field) as Document | ShadowRoot;
   const lookups = [

@@ -690,6 +690,27 @@ describe("scroll position", () => {
     expect(planScroll(box)).toEqual({ padding: { left: 4, top: 10 }, target: near });
   });
 
+  const right = "direction: rtl";
+  it.each([
+    ["scrolled left from its right edge", "", { scrollLeft: -40 }, { top: 10, right: 6 }],
+    ["written right to left, scrolled down", right, { scrollTop: 40 }, { top: 10, right: 6 }],
+    ["a reversed row", "display: flex; flex-direction: row-reverse", { scrollTop: 40 }, { top: 10, right: 6 }],
+    ["a reversed row, right to left", `${right}; display: flex; flex-direction: row-reverse`, { scrollTop: 40 }, { top: 10, left: 4 }],
+    ["a reversed column", "display: flex; flex-direction: column-reverse", { scrollLeft: 40 }, { bottom: 80, left: 4 }],
+    ["columns from the right", "writing-mode: vertical-rl", { scrollTop: 40 }, { top: 10, right: 6 }],
+    ["columns from the right, bottom to top", `writing-mode: vertical-rl; ${right}`, { scrollLeft: -40 }, { bottom: 80, right: 6 }],
+    ["columns from the left, bottom to top", "writing-mode: sideways-lr", { scrollLeft: 40 }, { bottom: 80, left: 4 }],
+    ["scrolled up from its bottom edge", "", { scrollTop: -40 }, { bottom: 80, left: 4 }],
+  ])("measures from the edge its content starts at: a box %s", (_what, style, scrolled, padding) => {
+    document.body.innerHTML = `<div id="box" style="${style}"><p id="target"></p></div>`;
+    const box = placed("box", { left: 0, top: 100 });
+    for (const [name, value] of Object.entries(scrolled)) Object.defineProperty(box, name, { value });
+    const sizes = [vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(20), vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100)];
+    onTestFinished(() => sizes.forEach((size) => size.mockRestore()));
+    const target = placed("target", { left: 4, top: 110 });
+    expect(planScroll(box)).toEqual({ padding, target });
+  });
+
   it.each(["ownerDocument", "getBoundingClientRect", "clientTop", "clientLeft", "parentElement"])("reads an element's own %s when a field has that name", (name) => {
     document.body.innerHTML = `<div id="box"><p id="target"></p></div><textarea id="field" style="overflow: auto"></textarea>`;
     const box = placed("box", { left: 0, top: 100, scrollTop: 40 });
@@ -752,8 +773,18 @@ describe("styles", () => {
     sheet("off", true);
     sheet("on", false);
     sheet("icon", true);
+    document.head.insertAdjacentHTML("beforeend", `<link id="attribute" rel="stylesheet" href="/none.css" disabled>`);
     const out = parsed(snapshot().html);
-    expect(["off", "on", "icon"].map((id) => out.getElementById(id)!.getAttribute("media"))).toEqual(["not all", null, null]);
+    expect(["off", "on", "icon", "attribute"].map((id) => out.getElementById(id)!.getAttribute("media"))).toEqual(["not all", null, null, "not all"]);
+  });
+
+  it.each(["http://www.w3.org/2000/svg", "http://www.w3.org/1998/Math/MathML"])("saves a page with a <link> in the namespace %s", (namespace) => {
+    const link = document.createElementNS(namespace, "link");
+    link.setAttribute("rel", "stylesheet");
+    link.setAttribute("href", "/a.css");
+    Object.defineProperty(link, "relList", { value: undefined });
+    document.body.append(link);
+    expect(snapshot()).toMatchObject({ html: expect.stringContaining(`href="/a.css"`), manifest: [] });
   });
 
   it("writes adopted sheets as <style> elements, a disabled one as media=not all", () => {

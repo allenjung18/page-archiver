@@ -7,6 +7,7 @@ import { createFontFilter } from "./inline/fonts.ts";
 import { inlineDocument } from "./inline/html.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { setRemoteAside } from "./inline/remote.ts";
+import { matchTopLayer } from "./inline/top-layer.ts";
 import type { Resolver } from "./resources.ts";
 import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
 import { canonicalUrl } from "./stamp.ts";
@@ -29,6 +30,7 @@ export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Prom
   ctx.built.removed.attributes += removed.attributes;
   const fonts = createFontFilter(snap.fonts);
   await inlineDocument(doc, { baseUrl: snap.baseUrl, pageUrl: snap.url, get: (u) => ctx.resolver.get(u), warn: ctx.warn, fonts, fetched: ctx.fetched, requested: ctx.requested });
+  matchTopLayer(doc);
   ctx.built.fontFacesDropped += fonts?.dropped ?? 0;
 
   for (const el of allElements(doc)) {

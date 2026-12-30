@@ -6,6 +6,14 @@ beforeEach(() => {
   document.body.innerHTML = "";
 });
 
+it("writes the first line break of a <pre> and a <textarea> twice, as an HTML parser drops one, in a template too", () => {
+  document.body.innerHTML = `<pre></pre><textarea></textarea><template><pre></pre></template><pre>three</pre>`;
+  const inTemplate = document.querySelector("template")!.content.firstElementChild!;
+  for (const el of [...Array.from(document.querySelectorAll("pre, textarea")).slice(0, 2), inTemplate]) el.textContent = "\n  one";
+  const twice = "\n\n  one";
+  expect(snapshot().html).toContain(`<pre>${twice}</pre><textarea>${twice}</textarea><template><pre>${twice}</pre></template><pre>three</pre>`);
+});
+
 describe("a value attribute written on a textarea or a select", () => {
   const card = "4111 1111 1111 1111";
   it.each([

@@ -133,14 +133,26 @@ function toggle(el: Element, name: string, on: boolean): void {
 }
 
 export interface ScrollPlan {
-  padding: { left: number; top: number };
+  padding: Partial<Record<"top" | "bottom" | "left" | "right", number>>;
   target: Element;
 }
 
 const MAX_TARGET_CANDIDATES = 4000;
 
+function startsAtEnd(box: Element, style: CSSStyleDeclaration | undefined): { right: boolean; bottom: boolean } {
+  const { direction = "", writingMode = "", flexDirection = "", display = "" } = style ?? {};
+  const reversed = display.endsWith("flex") ? flexDirection : "";
+  const inline = (direction === "rtl") !== (reversed === "row-reverse");
+  const block = reversed === "column-reverse";
+  const upright = !/^(vertical|sideways)/.test(writingMode);
+  const right = upright ? inline : block !== writingMode.endsWith("-rl");
+  const bottom = upright ? block : inline !== (writingMode === "sideways-lr");
+  const { scrollLeft, scrollTop } = box;
+  return { right: scrollLeft ? scrollLeft < 0 : right, bottom: scrollTop ? scrollTop < 0 : bottom };
+}
+
 export function planScroll(box: Element): ScrollPlan | null {
-  if (box.scrollTop <= 0 && box.scrollLeft <= 0) return null;
+  if (!box.scrollTop && !box.scrollLeft) return null;
   const doc = nodeProperty(box, "ownerDocument");
   if (box === documentValue(doc, "documentElement") || box === documentValue(doc, "body")) return null;
   const view = documentValue(doc, "defaultView");
@@ -149,6 +161,9 @@ export function planScroll(box: Element): ScrollPlan | null {
   const origin = place(box);
   const top = origin.top + nodeProperty(box, "clientTop");
   const left = origin.left + nodeProperty(box, "clientLeft");
+  const end = startsAtEnd(box, view?.getComputedStyle(box));
+  const bottom = end.bottom ? top + nodeProperty(box, "clientHeight") : 0;
+  const right = end.right ? left + nodeProperty(box, "clientWidth") : 0;
   let best: { el: Element; dx: number; dy: number } | null = null;
   let seen = 0;
   const walk = documentValue(doc, "createTreeWalker").call(doc, box, NodeFilter.SHOW_ELEMENT, {
@@ -162,12 +177,12 @@ export function planScroll(box: Element): ScrollPlan | null {
   for (let n = walk.nextNode(); n; n = walk.nextNode()) {
     const r = place(n as Element);
     if (r.width === 0 && r.height === 0) continue;
-    const dy = r.top - top;
-    const dx = r.left - left;
+    const dy = end.bottom ? bottom - r.bottom : r.top - top;
+    const dx = end.right ? right - r.right : r.left - left;
     if (dy < 0 || dx < 0) continue;
     if (!best || dy < best.dy || (dy === best.dy && dx < best.dx)) best = { el: n as Element, dx, dy };
     if (dy === 0 && dx === 0) break;
   }
   if (!best) return null;
-  return { padding: { left: Math.round(best.dx), top: Math.round(best.dy) }, target: best.el };
+  return { padding: { [end.bottom ? "bottom" : "top"]: Math.round(best.dy), [end.right ? "right" : "left"]: Math.round(best.dx) }, target: best.el };
 }

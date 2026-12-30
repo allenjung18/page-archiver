@@ -45,7 +45,7 @@ export function styleElementText(style: HTMLStyleElement): string | null {
 }
 
 export function sheetDisabled(el: HTMLStyleElement | HTMLLinkElement): boolean {
-  return !!el.sheet?.disabled;
+  return !!el.sheet?.disabled || (el.localName === "link" && el.hasAttribute("disabled"));
 }
 
 export function adoptedStyles(sheets: readonly CSSStyleSheet[] = [], into: Document): HTMLStyleElement[] {

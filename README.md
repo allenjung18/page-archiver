@@ -111,6 +111,11 @@ What the serializer freezes from the live page, not the HTML source:
   cross-origin image cannot be read; it stays empty and is reported. So is a WebGL canvas
   that reads back blank; the extension reports every blank canvas, because telling a WebGL
   one apart would stop the open page from starting WebGL on it later.
+- **Open popovers and modal dialogs**: shown as the page showed them, in front of everything
+  else, with a backdrop if they had one. No script reopens them: a mark, an inline style and an
+  element for the backdrop do it, and rules for `:popover-open` and `:modal` apply to the mark
+  too. One inside an element with a `z-index` or a `transform` of its own can still end up behind
+  other content or in another place, and so can a popover placed by anchor positioning.
 - **State**: typed values, checked boxes, selected options, open `<details>`, and the
   scroll position of scrolled boxes, restored without script through
   `scroll-initial-target` where the browser supports it. What a person typed in an `<input>` or

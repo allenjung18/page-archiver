@@ -121,6 +121,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   page, an imported file and a frame of each, opened from disk: no script runs, and a captured page
   does not fetch a picture that appears that way. A page whose markup
   never settles is refused and leaves no folder.
+- **`same-look.spec.ts`**: a captured page opened from disk with script off gives the same screenshot
+  as the live page: open popovers and modal dialogs, boxes scrolled from the right or the bottom,
+  and a `<pre>` or `<textarea>` that starts with a blank line.
 - **`archive-offline.spec.ts`**: a captured page opened from disk with no CSP asks the network for nothing,
   whatever a picture's `Content-Type` says, whatever a `<picture>` in a sprite names, and whichever
   tree the target of an SVG animation is in.
