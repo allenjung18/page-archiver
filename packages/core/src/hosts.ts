@@ -1,16 +1,24 @@
+import { getDomain } from "tldts";
+
 export type HostClass = "loopback" | "private network" | "link-local" | "unspecified";
+
+const CARRIES_IPV4 = new Set(["0:0:0:0:0:0", "0:0:0:0:0:ffff", "64:ff9b:0:0:0:0"]);
+const LOCAL_NAME = /^[^.[]+$|\.(local|internal|lan|home\.arpa)$/;
 
 export function hostClass(hostname: string): HostClass | null {
   const name = hostname.replace(/\.$/, "").toLowerCase();
   if (name === "localhost" || name.endsWith(".localhost")) return "loopback";
   const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(name);
   if (v4) return ipv4Class(Number(v4[1]), Number(v4[2]));
+  if (LOCAL_NAME.test(name)) return "private network";
   const g = ipv6Groups(name);
   if (!g) return null;
   if (g.every((x) => x === 0)) return "unspecified";
   if (g.slice(0, 7).every((x) => x === 0) && g[7] === 1) return "loopback";
-  if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return ipv4Class(g[6]! >> 8, g[6]! & 0xff);
-  if ((g[0]! & 0xfe00) === 0xfc00) return "private network";
+  const carrier = g.slice(0, 6).map((x) => x.toString(16)).join(":");
+  if (CARRIES_IPV4.has(carrier)) return ipv4Class(g[6]! >> 8, g[6]! & 0xff);
+  if (g[0] === 0x2002) return ipv4Class(g[1]! >> 8, g[1]! & 0xff);
+  if ((g[0]! & 0xfe00) === 0xfc00 || (g[0]! & 0xffc0) === 0xfec0) return "private network";
   if ((g[0]! & 0xffc0) === 0xfe80) return "link-local";
   return null;
 }
@@ -62,4 +70,15 @@ export function refusal(target: string, page: string, server?: string): string |
   const s = server ? parse(server) : null;
   if (s && isServer(t, s) && !isServer(p, s)) return `the page-archiver server (${s.origin}), not the page itself`;
   return null;
+}
+
+function site(u: URL): string {
+  return getDomain(u.hostname, { allowPrivateDomains: true }) ?? u.hostname;
+}
+
+export function credentialsFor(target: string, page: string): "include" | "omit" {
+  const t = parse(target);
+  const p = parse(page);
+  if (!t || !p) return "omit";
+  return t.origin === p.origin || site(t) === site(p) ? "include" : "omit";
 }

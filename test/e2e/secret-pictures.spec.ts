@@ -4,7 +4,9 @@ import { PNG } from "pngjs";
 import { capture, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
 import { printPdf, screenshotPng, STALLED, UNANSWERED, UNHIDDEN, withSecretsHidden } from "../../packages/core/src/extras/shot.ts";
-import { fixtureUrl, VIEWPORT } from "./env.ts";
+import { POSTER_FRAME_ATTRIBUTE } from "../../packages/core/src/inline/media.ts";
+import { capturePosterFrames } from "../../packages/core/src/posters.ts";
+import { ASSETS_ORIGIN, fixtureUrl, VIEWPORT } from "./env.ts";
 
 interface Box {
   x: number;
@@ -97,6 +99,36 @@ test("a secret field is dots in the screenshot and the PDF, and the page is left
   expect(printed, "what an ordinary field holds is printed").toContain("L");
   expect(printed, "no letter of the shown password is").not.toMatch(/[jqx]/);
   expect(archive.mhtml).not.toMatch(/jqx|4111|data-page-archiver-masked/);
+});
+
+test("a secret field over a video is dots in the video's poster frame, which is left out when it cannot be", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  try {
+    const page = await context.newPage();
+    await page.goto(fixtureUrl("plain-article"));
+    await page.setContent(`<video width="320" height="180" poster="${ASSETS_ORIGIN}/img/figure.png"></video>
+      <input autocomplete="cc-number" value="4111 1111 1111 1111" style="position: absolute; left: 30px; top: 30px">`);
+    const video = page.locator("video");
+    const picture = async () => `data:image/png;base64,${(await video.screenshot()).toString("base64")}`;
+    const security = (value: string) => page.locator("input").evaluate((el, v) => el.style.setProperty("-webkit-text-security", v), value);
+    const plain = await picture();
+    await security("disc");
+    const dots = await picture();
+    await security("");
+    expect(dots, "the picture can tell text from dots").not.toBe(plain);
+
+    const warnings: string[] = [];
+    const poster = () => video.getAttribute(POSTER_FRAME_ATTRIBUTE);
+    expect(await capturePosterFrames(page, "throw new Error('no serializer')", (m) => warnings.push(m))).toBe(0);
+    expect(warnings).toEqual([expect.stringMatching(/^video #1: no poster frame \(.*no serializer\)$/)]);
+    expect(await poster()).toBeNull();
+    expect(await capturePosterFrames(page, serializerBundle(), (m) => warnings.push(m))).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect((await poster()) === dots).toBe(true);
+    expect((await picture()) === plain, "and the page looks as it did").toBe(true);
+  } finally {
+    await context.close();
+  }
 });
 
 test("secret fields in a frame, in a shadow tree and in a select are hidden, and only while the shot is taken", async ({ browser }) => {

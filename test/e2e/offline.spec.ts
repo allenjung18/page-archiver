@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect, test, type Browser } from "@playwright/test";
 import { ARCHIVE_FILE, capture, readStamp, verifyStamp, type Archive } from "@page-archiver/core";
+import { serializerBundle } from "../../packages/core/src/capture.ts";
 import { capturePosterFrames } from "../../packages/core/src/posters.ts";
 import { UNANSWERED, UNCLEARED, UNHIDDEN } from "../../packages/core/src/extras/shot.ts";
 import { fixturePages } from "../../fixtures/server.ts";
@@ -506,7 +507,7 @@ test("a video in a form gets its poster frame and the form its scroll position, 
       const scroll = () => page.evaluate(() => ["scrollLeft", "scrollTop"].map((k) => Reflect.get(Element.prototype, k, document.getElementById("box")) as number));
       await page.evaluate(() => Element.prototype.scrollTo.call(document.getElementById("box"), 50, 40));
       const warnings: string[] = [];
-      const made = await Promise.race([capturePosterFrames(page, (m) => warnings.push(m)), new Promise((r) => setTimeout(() => r("hung"), 8_000))]);
+      const made = await Promise.race([capturePosterFrames(page, serializerBundle(), (m) => warnings.push(m)), new Promise((r) => setTimeout(() => r("hung"), 8_000))]);
       expect.soft([made, warnings], name).toEqual([1, []]);
       if (made !== "hung") expect.soft(await scroll(), `${name}: the scroll position`).toEqual([50, 40]);
       await page.close();

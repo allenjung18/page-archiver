@@ -80,7 +80,9 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    PNG on the live element as
    `POSTER_FRAME_ATTRIBUTE`, with the video's own `videoWidth / videoHeight` as
    `VIDEO_RATIO_ATTRIBUTE` (both in `inline/media.ts`). A screenshot, not a canvas, so a
-   cross-origin video works too.
+   cross-origin video works too, and so it shows what the page draws over the video: each one is
+   made inside `withSecretsHidden` (step 8). When a secret field could not be hidden, or a child
+   frame that may hold one does not answer, the video gets no poster frame and a warning says why.
 5. **Snapshot.** `snapshotFrames` (`frames.ts`) marks each child frame's element with
    `FRAME_ATTRIBUTE`, then evaluates the serializer in every frame, recursively, down to
    `MAX_FRAME_DEPTH` (5); Playwright reaches cross-origin frames from Node. Each frame gives a
@@ -89,9 +91,11 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    and `warnings`. A child frame that does not answer, or whose
    snapshot, with the marking of its own frames, takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
-   a miss (or an unusable recording that can be fetched again) is fetched through
-   `page.context().request` with the page's cookies (`fetchForPage`, the `fallback` in
-   `buildArchive`). That fetch runs from Node, outside the browser's private-network checks, so every
+   a miss (or an unusable recording that can be fetched again) is fetched by `fetchForPage` (the
+   `fallback` in `buildArchive`) with one of the two clients of `pageRequests` (`page-requests.ts`):
+   `page.context().request`, which sends the reader's cookies, only for the page's own site, and
+   one with the browser's user agent and none of those cookies for any other. `credentialsFor`
+   (`hosts.ts`, the extension's rule, below) chooses again at each redirect. That fetch runs from Node, outside the browser's private-network checks, so every
    hop is checked first by `refusal` (`hosts.ts`, the same rules as the extension's, below). The
    page's own host is the one in the browser's address for the top frame (`FrameCapture.url`),
    never the snapshot's `url`, which the page's scripts can change. A loopback,
@@ -587,13 +591,15 @@ opened refreshes the list and leaves the open page alone.
 `FONTS_CAP_MS`, as core's capture waits); `buildTree` (`tree.ts`) rebuilds the frame tree;
 `fetchResource` fetches each resource from the service worker (host permission for every site,
 so no CORS), with the reader's cookies only for the page's own site (`credentialsFor`,
-`hosts.ts`: the same registrable domain, from the public suffix list in `tldts`); a fetch with
+core's `hosts.ts`: the same registrable domain, from the public suffix list in `tldts`); a fetch with
 cookies does not follow a redirect (`redirect: "manual"`), and a resource that redirects is
 fetched again without them, since the cookies would go with every hop. A page could
 otherwise name a resource on the reader's machine or network and have it inlined: `refusal`
 (core's `hosts.ts`, shared with `pa save`'s fallback) refuses, before the fetch and again after a redirect, a loopback, private-network, link-local
 or unspecified address (`hostClass`: 127/8, `localhost`, ::1, 10/8, 172.16/12, 192.168/16,
-fc00::/7, 169.254/16, fe80::/10, 0/8, ::, and IPv4-mapped forms) unless it is the page's own
+fc00::/7, fec0::/10, 169.254/16, fe80::/10, 0/8, ::, the IPv6 forms that carry such an IPv4
+address (::/96, ::ffff:0:0/96, 64:ff9b::/96, 2002::/16), and local names: one with no dot, or
+ending in `.local`, `.internal`, `.lan` or `.home.arpa`) unless it is the page's own
 host, any port (a page served locally keeps its assets on another port), and the library
 server (`serverUrl`) by any loopback name unless the page is the server's own; the resolver
 sets a refused resource aside with a warning ending `; set aside`. core's `assemble` builds the archive, with

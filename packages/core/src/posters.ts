@@ -1,5 +1,6 @@
-import type { Frame, Page } from "playwright";
-import { answeringFrames, FRAME_DEADLINE_MS, inFrame, inTime } from "./answers.ts";
+import type { Frame, Locator, Page } from "playwright";
+import { answeringFrames, answers, FRAME_DEADLINE_MS, inFrame, inTime } from "./answers.ts";
+import { UNANSWERED, UNHIDDEN, withSecretsHidden } from "./extras/shot.ts";
 import { POSTER_FRAME_ATTRIBUTE, VIDEO_RATIO_ATTRIBUTE } from "./inline/media.ts";
 
 export const MAX_POSTER_FRAMES = 20;
@@ -16,7 +17,14 @@ async function videosReady(frame: Frame): Promise<number> {
   }, VIDEO_READY_MS);
 }
 
-async function posterFrame(frame: Frame, i: number, wanted: () => boolean, warn: (message: string) => void): Promise<boolean> {
+async function shootVideo(page: Page, bundle: string, video: Locator): Promise<Buffer> {
+  for (const frame of page.frames()) {
+    if (frame !== page.mainFrame() && !(await answers(frame))) throw new Error(`${UNHIDDEN} (${UNANSWERED})`);
+  }
+  return withSecretsHidden(page, bundle, () => video.screenshot({ timeout: 5_000 }));
+}
+
+async function posterFrame(frame: Frame, i: number, shoot: (video: Locator) => Promise<Buffer>, wanted: () => boolean, warn: (message: string) => void): Promise<boolean> {
   const video = frame.locator("video").nth(i);
   try {
     if (!(await video.isVisible())) return false;
@@ -42,7 +50,7 @@ async function posterFrame(frame: Frame, i: number, wanted: () => boolean, warn:
     let png: Buffer;
     try {
       if (!wanted()) return false;
-      png = await video.screenshot({ timeout: 5_000 });
+      png = await shoot(video);
     } finally {
       await restore.evaluate((put) => put()).catch(() => undefined);
       await restore.dispose().catch(() => undefined);
@@ -63,14 +71,21 @@ async function posterFrame(frame: Frame, i: number, wanted: () => boolean, warn:
   return false;
 }
 
-export async function capturePosterFrames(page: Page, warn: (message: string) => void): Promise<number> {
+export async function capturePosterFrames(page: Page, bundle: string, warn: (message: string) => void): Promise<number> {
   let done = 0;
+  let shot: Promise<unknown> = Promise.resolve();
+  const shoot = (video: Locator) => {
+    const png = shootVideo(page, bundle, video);
+    shot = png.catch(() => undefined);
+    return png;
+  };
   const posterFrames = async (frame: Frame, wanted: () => boolean) => {
     const count = await (frame === page.mainFrame() ? videosReady(frame) : inTime(videosReady(frame), FRAME_DEADLINE_MS));
-    for (let i = 0; i < count && wanted() && done < MAX_POSTER_FRAMES; i++) if (await posterFrame(frame, i, wanted, warn)) done++;
+    for (let i = 0; i < count && wanted() && done < MAX_POSTER_FRAMES; i++) if (await posterFrame(frame, i, shoot, wanted, warn)) done++;
   };
   for await (const frame of answeringFrames(page)) {
     if (!frame.isDetached()) await inFrame(page, frame, (wanted) => posterFrames(frame, wanted)).catch(() => undefined);
+    await shot;
   }
   return done;
 }

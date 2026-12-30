@@ -105,14 +105,17 @@ describe("fetchForPage", () => {
   type Answer = { status: number; headers?: Record<string, string>; body?: string };
   function requester(answers: Record<string, Answer>) {
     const asked: string[] = [];
-    const request = {
+    const withCookies: string[] = [];
+    const get = (sent: string[]) => ({
       get: async (url: string) => {
         asked.push(url);
+        if (sent !== asked) sent.push(url);
         const a = answers[url] ?? { status: 404 };
         return { status: () => a.status, headers: () => a.headers ?? {}, body: async () => Buffer.from(a.body ?? ""), dispose: async () => undefined };
       },
-    } as unknown as Parameters<typeof fetchForPage>[0];
-    return { request, asked };
+    });
+    const request = { withCookies: get(withCookies), withoutCookies: get(asked) } as unknown as Parameters<typeof fetchForPage>[0];
+    return { request, asked, withCookies };
   }
   const page = { pageUrl: "https://news.example/a", server: "http://127.0.0.1:47320/" };
 
@@ -140,9 +143,22 @@ describe("fetchForPage", () => {
     expect(asked).toEqual(["https://cdn.example/a.png", "https://cdn.example/b.png", "https://cdn.example/evil.png"]);
   });
 
+  it("sends the cookies to the page's own site only, chosen again at each redirect", async () => {
+    const to = (location: string) => ({ status: 302, headers: { location } });
+    const { request, asked, withCookies } = requester({
+      "https://img.news.example/a.png": to("https://cdn.example/b.png"),
+      "https://cdn.example/b.png": to("https://news.example/c.png"),
+      "https://news.example/c.png": { status: 200, body: "png" },
+    });
+    await expect(fetchForPage(request, "https://img.news.example/a.png", page)).resolves.toMatchObject({ status: 200 });
+    expect(asked).toEqual(["https://img.news.example/a.png", "https://cdn.example/b.png", "https://news.example/c.png"]);
+    expect(withCookies).toEqual(["https://img.news.example/a.png", "https://news.example/c.png"]);
+  });
+
   it("gives up on an endless redirect", async () => {
-    const { request } = requester({ "https://loop.example/": { status: 302, headers: { location: "/" } } });
+    const { request, asked } = requester({ "https://loop.example/": { status: 302, headers: { location: "/" } } });
     await expect(fetchForPage(request, "https://loop.example/", page)).rejects.toThrow(/^more than 20 redirects$/);
+    expect(asked).toHaveLength(21);
   });
 });
 

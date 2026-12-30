@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
-import type { APIRequestContext, Frame, Page } from "playwright";
+import type { Frame, Page } from "playwright";
 import { answers, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import { assemble, type Assembled } from "./assemble.ts";
@@ -14,8 +14,9 @@ import { captureMhtml } from "./extras/mhtml.ts";
 import { extractReader, renderReader, type ReaderView } from "./extras/reader.ts";
 import { printPdf, screenshotPng, withSecretsCleared, withSecretsHidden } from "./extras/shot.ts";
 import { MAX_FRAME_DEPTH, snapshotFrames, type FrameCapture } from "./frames.ts";
-import { refusal } from "./hosts.ts";
+import { credentialsFor, refusal } from "./hosts.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
+import { pageRequests, type PageRequests } from "./page-requests.ts";
 import { pageUrl, refuseEnd } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
 import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, type Recorder } from "./recorder.ts";
@@ -94,7 +95,7 @@ async function attempt<T>(what: string, warn: (m: string) => void, make: () => P
 export const MAX_REDIRECTS = 20;
 
 export async function fetchForPage(
-  request: Pick<APIRequestContext, "get">,
+  requests: PageRequests,
   url: string,
   page: { pageUrl: string; server?: string | undefined },
 ): Promise<{ status: number; mime: string; bytes: Uint8Array }> {
@@ -102,6 +103,7 @@ export async function fetchForPage(
   for (let hop = 0; ; hop++) {
     const why = refusal(target, page.pageUrl, page.server);
     if (why) throw new Error(`refused: ${hop ? `redirected to ${target}, ` : ""}${why}`);
+    const request = credentialsFor(target, page.pageUrl) === "include" ? requests.withCookies : requests.withoutCookies;
     const res = await request.get(target, { timeout: 30_000, failOnStatusCode: false, maxRedirects: 0 });
     const location = res.headers()["location"];
     if (res.status() >= 300 && res.status() < 400 && location) {
@@ -141,7 +143,7 @@ interface Copies extends Pick<Archive, "reader" | "mhtml" | "png" | "pdf"> {
   warnings: string[];
 }
 
-async function openAndSettle(page: Page, url: string, opts: CaptureOptions): Promise<Loaded> {
+async function openAndSettle(page: Page, url: string, bundle: string, opts: CaptureOptions): Promise<Loaded> {
   const recorder = createRecorder(page, { resourceCap: opts.resourceCap, totalCap: opts.totalCap });
   const network = trackNetwork(page);
   const warnings: string[] = [];
@@ -153,7 +155,7 @@ async function openAndSettle(page: Page, url: string, opts: CaptureOptions): Pro
   else if (response.status() >= 400) warnings.push(`the page answered HTTP ${response.status()}`);
   warnings.push(...(await settle(page, network, opts)));
   network.dispose();
-  await capturePosterFrames(page, (m) => warnings.push(m));
+  await capturePosterFrames(page, bundle, (m) => warnings.push(m));
   return { page, recorder, warnings };
 }
 
@@ -168,14 +170,17 @@ async function takeSnapshot({ page, warnings }: Loaded, bundle: string, opts: Ca
 }
 
 async function buildArchive({ page, recorder, warnings }: Loaded, tree: FrameCapture, { id, sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Built> {
+  const requests = pageRequests(page);
   const resolver = createResolver({
     recorder,
     resourceCap: opts.resourceCap ?? DEFAULT_RESOURCE_CAP,
     totalCap: opts.totalCap ?? DEFAULT_TOTAL_CAP,
-    fallback: (u) => fetchForPage(page.context().request, u, { pageUrl: tree.url, server: opts.server }),
+    fallback: (u) => fetchForPage(requests, u, { pageUrl: tree.url, server: opts.server }),
   });
 
-  const assembled = await assemble({ tree, sourceUrl, capturedAt, captureId: id, resolver, fetched: (u) => recorder.has(u), requested: (u) => recorder.saw(u), warnings });
+  const fetched = (u: string) => recorder.has(u);
+  const requested = (u: string) => recorder.saw(u);
+  const assembled = await assemble({ tree, sourceUrl, capturedAt, captureId: id, resolver, fetched, requested, warnings }).finally(() => requests.close());
   recorder.stop();
   return { ...assembled, resolved: resolver.stats };
 }
@@ -247,7 +252,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
   try {
     const page = await session.context.newPage();
     const readPage = async () => {
-      const loaded = await openAndSettle(page, sourceUrl, opts);
+      const loaded = await openAndSettle(page, sourceUrl, bundle, opts);
       const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
       const tree = await takeSnapshot(loaded, bundle, opts);
       return { taken, tree, built: await buildArchive(loaded, tree, taken, opts) };
