@@ -453,6 +453,17 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(allElements(parseDocument(out)).filter((e) => e.tagName === "img" && getAttr(e, "src") !== null)).toEqual([]);
   });
 
+  it("never turns a stylesheet link in an SVG, which a browser ignores, into styles", async () => {
+    const { doc } = await run(`<svg><link rel="stylesheet" href="/x/a.css"></link><link rel="stylesheet" href="data:text/css,b{}"></link></svg>`, {
+      "http://cdn.test/x/a.css": { mime: "text/css", body: `a{color:red}` },
+    });
+    const inSvg = allElements(doc).filter((e) => e.tagName === "link" || e.tagName === "style");
+    expect(inSvg.map((e) => [e.tagName, getAttr(e, "href"), getAttr(e, "data-page-archiver-unfetched-href")])).toEqual([
+      ["link", null, expect.stringMatching(/^http:.*\/x\/a\.css$/)],
+      ["link", null, null],
+    ]);
+  });
+
   it("sets aside a sprite that never reads the same twice, and keeps the page", async () => {
     const nested = `${"<math><mtext><table><mglyph><style></math>".repeat(20)}x${"</style></mglyph></table></mtext></math>".repeat(20)}`;
     const { out, warnings } = await run(`<svg><use href="http://cdn.test/x/bad.svg#a"></use></svg><p>Text.</p>`, {

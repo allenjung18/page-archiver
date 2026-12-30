@@ -45,6 +45,12 @@ async function inlineStylesheetLink(link: Element, ctx: HtmlContext): Promise<vo
   replaceWith(link, style);
 }
 
+function setForeignLinkAside(link: Element, ctx: HtmlContext): void {
+  const url = fetchable(getAttr(link, "href"), ctx.baseUrl);
+  if (url) setUnfetchedAside(link, "href", url);
+  else removeAttr(link, "href");
+}
+
 export const ICON_RELS = ["icon", "apple-touch-icon", "apple-touch-icon-precomposed"] as const;
 
 const LINK_ATTRIBUTES: Record<string, string[]> = {
@@ -153,7 +159,8 @@ async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sp
     switch (tag) {
       case "link": {
         const rel = tokens(el, "rel");
-        if (rel.includes("stylesheet")) jobs.push(inlineStylesheetLink(el, ctx));
+        if (!isHtml(el)) setForeignLinkAside(el, ctx);
+        else if (rel.includes("stylesheet")) jobs.push(inlineStylesheetLink(el, ctx));
         else if (rel.some((r) => (ICON_RELS as readonly string[]).includes(r))) jobs.push(inlineAttr(el, "href", ctx, true));
         else {
           const href = getAttr(el, "href");
