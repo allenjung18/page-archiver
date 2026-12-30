@@ -37,6 +37,8 @@ interface Walk {
   after: Array<() => void>;
 }
 
+const OUT_OF_STEP = "the page changed while it was being copied, so its copy could be wrong; try again";
+
 export function snapshot(opts: SnapshotOptions = {}): Snapshot {
   const live = documentValue(document, "documentElement");
   const inert = documentValue(document, "implementation").createHTMLDocument("");
@@ -68,7 +70,8 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
   const cloneWalk = w.inert.createTreeWalker(cloneRoot, NodeFilter.SHOW_ELEMENT);
   let l: Node | null = liveRoot.nodeType === Node.ELEMENT_NODE ? liveWalk.currentNode : liveWalk.nextNode();
   let c: Node | null = cloneRoot.nodeType === Node.ELEMENT_NODE ? cloneWalk.currentNode : cloneWalk.nextNode();
-  while (l && c) {
+  while (l || c) {
+    if (!l || !c || nodeProperty(l, "localName") !== nodeProperty(c, "localName")) throw new Error(OUT_OF_STEP);
     const le = l as Element;
     const ce = c as Element;
     switch (le.localName) {
@@ -91,7 +94,7 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
       case "style": {
         const style = le as HTMLStyleElement;
         const text = styleElementText(style);
-        if (text !== null) ce.textContent = text;
+        if (text !== null) w.after.push(() => (ce.textContent = text));
         if (sheetDisabled(style)) ce.setAttribute("media", "not all");
         break;
       }
@@ -112,16 +115,14 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
         else if (result.kind === "blank") w.warnings.push(`canvas ${describe(le)} reads back blank; if it shows a WebGL drawing, that is missing from the archive`);
         break;
       }
-      case "input":
       case "textarea":
-      case "select":
-      case "option":
-      case "details":
-        freezeFormState(le, ce);
+        w.after.push(() => freezeFormState(le, ce));
         break;
       case "selectedcontent":
         if (inSecretSelect(le)) w.after.push(() => ce.replaceChildren());
         break;
+      default:
+        freezeFormState(le, ce);
     }
     const scroll = planScroll(le);
     if (scroll) {

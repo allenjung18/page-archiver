@@ -22,12 +22,13 @@ async function captureHtml(browser: Browser, html: string, pictures = false): Pr
 test("neither the archive nor the MHTML copy holds a value of a secret field", async ({ browser }) => {
   const { html, text, warnings } = await captureHtml(
     browser,
-    `<p>Settings</p><input name="city" value="kept-city"><textarea name="notes">kept-notes</textarea>
+    `<p>Settings</p><img name="querySelectorAll"><textarea id="holder">kept-holder</textarea><x-field type="password" value="gone-custom"></x-field><input name="city" value="kept-city"><textarea name="notes">kept-notes</textarea>
     <input name="pin" value="gone-pin"><input id="number" value="4111 1111 1111 1111"><input id="shortened" value="4111-1111-1111-1111">
     <input id="mirrored" type="password"><textarea id="area" name="passcode">gone-markup</textarea>
     <textarea name="cvc" value="gone-attribute"></textarea><select name="pin" value="gone-list"><option>1</option></select><input type="file" value="gone-file"><form><input name="getAttribute"></form>
     <iframe srcdoc='<p>kept-frame</p><input name="pin" value="gone-frame"><textarea name="pin" value="gone-frame-area"></textarea><select name="pin" value="gone-frame-list"></select>'></iframe><div id="host"></div>
     <script>
+      holder.append(document.createElement("span"));
       mirrored.value = "gone-typed"; mirrored.setAttribute("value", mirrored.value);
       area.value = "gone-area"; area.textContent = area.value;
       shortened.value = "ends in 1111";
@@ -36,7 +37,7 @@ test("neither the archive nor the MHTML copy holds a value of a secret field", a
   );
   expect(warnings).toEqual([]);
   for (const [copy, content] of [["archive", html], ["MHTML", text]] as const) {
-    for (const kept of ["kept-city", "kept-notes", "kept-frame", "kept-shadow"]) expect.soft(content, copy).toContain(kept);
+    for (const kept of ["kept-city", "kept-holder", "kept-notes", "kept-frame", "kept-shadow"]) expect.soft(content, copy).toContain(kept);
     expect.soft(content?.match(/gone-[\w-]*|4111/g) ?? [], copy).toEqual([]);
   }
 });

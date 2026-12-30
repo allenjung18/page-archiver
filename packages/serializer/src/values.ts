@@ -1,5 +1,5 @@
 import { secretFields, type SecretMask } from "./mask.ts";
-import { hidesValue } from "./state.ts";
+import { hidesCustomValue, hidesValue } from "./state.ts";
 
 const FIELDS = new Set(["input", "textarea", "select"]);
 
@@ -8,7 +8,7 @@ const innerMarkup = (field: Element): string => (field.localName === "textarea" 
 const isClear = (field: Element): boolean => valueAttribute(field) === "" && innerMarkup(field) === "";
 
 function hidesMarkup(el: Element): boolean {
-  if (!FIELDS.has(el.localName)) return false;
+  if (!FIELDS.has(el.localName)) return hidesCustomValue(el);
   return hidesValue(el) || hidesValue(el, valueAttribute(el)) || (el.localName === "textarea" && hidesValue(el, el.textContent ?? ""));
 }
 

@@ -1,4 +1,4 @@
-import { documentValue, elementById, nodeProperty } from "./dom.ts";
+import { documentValue, elementById, nodeProperty, selectAll } from "./dom.ts";
 const SECRET_INPUT_TYPES = new Set(["password", "file"]);
 const CHECKABLE_INPUT_TYPES = new Set(["checkbox", "radio"]);
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset", "image"]);
@@ -24,13 +24,21 @@ function namesSecret(name: string | null): boolean {
 
 function labelTexts(field: Element): (string | null)[] {
   const texts = [field.getAttribute("aria-label"), field.getAttribute("placeholder")];
-  for (const label of Array.from((field as HTMLInputElement).labels ?? [])) texts.push(textOutsideFields(label));
+  for (const label of labelsOf(field)) texts.push(textOutsideFields(label));
   const lists = [field.getAttribute("aria-labelledby"), nodeProperty(field, "getAttribute").call(field, "aria-labelledby")];
   for (const list of lists) {
     const named = (list ?? "").split(/\s+/).map((id) => (id ? elementById(field, id) : null));
     texts.push(named.map((el) => (el ? textOutsideFields(el) : "")).join(" "));
   }
   return texts;
+}
+
+function labelsOf(field: Element): Element[] {
+  if (!isCustom(field)) return Array.from((field as HTMLInputElement).labels ?? []);
+  const id = nodeProperty(field, "getAttribute").call(field, "id");
+  const around = nodeProperty(field, "closest").call(field, "label");
+  const root = nodeProperty(field, "getRootNode").call(field) as Document | ShadowRoot;
+  return selectAll(root, "label").filter((label) => label === around || (id && label.getAttribute("for") === id));
 }
 
 function textOutsideFields(node: Node): string {
@@ -52,6 +60,16 @@ function isCardNumber(value: string): boolean {
     sum += i % 2 === 0 ? d : d > 4 ? d * 2 - 9 : d * 2;
   }
   return sum % 10 === 0;
+}
+
+function isCustom(el: Element): boolean {
+  return nodeProperty(el, "localName").includes("-");
+}
+
+export function hidesCustomValue(el: Element): boolean {
+  if (!isCustom(el) || !el.hasAttribute("value")) return false;
+  const type = (el.getAttribute("type") ?? "").toLowerCase();
+  return !CHECKABLE_INPUT_TYPES.has(type) && !BUTTON_INPUT_TYPES.has(type) && holdsSecret(el, type);
 }
 
 export function hidesValue(field: Element, value?: string): boolean {
@@ -103,6 +121,8 @@ export function freezeFormState(live: Element, clone: Element): void {
     case "details":
       toggle(clone, "open", (live as HTMLDetailsElement).open);
       break;
+    default:
+      if (hidesCustomValue(live)) clone.removeAttribute("value");
   }
 }
 

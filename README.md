@@ -129,13 +129,18 @@ What the serializer freezes from the live page, not the HTML source:
   that pass the Luhn check. Any other field is written, whatever a person typed in it: a
   password shown as plain text by a "show password" button in a field with none of these
   hints cannot be told from an ordinary one, and a lowercase compound such as `pincode`
-  is not split. The `value` a page gives a checkbox, a radio button or a
+  is not split. A custom element (a hyphen in its name) with one of these hints loses its
+  `value` attribute too, in the archive and the MHTML copy, but the pictures draw it as it is.
+  A secret `value` inside an ordinary `<template>` element stays in the archive's HTML.
+  The `value` a page gives a checkbox, a radio button or a
   button is the page's own and is kept. The screenshot, the PDF and the stills of videos show the same fields as
   dots, the way a password field looks: they are restyled while each picture is made and
   never emptied, so the page keeps what was typed. The dots win over any rule of the page,
   whatever it depends on (the width of the paper, a layer, a container). A date field, and a
   list whose options hold elements of their own, is drawn as an empty box that takes the
-  same room instead, and a field, other than a password field, that is itself put
+  same room instead. A list box (`multiple` or `size`) that holds a secret shows dots, but its
+  chosen row stays highlighted, and the archive lists the options in order, so the two together
+  give the choice away. A field, other than a password field, that is itself put
   in a slot of a closed shadow tree is left out of the picture, with whatever else shares a
   slot that passes it on to that tree. Where an open shadow tree shows such a field in a slot,
   the tree gets a style element in front while the picture is made, so its own rules that count

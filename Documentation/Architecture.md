@@ -165,7 +165,9 @@ whose message never holds the URL; the server answers it with 400.
 ## What the serializer freezes (`packages/serializer/src/`)
 
 The clone is made in a document from `createHTMLDocument`, which never fetches or runs
-anything, walking the live tree and the clone in step (`snapshot.ts`).
+anything, walking the live tree and the clone in step (`snapshot.ts`). What would take elements
+out of the clone waits until the walk is over (`Walk.after`); when the two trees differ all the
+same, because the page changed under the walk, `snapshot()` throws and writes nothing.
 
 - **Styles** (`styles.ts`): a `<style>` whose rules script changed is written from its CSSOM
   (`styleElementText`, `cssomText`); sheets in `adoptedStyleSheets` become `<style>` elements
@@ -186,7 +188,8 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   password or file input, one whose `autocomplete`, `name`, `id` or label marks a secret
   (`holdsSecret`), or one whose typed value is a card number (`isCardNumber`); a `value`
   attribute a script wrote on such a `<textarea>` or `<select>`, or a card number in that of any
-  `<textarea>`, is dropped; the
+  `<textarea>`, is dropped, and so is that of a custom element with such a mark
+  (`hidesCustomValue`); the
   `value` a page gives a checkbox, a radio button or a button is kept);
   `planScroll` keeps a scrolled box's position.
 

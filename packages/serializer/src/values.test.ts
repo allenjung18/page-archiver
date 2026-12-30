@@ -46,6 +46,7 @@ describe("clearSecretValues", () => {
     ["a textarea with a value attribute and text", `<textarea name="pin" value="1234">5678</textarea>`, "", 1],
     ["a textarea with a card number as its attribute", `<textarea value="4111 1111 1111 1111"></textarea>`, "", 1],
     ["a textarea with a card number as its text", `<textarea>4111 1111 1111 1111</textarea>`, "1111", 1],
+    ["a custom element with a password type", `<x-field type="password" value="1234"></x-field>`, "", 1],
   ])("takes the value out of the markup: %s", (_what, html, typed, count) => {
     document.body.innerHTML = html;
     (document.body.firstElementChild as unknown as HTMLInputElement).value = typed;
