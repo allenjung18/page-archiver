@@ -4,27 +4,15 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
-import { firstLine, LibraryError, readToSettle } from "./errors.ts";
-import { isCaptureDir, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { firstLine, readToSettle } from "./errors.ts";
+import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
-import { eraseMark, eraseMarked, eraseOrphans, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeAtomic, writeCarried, type Carried } from "./marks.ts";
-import { findPage } from "./search.ts";
+import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeAtomic, writeCarried, type Carried } from "./marks.ts";
+import { findPage, type PageRecord } from "./search.ts";
+import { heldMeta, writeTags } from "./tags.ts";
 import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
 
 type Saver = "here" | "running" | "gone";
-
-function heldMeta(root: string, page: { id: string; dir: string }): PageMeta {
-  const advice = "pa reindex lists each page under the folder that holds it";
-  if (!isCaptureDir(page.dir)) throw new LibraryError("tag-refused", `not tagged: ${page.dir} is not a page's folder in this library; ${advice}`);
-  let meta: PageMeta;
-  try {
-    meta = readMeta(root, page.dir);
-  } catch (err) {
-    throw new LibraryError("tag-unreadable", (err as Error).message, { cause: new Error(`${page.dir} cannot be read`, { cause: err }) });
-  }
-  if (meta.id !== page.id) throw new LibraryError("tag-refused", `not tagged: ${page.dir} holds page ${meta.id}, not ${page.id}; ${advice}`);
-  return meta;
-}
 
 function tagsNow(db: Database.Database, root: string, id: string): readonly string[] {
   const page = findPage(db, id);
@@ -35,7 +23,10 @@ function tagsNow(db: Database.Database, root: string, id: string): readonly stri
   }
 }
 
-function changesSince(meta: PageMeta, { had, own, lost }: Carried): { own: string[]; lost: string[] } {
+const isSameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((t, i) => t === b[i]);
+
+function changesSince(meta: PageMeta, { next, ...carried }: Carried): { own: string[]; lost: string[] } {
+  const { had, own, lost } = next && isSameList(meta.tags, next.had) ? next : carried;
   const gone = [...had, ...own, ...lost].filter((t) => !meta.tags.includes(t));
   const since = meta.tags.filter((t) => !had.includes(t));
   return { own: [...since, ...own].filter((t) => !gone.includes(t)), lost: gone };
@@ -57,27 +48,25 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
   if (prev) meta.versionOf = prev.id;
   else delete meta.versionOf;
+  const next = { had: tags, own, lost };
+  writeCarried(root, mark, { ...carried, next });
   writeAtomic(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }));
-  writeCarried(root, mark, { had: tags, own, lost, from, fromLatest });
-}
-
-export function writeTags(root: string, page: { id: string; dir: string }, add: readonly string[], drop: readonly string[] = []): string[] {
-  const meta = heldMeta(root, page);
-  const tags = normalizeTags([...meta.tags, ...add]).filter((t) => !drop.includes(t));
-  writeAtomic(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
-  return tags;
+  writeCarried(root, mark, { ...next, from, fromLatest });
 }
 
 const isBusy = (err: unknown): boolean => (err as { code?: string }).code?.startsWith("SQLITE_BUSY") ?? false;
 
-export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): { twin: string | null; tagged: boolean } {
+type Listing = { twin: string; tagged: boolean } | { twin: null; page: PageRecord };
+
+export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): Listing {
   const dropped = markName("deleted", meta.id, Date.now());
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
+  let page: PageRecord | null = null;
   let passedOn: string | null = null;
   let tagged: string | null = null;
   let untaggable = false;
   const list = db.transaction(() => {
-    const twin = listedTwin(db, root, meta);
+    const twin = listedTwin(db, root, meta, dir);
     if (!twin) {
       carryOver(db, root, dir, mark, saver);
       const listed = entry ? { ...entry, meta: readMeta(root, dir) } : readCaptureFolder(root, dir);
@@ -85,16 +74,17 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       meta.tags = listed.meta.tags;
       if (listed.meta.versionOf) meta.versionOf = listed.meta.versionOf;
       else delete meta.versionOf;
+      page = findPage(db, meta.id);
       return null;
     }
     const carried = !untaggable && existsSync(join(root, dir, META_FILE)) ? readCarried(root, mark) : null;
     if (carried) {
       const own = normalizeTags(changesSince(readMeta(root, dir), carried).own);
-      const page = findPage(db, twin);
+      const listed = findPage(db, twin);
       const written = tagsNow(db, root, twin);
-      if (own.some((t) => !page.tags.includes(t) || !written.includes(t))) {
+      if (own.some((t) => !listed.tags.includes(t) || !written.includes(t))) {
         passedOn = twin;
-        setIndexedTags(db, twin, writeTags(root, page, own));
+        setIndexedTags(db, twin, writeTags(root, listed, own));
         return null;
       }
     }
@@ -117,12 +107,8 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   };
   let twin = run();
   while (passedOn) twin = run();
-  try {
-    eraseMarked(root, dropped);
-  } catch {
-    return { twin, tagged: twin !== null && tagged === twin };
-  }
-  return { twin, tagged: twin !== null && tagged === twin };
+  eraseQuietly(root, dropped);
+  return twin ? { twin, tagged: tagged === twin } : { twin: null, page: page! };
 }
 
 function clearWork(folder: string): void {

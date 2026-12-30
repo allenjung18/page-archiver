@@ -353,6 +353,13 @@ describe("the way out that a reindex names for a folder it skips", () => {
     expect(existsSync(lib.pathOf(lib.get(page.id)))).toBe(true);
   });
 
+  it("is to keep the folder with the whole archive when the other's is empty", () => {
+    const copy = "2026/01/copy";
+    cpSync(lib.pathOf(page, ""), join(lib.root, copy), { recursive: true });
+    writeFileSync(join(lib.root, copy, ARCHIVE_FILE), "");
+    expect(lib.reindex().skipped).toEqual([{ dir: page.dir, reason: `id ${page.id} is already used by ${copy}; move ${copy} out of the library, then run pa reindex again` }]);
+  });
+
   it("is to move a killed delete's folder out when only the one in its place has the archive", () => {
     mkdirSync(join(lib.root, left));
     cpSync(lib.pathOf(page, META_FILE), join(lib.root, left, META_FILE));

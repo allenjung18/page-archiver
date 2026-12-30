@@ -1,4 +1,4 @@
-export type MarkKind = "saving" | "deleting" | "deleted";
+export type MarkKind = "saving" | "tagging" | "deleting" | "deleted";
 
 export interface Mark {
   name: string;
@@ -15,7 +15,7 @@ export interface CarriedFile {
 
 const ID = "[0-9a-z]{12}";
 const PAGE_ID = new RegExp(`^${ID}$`);
-const PREFIX = "^\\.(saving|deleting|deleted)-";
+const PREFIX = "^\\.(saving|tagging|deleting|deleted)-";
 const HAS_PREFIX = new RegExp(PREFIX);
 const MARK = new RegExp(`${PREFIX}(${ID})-(\\d+)$`);
 const CARRIED = /^(.+)\.json(?:\.tmp-(\d+))?$/;
@@ -26,6 +26,7 @@ export const looksLikeMark = (file: string): boolean => HAS_PREFIX.test(file);
 export const markName = (kind: MarkKind, id: string, stamp: number): string => `.${kind}-${id}-${stamp}`;
 export const carriedName = (mark: string): string => `${mark}.json`;
 export const tempName = (path: string): string => `${path}.tmp-${process.pid}`;
+export const isTempName = (file: string): boolean => /\.tmp-\d+$/.test(file);
 export const deletedName = (deleting: string): string => deleting.replace(/^\.deleting-/, ".deleted-");
 
 export function parseMark(name: string): Mark | null {

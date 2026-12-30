@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARCHIVE_FILE, type PageMeta } from "@page-archiver/core";
+import { ARCHIVE_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, type Index } from "./db.ts";
 import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
-import { deletedName, markName } from "./mark-names.ts";
+import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { urlKey } from "./versions.ts";
@@ -73,7 +73,22 @@ function moveHome(db: Database.Database, root: string, name: string, meta: PageM
   return existsSync(join(root, month)) ? `move it to ${place}` : `make the folder ${month} and move it to ${place}`;
 }
 
-const hasArchive = (root: string, dir: string): boolean => existsSync(join(root, dir, ARCHIVE_FILE));
+const SIZE_OF: Record<string, keyof PageMeta["bytes"]> = { [ARCHIVE_FILE]: "archive", [READER_FILE]: "reader", [MHTML_FILE]: "mhtml", [PNG_FILE]: "png", [PDF_FILE]: "pdf" };
+
+function holdsFile(root: string, dir: string, name: string, bytes: Partial<PageMeta["bytes"]> | undefined): boolean {
+  const file = statSync(join(root, dir, name), { throwIfNoEntry: false });
+  if (!file?.isFile()) return false;
+  const kind = SIZE_OF[name];
+  return kind === undefined || (bytes?.[kind] === undefined ? file.size > 0 : file.size === bytes[kind]);
+}
+
+function hasArchive(root: string, dir: string): boolean {
+  try {
+    return holdsFile(root, dir, ARCHIVE_FILE, metaOrNull(root, dir)?.bytes);
+  } catch {
+    return false;
+  }
+}
 
 export const keepWhole = (root: string, dir: string, other: string): string => (hasArchive(root, dir) && !hasArchive(root, other) ? `move ${other} out of the library` : MOVE_OUT);
 
@@ -100,7 +115,7 @@ function listAgain(db: Database.Database, root: string, name: string, id: string
   if (listedDir(db, id)) return;
   refuseIfAnother(db, root, name, id);
   const entry = readToSettle(name, () => readCaptureFolder(root, name));
-  if (listedTwin(db, root, entry.meta)) return renameSync(join(root, name), join(root, deletedName(name)));
+  if (listedTwin(db, root, entry.meta, name)) return renameSync(join(root, name), join(root, deletedName(name)));
   const dir = captureFolder(entry.meta);
   refuseIfTaken(db, root, dir, name, id);
   indexEntry(db, { ...entry, dir });
@@ -144,17 +159,22 @@ export function settleDeletes(db: Database.Database, root: string): Skipped[] {
   return failed;
 }
 
-function holdsListed(root: string, row: { id: string; dir: string }): boolean {
+function holdsListed(root: string, row: { id: string; dir: string }, files: readonly string[] = []): boolean {
   try {
-    return isCaptureDir(row.dir) && readMeta(root, row.dir).id === row.id && existsSync(join(root, row.dir, ARCHIVE_FILE));
+    if (!isCaptureDir(row.dir)) return false;
+    const { id, bytes } = readMeta(root, row.dir);
+    return id === row.id && [ARCHIVE_FILE, ...files].every((name) => holdsFile(root, row.dir, name, bytes));
   } catch {
     return false;
   }
 }
 
-export function listedTwin(db: Database.Database, root: string, meta: PageMeta): string | null {
+const filesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder).filter((name) => !name.startsWith(".") && !isTempName(name)) : []);
+
+export function listedTwin(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
+  const files = dir === undefined ? [] : filesIn(join(root, dir));
   const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id) as Array<{ id: string; dir: string }>;
-  return rows.find((row) => holdsListed(root, row))?.id ?? null;
+  return rows.find((row) => holdsListed(root, row, files))?.id ?? null;
 }
 
 function leftBehind(db: Database.Database, root: string, id: string): string[] {

@@ -10,7 +10,8 @@ export interface Stop {
 
 export interface Job {
   root: string;
-  html: string;
+  html?: string;
+  tag?: string;
   tags: string[];
   stops: Stop[];
 }
@@ -24,7 +25,7 @@ registerHooks({
   },
 });
 
-const { root, html, tags, stops } = JSON.parse(process.argv[2]!) as Job;
+const { root, html, tag, tags, stops } = JSON.parse(process.argv[2]!) as Job;
 let seen = 0;
 
 function waitForParent(): void {
@@ -66,4 +67,6 @@ for (const [on, suffix] of [[fs, "Sync"], [fs.promises, ""]] as const) {
 syncBuiltinESMExports();
 
 const { openLibrary } = await import("@page-archiver/library");
-await openLibrary(root).importHtml(html, { tags });
+const lib = openLibrary(root);
+if (tag) lib.tag(tag, tags);
+if (html) await lib.importHtml(html, { tags });

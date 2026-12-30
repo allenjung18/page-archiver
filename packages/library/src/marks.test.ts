@@ -180,7 +180,7 @@ describe("a save cut off before the page was listed", () => {
   it("is still settled when the dropped copy cannot be erased", async () => {
     const { page: saved } = await lib.importHtml(page());
     const twin = twinOf(saved);
-    const locked = join(root, twin.dir, "locked");
+    const locked = join(root, twin.dir, ".locked");
     mkdirSync(locked);
     writeFileSync(join(locked, "file"), "");
     chmodSync(locked, 0o500);
@@ -188,7 +188,7 @@ describe("a save cut off before the page was listed", () => {
     expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
     const [left] = hidden();
     expect(left).toMatch(/^\.deleted-0twin0twin00-/);
-    chmodSync(join(root, left!, "locked"), 0o700);
+    chmodSync(join(root, left!, ".locked"), 0o700);
   });
 
   it("is listed once when the index is built again from both folders", async () => {

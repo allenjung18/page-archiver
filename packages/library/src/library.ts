@@ -2,14 +2,15 @@ import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ARCHIVE_FILE, capture, importHtml, normalizeTags, readSavedHeader, writeCapture, type Archive, type CaptureOptions } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { openIndex, rebuildIndex, setIndexedTags, type Index, type RebuildReport } from "./db.ts";
+import { openIndex, rebuildIndex, type Index, type RebuildReport } from "./db.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
-import { captureFolder, isLibrary, type Skipped } from "./layout.ts";
+import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMark, eraseMarked, writeCarried, writeFlushed, type Carried } from "./marks.ts";
-import { listSaved, settleSaves, writeTags } from "./saves.ts";
+import { listSaved, settleSaves } from "./saves.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
+import { changeTags, settleTags } from "./tags.ts";
 import { LATEST, previousVersion, versionsOf, type VersionRef } from "./versions.ts";
 
 export { AlreadySavedError, type LibraryErrorKind } from "./errors.ts";
@@ -62,7 +63,19 @@ function isGoneOrListed(db: Database.Database, root: string, { dir, usedBy }: Sk
   return usedBy === undefined && db.prepare("SELECT 1 FROM pages WHERE dir = ?").get(dir) !== undefined;
 }
 
-const settleAll = (db: Database.Database, root: string): Skipped[] => [...settleDeletes(db, root), ...settleSaves(db, root)];
+function settleAll(db: Database.Database, root: string): void {
+  settleDeletes(db, root);
+  settleSaves(db, root);
+  settleTags(db, root);
+}
+
+function beginFrom(db: Database.Database, url: string, at: string): Pick<Carried, "had" | "from"> {
+  const read = db.transaction(() => {
+    const prev = previousVersion(db, url, at);
+    return prev ? { from: prev.id, had: findPage(db, prev.id).tags } : { from: null, had: [] };
+  });
+  return read();
+}
 
 function settleUnlessBusy(db: Database.Database, root: string): void {
   const timeout = db.pragma("busy_timeout", { simple: true }) as number;
@@ -94,25 +107,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
   const settlePending = () => run((db) => settleUnlessBusy(db, root));
   const find = (idOrPrefix: string) => run((db) => findPage(db, idOrPrefix));
 
-  function tag(idOrPrefix: string, addTags: readonly string[], remove: readonly string[] = []): PageRecord {
-    const drop = normalizeTags(remove);
-    let saved = false;
-    const change = (db: Database.Database): string => {
-      const page = findPage(db, idOrPrefix);
-      const tags = writeTags(root, page, addTags, drop);
-      saved = true;
-      setIndexedTags(db, page.id, tags);
-      return page.id;
-    };
-    let id: string;
-    try {
-      id = run((db) => db.transaction(change).immediate(db));
-    } catch (err) {
-      if (!saved) throw err;
-      throw new LibraryError("tags-unlisted", `tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
-    }
-    return find(id);
-  }
+  const tag = (idOrPrefix: string, add: readonly string[], remove: readonly string[] = []): PageRecord => changeTags(run, root, idOrPrefix, add, remove);
 
   function refuseSaved(twin: string, tags: readonly string[]): never {
     if (normalizeTags(tags).length) {
@@ -160,8 +155,8 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     eraseMark(root, mark);
-    if (listed.twin) refuseSaved(listed.twin, listed.tagged ? [] : carried ? carried.own : archive.meta.tags);
-    return find(archive.meta.id);
+    if (listed.twin !== null) refuseSaved(listed.twin, listed.tagged ? [] : carried ? carried.own : archive.meta.tags);
+    return listed.page;
   }
 
   const add = (archive: Archive): Promise<PageRecord> => store(archive);
@@ -171,13 +166,12 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
-    const prev = url ? run((db) => previousVersion(db, url, savedAt.toISOString())) : null;
-    const had = prev ? find(prev.id).tags : [];
+    const { had, from } = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
     const own = normalizeTags(opts.tags ?? []);
-    const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, ...(prev ? { versionOf: prev.id } : {}) });
+    const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, ...(from ? { versionOf: from } : {}) });
     const twin = run((db) => listedTwin(db, root, archive.meta));
     if (twin) refuseSaved(twin, own);
-    return { archive, page: await store(archive, { had, own, from: prev?.id ?? null, fromLatest: false }) };
+    return { archive, page: await store(archive, { had, own, from, fromLatest: false }) };
   }
 
   return {
@@ -188,12 +182,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     add,
     async save(url, opts = {}) {
       settlePending();
-      const prev = run((db) => previousVersion(db, url, LATEST));
+      const { had, from } = run((db) => beginFrom(db, url, LATEST));
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
-      const had = prev ? find(prev.id).tags : [];
       const own = normalizeTags(opts.tags ?? []);
-      const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(prev ? { versionOf: prev.id } : {}) });
-      return { archive, page: await store(archive, { had, own, from: prev?.id ?? null, fromLatest: true }) };
+      const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(from ? { versionOf: from } : {}) });
+      return { archive, page: await store(archive, { had, own, from, fromLatest: true }) };
     },
     async importFile(file, opts = {}) {
       const html = readFileSync(file, "utf8");
@@ -207,12 +200,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     facets: () => run(listFacets),
     remove: (idOrPrefix) => removePage(run, root, find(idOrPrefix).id),
     tag,
-    pathOf: (page, file = ARCHIVE_FILE) => join(root, page.dir, file),
+    pathOf: (page, file = ARCHIVE_FILE) => pathIn(root, page.dir, file),
     reindex: () =>
       run((db) => {
         const deletes = settleDeletes(db, root);
         const scanned = rebuildIndex(db, root).skipped;
         const saves = settleSaves(db, root);
+        settleTags(db, root);
         const writing = beingWritten(root);
         const skipped = scanned
           .filter((found) => !writing.has(found.dir) && !isGoneOrListed(db, root, found))

@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assemble, importHtml, META_FILE, newPageId } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { indexEntry } from "./db.ts";
@@ -321,7 +322,7 @@ describe("the same page imported twice at once", () => {
       `already in the library as ${saved.id}; tagging it failed: tags saved, but not indexed (no room): pa reindex lists them`,
     );
     expect(listCaptureFolders(root)).toEqual([saved.dir]);
-    expect(hidden()).toEqual([]);
+    expect(hidden()).toEqual([expect.stringMatching(`^\\.tagging-${saved.id}-\\d+$`)]);
   });
 
   it("tags the page it is a copy of once", async () => {
@@ -380,6 +381,54 @@ describe("the same page imported twice at once", () => {
       chmodSync(join(root, twin.dir), 0o755);
     }
     expect(tagsOf(twin)).toEqual([]);
+  });
+
+  it.each([
+    ["save", (tags: string[]) => lib.save(URL_, { tags })],
+    ["import", (tags: string[]) => lib.importHtml(page("Kelp, imported.").replace("2026-05-01", "2026-06-01"), { tags })],
+  ])("begins from the version before it, or from none, when another process deletes that one: %s", async (_, begin) => {
+    const { page: first } = await lib.importHtml(page(), { tags: ["sea"] });
+    lib.close();
+    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page("Kelp, again."), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    const other = openLibrary(root, { busyTimeoutMs: 0 });
+    const prepare = lib.db.prepare.bind(lib.db);
+    const looked = vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
+      const statement = prepare(sql);
+      if (!sql.includes("(captured_at, id) < (?, ?)")) return statement as never;
+      looked.mockRestore();
+      const get = (...args: unknown[]) => {
+        const row = statement.get(...args);
+        expect(row).toMatchObject({ id: first.id });
+        try {
+          other.remove(first.id);
+        } catch (err) {
+          expect((err as Error).message).toBe("database is locked");
+        }
+        return row;
+      };
+      return { get } as never;
+    });
+    const { page: saved } = await begin(["own"]);
+    other.close();
+    expect(saved.tags).toContain("own");
+    expect(lib.list().map(({ id }) => id)).toEqual([saved.id]);
+  });
+
+  it("is reported as saved when another process deletes the page once it is listed", async () => {
+    const other = openLibrary(root);
+    const rm = fs.rmSync;
+    const erased = vi.spyOn(fs, "rmSync").mockImplementation((path, opts) => {
+      if (!/\.saving-[^/]*\.json$/.test(String(path))) return rm(path, opts);
+      erased.mockRestore();
+      syncBuiltinESMExports();
+      other.remove(other.list()[0]!.id);
+      rm(path, opts);
+    });
+    syncBuiltinESMExports();
+    const { page: saved } = await lib.importHtml(page(), { tags: ["own"] });
+    other.close();
+    expect(saved).toMatchObject({ tags: ["own"], version: 1 });
+    expect(lib.list()).toEqual([]);
   });
 
   it("lists the tags the page has by then", async () => {

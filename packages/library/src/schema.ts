@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { APPLICATION_ID, assertOurs } from "./index-file.ts";
-import { readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { isCaptureDir, readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { urlKey, VERSIONS_VIEW } from "./versions.ts";
 
 export const SCHEMA_VERSION = 2;
@@ -91,7 +91,7 @@ function rebuild(db: Database.Database, root: string, scan: { entries: FolderEnt
   const hasPages = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pages'").get() !== undefined;
   const rows = hasPages ? (db.prepare("SELECT id, dir FROM pages").all() as Array<{ id: string; dir: string }>) : [];
   for (const row of rows) {
-    if (scanned.has(row.id) || !has(row.dir)) continue;
+    if (scanned.has(row.id) || !isCaptureDir(row.dir) || !has(row.dir)) continue;
     try {
       entries.push(readCaptureFolder(root, row.dir));
     } catch {

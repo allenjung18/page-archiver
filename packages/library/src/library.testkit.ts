@@ -54,7 +54,7 @@ export function reopened(lib: Library, opts?: Parameters<typeof openLibrary>[1])
   return openLibrary(lib.root, opts);
 }
 
-export const leftoversIn = (lib: Library) => readdirSync(lib.root).filter((n) => n.startsWith(".delet"));
+export const leftoversIn = (lib: Library) => readdirSync(lib.root).filter((n) => /^\.(tagging|delet)/.test(n));
 
 export function holdWriteLockOn(lib: Library): Database.Database {
   const other = new Database(join(lib.root, DB_FILE));

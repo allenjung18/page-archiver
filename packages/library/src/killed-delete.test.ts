@@ -1,7 +1,7 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { META_FILE } from "@page-archiver/core";
+import { META_FILE, PDF_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { removeIndexed } from "./db.ts";
 import { DB_FILE } from "./layout.ts";
@@ -39,6 +39,21 @@ describe("a delete that was killed", () => {
     expect(idIn(lib.pathOf(page, ""))).toBe(page.id);
     expect(lib.search("zanzibarite").map((p) => p.id)).toEqual([page.id]);
     expect(leftovers()).toEqual([]);
+  });
+
+  it("is undone when the page was saved again without a file it has", async () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const other = "0twin0twin00";
+    const dir = page.dir.replace(page.id, other);
+    cpSync(lib.pathOf(page, ""), join(lib.root, dir), { recursive: true });
+    writeFileSync(join(lib.root, dir, META_FILE), readFileSync(lib.pathOf(page, META_FILE), "utf8").replace(page.id, other));
+    writeFileSync(lib.pathOf(page, PDF_FILE), "a print");
+    lib.reindex();
+    kill(page);
+    removeIndexed(lib.db, page.id);
+    reopen();
+    expect(readFileSync(lib.pathOf(page, PDF_FILE), "utf8")).toBe("a print");
+    expect(lib.list({ allVersions: true }).map(({ id }) => id)).toContain(page.id);
   });
 
   it.each(Object.entries(settle))("once the page was marked deleted is finished by %s", (_, run) => {

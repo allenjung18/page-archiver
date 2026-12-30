@@ -94,6 +94,14 @@ function checkMeta(value: unknown): PageMeta {
   return { ...m, tags: m.tags ?? [] } as PageMeta;
 }
 
+export const RELISTED = "pa reindex lists each page under the folder that holds it";
+export const notAFolder = (dir: string): string => `${dir} is not a page's folder in this library; ${RELISTED}`;
+
+export function pathIn(root: string, dir: string, file: string): string {
+  if (!isCaptureDir(dir)) throw new Error(notAFolder(dir));
+  return join(root, dir, file);
+}
+
 export function readMeta(root: string, dir: string): PageMeta {
   const metaPath = join(root, dir, META_FILE);
   if (!existsSync(metaPath)) throw new Error("no meta.json (an unfinished capture)");

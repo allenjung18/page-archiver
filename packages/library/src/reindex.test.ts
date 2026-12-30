@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -34,6 +34,14 @@ describe("reindex", () => {
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
     expect({ list: lib.list({ allVersions: true }), hits: queries.map((q) => lib.search(q)) }).toEqual(before);
     expect(before.hits[0]).toHaveLength(1);
+  });
+
+  it("never reads a folder outside the library's own, though the index names it", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    renameSync(lib.pathOf(page, ""), join(tmp, "outside"));
+    lib.db.prepare("UPDATE pages SET dir = '../outside' WHERE id = ?").run(page.id);
+    expect(lib.reindex()).toEqual({ indexed: 2, skipped: [] });
+    expect(lib.list().map(({ id }) => id)).not.toContain(page.id);
   });
 
   it("builds a missing index on open", () => {

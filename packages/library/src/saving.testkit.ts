@@ -36,7 +36,7 @@ export function reopened(lib: Library, root: string): Library {
   return openLibrary(root, { busyTimeoutMs: 50 });
 }
 
-export const hiddenIn = (root: string) => readdirSync(root).filter((name) => /^\.(saving|delet)/.test(name));
+export const hiddenIn = (root: string) => readdirSync(root).filter((name) => /^\.(saving|tagging|delet)/.test(name));
 export const markIn = (root: string, saved: { id: string; dir: string }, pid = DEAD) => writeFileSync(join(root, `.saving-${saved.id}-${pid}`), saved.dir);
 
 export const unlistIn = (lib: Library, root: string, saved: PageRecord, pid = DEAD) => {

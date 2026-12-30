@@ -47,8 +47,8 @@ a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, a
 `saves.test.ts` (a save that cannot be written, and one page saved twice) and `db.test.ts`. What
 they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.
 
-`killed-save.test.ts` (`packages/library/src/`) kills real saves. It starts `test/killed-save/child.ts`, a
-process of its own that imports a page through `openLibrary` and stops itself before or after a named
+`killed-save.test.ts` (`packages/library/src/`) kills real saves and tag changes. It starts `test/killed-save/child.ts`, a
+process of its own that imports a page through `openLibrary`, or changes the tags of one, and stops itself before or after a named
 write, move or erase on the disk (`Stop`), sends it SIGKILL there, checks what is on the disk, and opens
 the library again.
 

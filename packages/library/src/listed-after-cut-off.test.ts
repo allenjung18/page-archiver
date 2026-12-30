@@ -1,7 +1,7 @@
-import fs, { chmodSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { importHtml, META_FILE, newPageId } from "@page-archiver/core";
+import { ARCHIVE_FILE, importHtml, META_FILE, newPageId, PNG_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { rebuildIndex } from "./db.ts";
 import { DB_FILE, listCaptureFolders } from "./layout.ts";
@@ -361,6 +361,49 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     lib.tag(v2.id, ["kept"], ["new"]);
     reopen();
     expect(lib.get(v1.id).tags).toEqual(["sea", "kept"]);
+  });
+
+  it.each([
+    ["lacks its screenshot", () => {}],
+    ["has an empty screenshot", () => writeFileSync(join(root, v1.dir, PNG_FILE), "")],
+    ["has a folder of that name", () => mkdirSync(join(root, v1.dir, PNG_FILE))],
+  ])("is listed, and keeps its files, when the page it is a copy of %s", async (_, change) => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    writeFileSync(join(root, v2.dir, PNG_FILE), "a picture");
+    change();
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id }) => id).sort()).toEqual([v1.id, v2.id].sort());
+    expect(readFileSync(join(root, v2.dir, PNG_FILE), "utf8")).toBe("a picture");
+  });
+
+  it("is dropped as a copy when only its unfinished files are not in the page's folder", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    writeFileSync(join(root, v2.dir, ".DS_Store"), "");
+    writeFileSync(join(root, v2.dir, `${META_FILE}.tmp-${DEAD}`), "{");
+    reopen();
+    expect(listCaptureFolders(root)).toEqual([v1.dir]);
+  });
+
+  it.each([
+    ["is empty", ""],
+    ["is cut short", page().slice(0, -20)],
+  ])("is listed, and keeps its files, when the archive of the page it is a copy of %s", async (_, text) => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    writeFileSync(join(root, v1.dir, ARCHIVE_FILE), text);
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id }) => id).sort()).toEqual([v1.id, v2.id].sort());
+    expect(existsSync(join(root, v2.dir, ARCHIVE_FILE))).toBe(true);
+  });
+
+  it.each([
+    ["is dropped as a copy of a page whose archive has text", "text", 1],
+    ["is listed beside a page whose archive is empty", "", 2],
+  ])("%s when that page's meta.json gives no sizes", async (_, text, folders) => {
+    await recapture(["new"], "2026-05-01", undefined, page());
+    writeFileSync(join(root, v1.dir, ARCHIVE_FILE), text);
+    writeFileSync(join(root, v1.dir, META_FILE), JSON.stringify({ ...metaIn(v1), bytes: undefined }));
+    reopen();
+    expect(listCaptureFolders(root)).toHaveLength(folders);
   });
 
   it("has a mark that is on the disk before its files are", async () => {

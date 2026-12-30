@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, META_FILE, type PageMeta } from "@page-archiver/core";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
-import { save, failure, ARTICLES, fileIn, seededLibrary, removeLibrary, reopened, holdWriteLockOn } from "./library.testkit.ts";
+import { save, failure, ARTICLES, fileIn, seededLibrary, removeLibrary, reopened, leftoversIn, holdWriteLockOn } from "./library.testkit.ts";
 
 let tmp: string;
 let lib: Library;
@@ -120,7 +120,7 @@ describe("tags", () => {
     const sync = vi.spyOn(fs, "fsyncSync").mockImplementation((fd) => void flushed.push({ file: fs.fstatSync(fd).ino, listed: inode() }));
     lib.tag(page.id, ["kelp"]);
     sync.mockRestore();
-    expect(flushed).toEqual([{ file: inode(), listed: old }]);
+    expect(flushed).toEqual([{ file: expect.any(Number), listed: old }, { file: inode(), listed: old }]);
   });
 
   it("refuses a page whose folder holds another page, and changes nothing", () => {
@@ -194,6 +194,39 @@ describe("tags", () => {
     expect(lib.get(page.id).tags).toEqual(["sea", "kelp"]);
   });
 
+  it.each([
+    ["the next open", () => reopen()],
+    ["the next import", () => lib.importFile(fileIn(tmp, "again.html", save({ ...ARTICLES[2]!, body: "The bell, again.", savedAt: "2026-09-01T00:00:00Z" })))],
+    ["a reindex", () => void lib.reindex()],
+  ])("lists tags saved and not indexed with %s", async (_, settle) => {
+    const page = lib.search("zanzibarite")[0]!;
+    lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    expect(() => lib.tag(page.id, ["kelp"])).toThrow(failure("tags-unlisted", "tags saved"));
+    lib.db.exec("DROP TRIGGER no_tags");
+    await settle();
+    expect(lib.get(page.id).tags).toEqual(["sea", "kelp"]);
+    expect(leftoversIn(lib)).toEqual([]);
+  });
+
+  it("lists them once the page can be read, when it could not be at first", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const held = JSON.parse(readFileSync(lib.pathOf(page, META_FILE), "utf8")) as PageMeta;
+    writeFileSync(join(lib.root, `.tagging-${page.id}-1`), "");
+    writeFileSync(join(lib.root, ".tagging-0gone0gone00-1"), "");
+    writeFileSync(lib.pathOf(page, META_FILE), "{");
+    reopen();
+    expect(leftoversIn(lib)).toEqual([`.tagging-${page.id}-1`]);
+    writeFileSync(lib.pathOf(page, META_FILE), JSON.stringify({ ...held, tags: ["late"] }));
+    reopen();
+    expect(lib.get(page.id).tags).toEqual(["late"]);
+    expect(leftoversIn(lib)).toEqual([]);
+  });
+
+  it("names no file of a page the index places outside the library's own folders", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    expect(() => lib.pathOf({ ...page, dir: "../outside" })).toThrow(/^\.\.\/outside is not a page's folder in this library; pa reindex lists each page under the folder that holds it$/);
+  });
+
   it("does not say the tags are saved when meta.json cannot be written", () => {
     const page = lib.search("zanzibarite")[0]!;
     const before = readFileSync(lib.pathOf(page, META_FILE), "utf8");
@@ -205,6 +238,7 @@ describe("tags", () => {
     }
     expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(before);
     expect(lib.get(page.id).tags).toEqual(["sea"]);
+    expect(leftoversIn(lib)).toEqual([]);
   });
 
   it.each([

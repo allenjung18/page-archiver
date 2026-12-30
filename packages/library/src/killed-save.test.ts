@@ -26,6 +26,7 @@ const MARK_WRITTEN: Stop = { when: "after", call: "write", path: MARK };
 const FILES_IN_PLACE: Stop = { when: "after", call: "move", path: META };
 const META_REWRITTEN: Stop = { when: "after", call: "move", path: META, nth: 2 };
 const TAGS_MARK_WRITTEN: Stop = { when: "after", call: "move", path: TAGS_MARK };
+const TAGS_MARK_SETTLED: Stop = { ...TAGS_MARK_WRITTEN, nth: 2 };
 const LISTED: Stop = { when: "before", call: "erase", path: TAGS_MARK };
 const TAGS_MARK_ERASED: Stop = { when: "after", call: "erase", path: TAGS_MARK };
 const MARKS_ERASED: Stop = { when: "after", call: "erase", path: MARK };
@@ -68,8 +69,9 @@ function stopped(saver: ChildProcess): Promise<void> {
   });
 }
 
-async function saveKilledAt(stop: Stop, meanwhile?: () => Promise<unknown>): Promise<void> {
-  const job: Job = { root, html: HTML, tags: ["new"], stops: meanwhile ? [MARK_WRITTEN, stop] : [stop] };
+const saveKilledAt = (stop: Stop, meanwhile?: () => Promise<unknown>) => killedAt({ root, html: HTML, tags: ["new"], stops: meanwhile ? [MARK_WRITTEN, stop] : [stop] }, meanwhile);
+
+async function killedAt(job: Job, meanwhile?: () => Promise<unknown>): Promise<void> {
   child = spawn(process.execPath, ["--no-warnings", CHILD, JSON.stringify(job)], { stdio: ["pipe", "pipe", "inherit"] });
   await stopped(child);
   if (meanwhile) {
@@ -87,7 +89,7 @@ function reopen(): void {
 
 const names = (pattern: RegExp) => readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => pattern.test(name));
 const folders = () => names(/^\d{4}\/\d{2}\/[^/]+$/);
-const hidden = () => names(/^\.(saving|delet)[^/]*$/);
+const hidden = () => names(/^\.(saving|tagging|delet)[^/]*$/);
 const read = (name: string): unknown => JSON.parse(readFileSync(join(root, name), "utf8"));
 const tagsOnDisk = ({ dir }: PageRecord) => (read(join(dir, META_FILE)) as { tags: string[] }).tags;
 const tagsIndexed = (): string[][] => {
@@ -109,8 +111,9 @@ describe("a save killed", () => {
     ["before its folder is made", MARK_WRITTEN, { meta: null, mark: SEA, folders: 1, rows: 1, marks: 2 }],
     ["before its meta.json is in place", { when: "before", call: "move", path: META }, { meta: null, mark: SEA, folders: 2, rows: 1, marks: 2 }],
     ["when its files are in place", FILES_IN_PLACE, { meta: GIVEN, mark: SEA, folders: 2, rows: 1, marks: 2 }],
+    ["when its mark says which tags its meta.json is to hold", TAGS_MARK_WRITTEN, { meta: GIVEN, mark: SEA, folders: 2, rows: 1, marks: 2 }],
     ["when its tags are in its meta.json and not in its mark", META_REWRITTEN, { meta: CARRIED, mark: SEA, folders: 2, rows: 1, marks: 2 }],
-    ["when its tags are in its mark, before its index row", TAGS_MARK_WRITTEN, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 1, marks: 2 }],
+    ["when its tags are in its mark, before its index row", TAGS_MARK_SETTLED, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 1, marks: 2 }],
     ["when its index row is committed", LISTED, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 2, marks: 2 }],
     ["when half its mark is erased", TAGS_MARK_ERASED, { meta: CARRIED, mark: null, folders: 2, rows: 2, marks: 1 }],
   ])("%s is listed once or not at all, and once after a retry, with its tags", async (_, stop, left) => {
@@ -145,6 +148,33 @@ describe("a save killed", () => {
     expect(names(/\/meta\.json$/)).toHaveLength(2);
     expect(lib.reindex().indexed).toBe(2);
     expect(captures()).toEqual(both);
+  }, 30_000);
+});
+
+describe("a save killed when its tags are in its meta.json and not in its mark", () => {
+  it("does not bring back a tag removed since from the version before it", async () => {
+    const { page: first } = await lib.importHtml(page("2026-05-01", "Kelp, earlier."), { tags: ["sea"] });
+    await saveKilledAt(META_REWRITTEN, async () => lib.tag(first.id, ["late"]));
+    lib.tag(first.id, [], ["late"]);
+    reopen();
+    expect(captures().map(({ tags }) => tags)).toEqual([["sea", "new"], ["sea"]]);
+  }, 30_000);
+});
+
+describe("a tag change killed", () => {
+  it.each<[string, Stop, { index: string[]; tags: string[] }]>([
+    ["before its meta.json is in place", { when: "before", call: "move", path: META }, { index: ["sea"], tags: ["sea"] }],
+    ["when its meta.json is in place", FILES_IN_PLACE, { index: ["sea"], tags: ["sea", "late"] }],
+    ["when it is indexed", { when: "before", call: "erase", path: "/\\.tagging-[^/]*$" }, { index: ["sea", "late"], tags: ["sea", "late"] }],
+  ])("%s leaves the index and the page with the same tags once the library is opened", async (_, stop, left) => {
+    const { page: saved } = await lib.importHtml(HTML, { tags: ["sea"] });
+    await killedAt({ root, tag: saved.id, tags: ["late"], stops: [stop] });
+    expect(tagsIndexed()).toEqual([left.index]);
+    expect(hidden()).toHaveLength(1);
+    reopen();
+    expect(tagsIndexed()).toEqual([left.tags]);
+    expect(tagsOnDisk(saved)).toEqual(left.tags);
+    expect(hidden()).toEqual([]);
   }, 30_000);
 });
 
@@ -185,7 +215,7 @@ describe("a save killed while it is refused as a copy of a page saved meanwhile"
 describe("a save killed beside another page captured in the same millisecond", () => {
   it("keeps its own tags and takes none of the other page's, which keeps them", async () => {
     const other = importHtml(page("2026-06-01", "Kelp, too."), { id: "zzzzzzzzzzzz", tags: ["theirs"] });
-    await saveKilledAt(TAGS_MARK_WRITTEN, () => lib.add(other));
+    await saveKilledAt(TAGS_MARK_SETTLED, () => lib.add(other));
     const [cutOff] = names(/\/meta\.json$/).filter((name) => !name.includes(other.meta.id));
     expect(read(cutOff!)).toMatchObject({ tags: ["theirs", "new"] });
     reopen();
