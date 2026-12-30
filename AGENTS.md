@@ -68,9 +68,9 @@ Known gaps in these rules are in Review.md. Do not add a new one.
    folder it made itself. A folder named `.deleted-*` is erased with no further check, so give
    that name only to a folder already checked, or one the save itself made.
 5. **page-archiver's own fetches never go to the reader's network for a public page.** `refusal`
-   (core) checks the URL of each one, in the capture and in the extension; what the browser loads
-   for the page is not checked (item 64). The server listens on 127.0.0.1 only, answers only its
-   own `Host`, and a write needs its token.
+   (core) checks the URL of each one, but in the extension a redirect only once followed (item 60);
+   what the browser loads for the page is not checked (item 64). The server listens on 127.0.0.1
+   only, answers only its own `Host`, and a write needs its token.
 
 ## Changing something
 
