@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
+import { basename } from "node:path";
 import { expect, test } from "@playwright/test";
 import { verifyStamp, readStamp } from "@page-archiver/core";
 import { startServer } from "@page-archiver/server";
@@ -188,7 +189,7 @@ for (const fixture of Object.keys(CHECKS)) {
 
       const popup = await ext.openPopup(tabId);
       await popup.locator("#save").click();
-      await expect(popup.locator("#status")).toHaveText(/^Downloaded \S+\.html instead: the library server is not running/, { timeout: 60_000 });
+      await expect(popup.locator("#status")).toHaveText(/^Downloaded \S+ instead: the library server is not running/, { timeout: 60_000 });
       const result = await ext.worker.evaluate(
         async (key) => (await (globalThis as unknown as { chrome: { storage: { session: { get(k: string): Promise<Record<string, unknown>> } } } }).chrome.storage.session.get(key))[key],
         resultKey(tabId, url),
@@ -196,6 +197,7 @@ for (const fixture of Object.keys(CHECKS)) {
       expect(result.kind).toBe("downloaded");
       const file = await ext.downloaded(result.downloadId);
       expect(file.startsWith(ext.downloads), `${file} is in the profile's own downloads folder`).toBe(true);
+      await expect(popup.locator("#status"), "it names the file Chrome wrote").toContainText(`Downloaded ${basename(file)} instead`);
 
       const html = readFileSync(file, "utf8");
       expect(html, "no script survives").not.toMatch(/<script/i);

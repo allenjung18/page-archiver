@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
 import { verifyStamp } from "@page-archiver/core/portable";
 import { readStamp } from "@page-archiver/core";
@@ -24,7 +24,8 @@ const snap: Snapshot = {
 
 function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Partial<DownloadItem>>; loseAnswer?: boolean; url?: string; movedTo?: string; html?: string; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
   const api: ContentApi = {
-    mark: () => {
+    mark: (nonce) => {
+      marked.push(nonce);
       if (opts.markFails) throw new Error("a frame went away");
       return [];
     },
@@ -32,8 +33,9 @@ function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Parti
     snapshot: async (): Promise<FrameReport> => ({ snap: { ...snap, html: opts.html ?? snap.html, url: opts.movedTo ?? snap.url }, id: null, loaded: [] }),
     unmark: (nonce) => void unmarked.push(nonce),
   };
+  const marked: string[] = [];
   const unmarked: string[] = [];
-  const items = opts.items ?? [{ state: "in_progress" }, { state: "complete" }];
+  const items = opts.items ?? [{ state: "in_progress" }, { state: "complete", filename: "/down/as chrome named it.html" }];
   const g = globalThis as { __pageArchiver?: ContentApi };
   const fetched: string[] = [];
   const credentials: Record<string, RequestCredentials | undefined> = {};
@@ -80,7 +82,7 @@ function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Parti
     frameWaitMs: 0,
   };
   const tab = { id: 4, url: opts.url ?? PAGE, title: "Tab title" };
-  return { env: e, tab, unmarked, fetched, credentials, calls, posted, downloads };
+  return { env: e, tab, marked, unmarked, fetched, credentials, calls, posted, downloads };
 }
 
 function checkArchive(html: string) {
@@ -169,8 +171,8 @@ describe("saveTab", () => {
   it("downloads archive.html when the server is not running", async () => {
     const t = env({ serverUp: false });
     const result = await saveTab(t.env, t.tab, () => []);
-    expect(result).toMatchObject({ kind: "downloaded", downloadId: 17, filename: "page-archiver/site-test-article-2026-10-20T08-00-00Z.html", reason: expect.stringMatching(/not running/) });
-    expect(t.downloads).toHaveLength(1);
+    expect(result).toMatchObject({ kind: "downloaded", downloadId: 17, filename: "/down/as chrome named it.html", reason: expect.stringMatching(/not running/) });
+    expect(t.downloads.map((d) => d.filename)).toEqual(["page-archiver/site-test-article-2026-10-20T08-00-00Z.html"]);
     const prefix = "data:text/html;charset=utf-8;base64,";
     expect(t.downloads[0]!.url.startsWith(prefix)).toBe(true);
     checkArchive(Buffer.from(t.downloads[0]!.url.slice(prefix.length), "base64").toString("utf8"));
@@ -185,7 +187,7 @@ describe("saveTab", () => {
     const result = await saveTab(down.env, down.tab, () => []);
     expect(result).toEqual({ kind: "failed", url: PAGE, error: expect.stringMatching(new RegExp(`^the library server is not running .*; the download failed too: ${why}$`)) });
     const lost = env({ serverUp: true, loseAnswer: true, items: [...items] });
-    expect(await saveTab(lost.env, lost.tab, () => []), "the server may have the page").toMatchObject({ kind: "failed", unsure: true });
+    expect(await saveTab(lost.env, lost.tab, () => []), "the server may have the page").toMatchObject({ kind: "failed", look: "the library" });
   });
 
   it("reports a download Chrome refuses to start as failed, with why the page was not saved", async () => {
@@ -203,12 +205,16 @@ describe("saveTab", () => {
 
   it("says what may have happened before each step that can outlive the save", async () => {
     const t = env({ serverUp: true, loseAnswer: true });
-    const doubts: Array<[string, number, number]> = [];
-    await saveTab({ ...t.env, doubt: async (text) => void doubts.push([text, t.posted.length, t.downloads.length]) }, t.tab, () => []);
+    const doubts: Array<[string, string, number, number]> = [];
+    await saveTab({ ...t.env, doubt: async ({ text, look }) => void doubts.push([text, look, t.posted.length, t.downloads.length]) }, t.tab, () => []);
     expect(doubts).toEqual([
-      [expect.stringMatching(/on its way to the library server, so it may have saved the page/), 0, 0],
-      [expect.stringMatching(/may have saved the page.*the download had started and may still finish$/), 1, 0],
+      [expect.stringMatching(/on its way to the library server, so it may have saved the page/), "the library", 0, 0],
+      [expect.stringMatching(/may have saved the page.*the download had started and may still finish$/), "the library and the download folder", 1, 0],
     ]);
+    const down = env({ serverUp: false });
+    let look = "";
+    await saveTab({ ...down.env, doubt: async (d) => void (look = d.look) }, down.tab, () => []);
+    expect(look, "no server could have the page").toBe("the download folder");
   });
 
   it("posts nothing when it is given up while it pairs with the server", async () => {
@@ -225,12 +231,14 @@ describe("saveTab", () => {
   it("takes its marks off the page when marking failed partway", async () => {
     const t = env({ serverUp: true, markFails: true });
     expect(await saveTab(t.env, t.tab, () => [])).toMatchObject({ kind: "failed", error: "a frame went away" });
-    expect(t.unmarked).toHaveLength(1);
+    expect(t.unmarked).toEqual(t.marked);
+    expect(t.marked[0]).toBeTruthy();
   });
 
   it.each([
     ["https://site.test/other", false],
     [`${PAGE}#/other`, false],
+    [`${PAGE}#!/other`, false],
     [`${PAGE}#section`, true],
   ])("a tab found at %s when the page is read is saved: %s", async (movedTo, same) => {
     const t = env({ serverUp: true, movedTo });
@@ -245,10 +253,13 @@ describe("saveTab", () => {
       const t = env({ serverUp });
       const abort = new AbortController();
       abort.abort();
-      const result = await saveTab({ ...t.env, signal: abort.signal }, t.tab, () => []);
+      const doubt = vi.fn(async () => undefined);
+      const result = await saveTab({ ...t.env, signal: abort.signal, doubt }, t.tab, () => []);
       expect(result, `server up: ${serverUp}`).toMatchObject({ kind: "failed", url: PAGE });
-      expect(t.posted).toEqual([]);
-      expect(t.downloads).toEqual([]);
+      expect([t.posted, t.downloads, doubt.mock.calls], "its record is not written over").toEqual([[], [], []]);
+      const late = new AbortController();
+      await saveTab({ ...t.env, signal: late.signal, doubt: async () => late.abort() }, t.tab, () => []);
+      expect([t.posted, t.downloads], "given up while its doubt was written").toEqual([[], []]);
     }
   });
 

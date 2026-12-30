@@ -671,11 +671,13 @@ following no redirect, and waiting at most `ANSWER_TIMEOUT_MS`
 (120 s); when the server is not there or fails, the archive is downloaded instead (`downloadName`)
 and counts as downloaded once `chrome.downloads` says it is complete,
 but a 400 with a reason is a refusal of the page's own address: `saveTab` reports it and downloads nothing. An
-answer lost after the post was sent is `unsure`, and the popup says the library may have the page.
+answer lost after the post was sent, or a 5xx, is `unsure`: when the download fails too, the popup
+says to look in the library.
 
 `install` (`background.ts`) runs one save per page of a tab: a second request for the same page
 joins it and adds its tags, and those that come after the page was sent are named in the result
-(`lostTags`). Another page opened in the tab is saved beside it. A save not finished in
+(`lostTags`). Another page opened in the tab is saved beside it. A request names the page it was made
+for, so one that finds its tab closed or on another page is refused (`refuse`). A save not finished in
 `SAVE_TIMEOUT_MS` (5 minutes) is reported as failed and aborted: it neither posts nor downloads
 after that, though a post already sent may still land, which the report says. The page can then be
 saved again.
@@ -683,10 +685,15 @@ saved again.
 Chrome stops an idle service worker after 30 s, so a running save calls an extension API every
 `KEEP_ALIVE_MS`. Each save has a record in `chrome.storage.session` (`records.ts`), written
 when it starts, before its post and when it ends. A worker that starts and finds a save still
-marked as running reports it as cut off (`recover`). A port held open in the saved page starts the worker
+marked as running reports it as cut off (`recover`). When the record before the post cannot be
+written, nothing is sent. Records hold no user name or password (`withoutLogin`), and `prune` drops
+those of pages that need no telling once their tab has left them. A port held open in the saved page starts the worker
 again when it was stopped; if that page is gone too, the next event of the extension does.
-The popup asks the worker for the page's record (`statusOf`), and is told once of other pages of the tab,
-or of closed tabs, that were not saved.
+The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
+or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
+`page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
+(`markSeen`). `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
+save of the tab, then a failure not yet shown, then the page's own record.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 
 ## Limits, as built

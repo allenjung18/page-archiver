@@ -2,6 +2,7 @@ export interface Tab {
   id?: number;
   url?: string;
   title?: string;
+  incognito?: boolean;
 }
 
 export interface InjectionResult<T> {

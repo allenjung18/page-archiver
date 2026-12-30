@@ -51,6 +51,7 @@ const NO_ANSWER = `the library server did not answer in ${ANSWER_TIMEOUT_MS / 10
 async function pair(fetchFn: Fetch, server: string): Promise<{ token: string } | Delivery> {
   try {
     const res = await call(fetchFn, server, { method: "GET" });
+    if (res.type === "opaqueredirect") return { kind: "refused", reason: `could not pair with ${server}: it sends the request on to another address; set that address as the server` };
     const token = res.ok ? tokenFromPage(await res.text()) : null;
     return token ? { token } : { kind: "refused", reason: `could not pair with ${server}: its page gave no token (HTTP ${res.status})` };
   } catch (err) {
@@ -71,8 +72,9 @@ async function errorOf(res: Response): Promise<string | null> {
 async function refusalOf(res: Response): Promise<Delivery> {
   const error = await errorOf(res);
   if (res.status === 400 && error) return { kind: "page refused", reason: error };
-  if (res.status >= 500 && !error) return { kind: "unsure", reason: `the library server answered HTTP ${res.status}, and ${MAY_HAVE_SAVED}` };
-  return { kind: "refused", reason: `HTTP ${res.status}${error ? `: ${error}` : ""}` };
+  const reason = `HTTP ${res.status}${error ? `: ${error}` : ""}`;
+  if (res.status < 500) return { kind: "refused", reason };
+  return { kind: "unsure", reason: error ? reason : `the library server answered ${reason}, and ${MAY_HAVE_SAVED}` };
 }
 
 export async function deliver(fetchFn: Fetch, store: StorageArea, upload: CaptureUpload, beforePost?: () => Promise<void>): Promise<Delivery> {

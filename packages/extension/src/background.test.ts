@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fromOwnPage, install, KEEP_ALIVE_MS, MENU_ID, SAVE_TIMEOUT_MS } from "./background.ts";
-import { saveTab, type Env } from "./save.ts";
+import { fromOwnPage, KEEP_ALIVE_MS, MENU_ID, SAVE_TIMEOUT_MS } from "./background.ts";
+import { fakeChrome, held, ONE, POPUP, saved, settle, TWO } from "./background-testing.ts";
 import type { Chrome, Port } from "./chrome.ts";
 import { resultKey, type SaveResult, type Status } from "./protocol.ts";
-import { memoryStore } from "./testing.ts";
-
-const saved = (url: string): SaveResult => ({ kind: "saved", url, title: "T", pageId: "p", libraryUrl: "http://127.0.0.1:47320/", warnings: [] });
+import { saveTab } from "./save.ts";
 
 vi.mock("./save.ts", () => ({ saveTab: vi.fn() }));
 
@@ -15,50 +13,16 @@ beforeEach(() => {
 });
 afterEach(() => void vi.useRealTimers());
 
-const POPUP = { id: "extid", url: "chrome-extension://extid/popup.html?tab=3" };
-
-function fakeChrome(tabs: Record<number, string>, session = memoryStore()) {
-  const listeners: Record<string, Array<(...a: never[]) => unknown>> = {};
-  const on = (name: string) => ({ addListener: (f: (...a: never[]) => unknown) => (listeners[name] ??= []).push(f) });
-  const menus: unknown[] = [];
-  const badges = new Map<number | undefined, string>();
-  const c = {
-    runtime: { id: "extid", onInstalled: on("installed"), onMessage: on("message"), onConnect: on("connect"), getPlatformInfo: vi.fn(async () => ({})) },
-    contextMenus: { create: (p: unknown) => menus.push(p), removeAll: (cb: () => void) => cb(), onClicked: on("clicked") },
-    action: { setBadgeText: async (p: { tabId?: number; text: string }) => void badges.set(p.tabId, p.text), setBadgeBackgroundColor: async () => undefined },
-    storage: { local: memoryStore(), session },
-    tabs: {
-      get: async (id: number) => {
-        if (!tabs[id]) throw new Error(`No tab with id: ${id}.`);
-        return { id, url: tabs[id] };
-      },
-    },
-    scripting: { executeScript: vi.fn(async () => []) },
-  } as unknown as Chrome;
-  const fire = (name: string, ...args: unknown[]) => (listeners[name] ?? []).map((f) => (f as (...a: unknown[]) => unknown)(...args));
-  const ask = <T>(message: unknown) => new Promise<T>((resolve) => void fire("message", message, POPUP, resolve));
-  const status = (tabId: number, wait = false) => ask<Status>({ type: "page-archiver:status", tabId, wait });
-  return { c, fire, ask, status, menus, badges, session, tabs, save: install(c, c as unknown as Env) };
-}
-
-function held() {
-  const calls: Array<{ env: Env; tags: () => string[]; end: (r: SaveResult) => void }> = [];
-  vi.mocked(saveTab).mockImplementation((env, _tab, tags) => new Promise((end) => calls.push({ env, tags, end })));
-  return calls;
-}
-
-const settle = () => vi.advanceTimersByTimeAsync(0);
-
-const ONE = "https://t.test/one";
-const TWO = "https://t.test/two";
-
 describe("the service worker", () => {
   it("adds the context menu item on install, and saves the tab it is clicked in", async () => {
     const f = fakeChrome({ 9: ONE, 10: TWO });
+    await f.c.storage.local.set({ token: "from an earlier version", server: "s" });
     f.fire("installed");
+    expect(f.c.storage.local).toMatchObject({ data: { server: "s" } });
+    expect(await f.c.storage.local.get("token")).toEqual({});
     expect(f.menus).toEqual([{ id: MENU_ID, title: "Save page to archive", contexts: ["page"] }]);
-    f.fire("clicked", { menuItemId: MENU_ID }, { id: 9 });
-    f.fire("clicked", { menuItemId: "something-else" }, { id: 10 });
+    f.fire("clicked", { menuItemId: MENU_ID }, { id: 9, url: ONE });
+    f.fire("clicked", { menuItemId: "something-else" }, { id: 10, url: TWO });
     await settle();
     expect(f.session.data[resultKey(9, ONE)]).toMatchObject({ kind: "saved", url: ONE });
     expect([...f.badges]).toEqual([[9, "✓"]]);
@@ -66,13 +30,13 @@ describe("the service worker", () => {
 
   it("answers the popup's save request, and nobody else's", async () => {
     const f = fakeChrome({ 3: ONE });
-    const msg = { type: "page-archiver:save", tabId: 3, tags: ["x"] };
+    const msg = { type: "page-archiver:save", tabId: 3, url: ONE, tags: ["x"] };
     expect(await f.ask(msg)).toEqual(saved(ONE));
     for (const sender of [{ id: "extid", url: "https://evil.test/", tab: { id: 1 } }, { id: "other", url: "chrome-extension://other/x.html" }]) {
       expect(f.fire("message", msg, sender, () => undefined)).toEqual([undefined]);
       expect(f.fire("message", { type: "page-archiver:status", tabId: 3, wait: false }, sender, () => undefined)).toEqual([undefined]);
     }
-    expect(f.fire("message", { ...msg, tabId: "3" }, POPUP, () => undefined)).toEqual([undefined]);
+    for (const wrong of [{ tabId: "3" }, { url: undefined }]) expect(f.fire("message", { ...msg, ...wrong }, POPUP, () => undefined)).toEqual([undefined]);
   });
 
   it("fromOwnPage wants the extension's id and one of its own pages", () => {
@@ -83,9 +47,9 @@ describe("the service worker", () => {
   });
 
   it.each([
-    ["no request sent", "", "the save did not finish in 5 minutes", undefined],
-    ["its post sent", "it may be there", "the save did not finish in 5 minutes; it may be there", true],
-  ])("gives up after five minutes on a save that never settles, with %s, so a later click starts again", async (_, doubt, error, unsure) => {
+    ["no request sent", null, "the save did not finish in 5 minutes"],
+    ["its post sent", { text: "it may be there", look: "the library" }, "the save did not finish in 5 minutes; it may be there"],
+  ])("gives up after five minutes on a save that never settles, with %s, so a later click starts again", async (_, doubt, error) => {
     const f = fakeChrome({ 4: ONE });
     const calls = held();
     let first: SaveResult | undefined;
@@ -95,7 +59,7 @@ describe("the service worker", () => {
     await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS - 100);
     expect(first, "the bound is five minutes, not less").toBeUndefined();
     await vi.advanceTimersByTimeAsync(200);
-    const failed = { kind: "failed", url: ONE, error, ...(unsure ? { unsure } : {}) };
+    const failed = { kind: "failed", url: ONE, error, ...(doubt ? { look: doubt.look } : {}) };
     expect(first).toEqual(failed);
     expect((await f.status(4)).page).toMatchObject(failed);
     expect(calls[0]!.env.signal?.aborted, "the given-up save is told to stop").toBe(true);
@@ -118,8 +82,8 @@ describe("the service worker", () => {
   });
 
   it.each([
-    ["before its post", "", "Chrome stopped the extension during the save"],
-    ["after its post", "it may be there", "Chrome stopped the extension during the save; it may be there"],
+    ["before its post", null, "Chrome stopped the extension during the save"],
+    ["after its post", { text: "it may be there", look: "the library" }, "Chrome stopped the extension during the save; it may be there"],
   ])("a worker started again reports the save that was cut off %s", async (_, doubt, error) => {
     const before = fakeChrome({ 4: ONE });
     const calls = held();
@@ -134,7 +98,7 @@ describe("the service worker", () => {
     await settle();
     expect((await after.status(5)).page).toEqual({ ...saved(TWO), since });
     expect(after.badges.get(4)).toBe("!");
-    expect((await after.status(4)).page).toMatchObject({ kind: "failed", url: ONE, error, since });
+    expect((await after.status(4)).page).toEqual({ kind: "failed", url: ONE, error, since, ...(doubt ? { look: doubt.look } : {}) });
   });
 
   it("has the page wake it when it is stopped, and lets go of the page when the save ends", async () => {
@@ -165,6 +129,7 @@ describe("the service worker", () => {
     const calls = held();
     const first = f.save(1, []);
     await settle();
+    expect(f.badges.get(1)).toBe("…");
     f.tabs[1] = TWO;
     const second = f.save(1, ["keep"]);
     await settle();
@@ -175,52 +140,6 @@ describe("the service worker", () => {
     calls[1]!.end(saved(TWO));
     expect(await second).toEqual(saved(TWO));
     expect(f.badges.get(1)).toBe("✓");
-  });
-
-  it("shows a tab's ✓ whatever happened in another tab, and answers for a tab since closed", async () => {
-    const f = fakeChrome({ 1: ONE, 2: TWO });
-    vi.mocked(saveTab).mockResolvedValueOnce({ kind: "failed", url: TWO, error: "boom" });
-    await f.save(2, []);
-    await f.save(1, []);
-    expect(f.badges.get(1)).toBe("✓");
-    delete f.tabs[2];
-    expect((await f.status(2)).others).toMatchObject([{ url: TWO, error: "boom" }]);
-  });
-
-  it("does not put a page's ✓ on the next page of the tab", async () => {
-    const f = fakeChrome({ 1: ONE });
-    const calls = held();
-    void f.save(1, []);
-    await settle();
-    f.tabs[1] = TWO;
-    calls[0]!.end(saved(ONE));
-    await settle();
-    expect(f.badges.get(1)).toBe("");
-  });
-
-  it("tells of a page that failed after the tab left it or closed, once, and keeps the ! until then", async () => {
-    const f = fakeChrome({ 1: ONE, 2: "https://t.test/closing", 3: "https://t.test/other" });
-    const calls = held();
-    const fail = (url: string): SaveResult => ({ kind: "failed", url, error: "boom" });
-    void f.save(1, []);
-    void f.save(2, []);
-    void f.save(3, []);
-    await settle();
-    f.tabs[1] = TWO;
-    const closing = f.tabs[2]!;
-    delete f.tabs[2];
-    void f.save(1, []);
-    await settle();
-    for (const [i, url] of [ONE, closing, f.tabs[3]!].entries()) calls[i]!.end(fail(url));
-    await settle();
-    calls[3]!.end(saved(TWO));
-    await settle();
-    expect([f.badges.get(1), f.badges.get(undefined)]).toEqual(["!", "!"]);
-    const told = await f.status(1);
-    expect(told.page).toMatchObject(saved(TWO));
-    expect(told.others.map((r) => r.url).sort(), "not the failure of a tab still open").toEqual([closing, ONE]);
-    expect([f.badges.get(1), f.badges.get(undefined)]).toEqual(["✓", ""]);
-    expect((await f.status(1)).others).toEqual([]);
   });
 
   it("adds tags to a save still under way, and names those that come after it was sent", async () => {
@@ -261,5 +180,75 @@ describe("the service worker", () => {
     calls[0]!.end(saved(ONE));
     await settle();
     expect(answer?.page).toMatchObject(saved(ONE));
+  });
+
+  it("lets no request in before it has reported the saves an earlier worker left", async () => {
+    const f0 = fakeChrome({ 1: ONE });
+    held();
+    void f0.save(1);
+    await settle();
+    let release: () => void = () => undefined;
+    const get = f0.session.get.bind(f0.session);
+    vi.spyOn(f0.session, "get").mockImplementationOnce(async (keys) => (await new Promise<void>((r) => (release = r)), get(keys)));
+    vi.mocked(saveTab).mockClear();
+    const f = fakeChrome({ 1: ONE }, f0.session);
+    const page = f.status(1);
+    void f.save(1);
+    await settle();
+    expect(saveTab).not.toHaveBeenCalled();
+    release();
+    expect((await page).page).toMatchObject({ kind: "failed", error: "Chrome stopped the extension during the save" });
+    await settle();
+    expect(saveTab).toHaveBeenCalledTimes(1);
+    expect((await f.status(1)).page).toMatchObject({ kind: "saving" });
+  });
+
+  it("records when a later click joined a save, before the save ends", async () => {
+    const f = fakeChrome({ 1: ONE });
+    held();
+    void f.save(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    void f.save(1);
+    await settle();
+    expect((await f.status(1)).page).toMatchObject({ kind: "saving", since: Date.now() });
+  });
+
+  it("answers a popup that waits with the page it waited for, though the tab moved on", async () => {
+    const f = fakeChrome({ 1: ONE, 2: TWO });
+    const calls = held();
+    void f.save(1);
+    await settle();
+    void f.save(2);
+    await settle();
+    const answer = f.status(1, true);
+    await settle();
+    f.tabs[1] = TWO;
+    calls[0]!.end(saved(ONE));
+    expect((await answer).page).toMatchObject(saved(ONE));
+  });
+
+  it.each<[string, string | undefined, string]>([
+    ["shows another page by then", TWO, `the tab moved on to ${TWO} before the page was read; reopen this popup to save that page`],
+    ["is closed by then", undefined, "the tab was closed before the page was read"],
+  ])("refuses, on the badge too, a page whose tab %s", async (_, url, error) => {
+    const f = fakeChrome({ 1: ONE, 2: TWO });
+    if (url) f.tabs[1] = url.replace("://", "://bob:s3cret@");
+    else delete f.tabs[1];
+    f.fire("clicked", { menuItemId: MENU_ID }, { id: 1, url: ONE.replace("://", "://bob:s3cret@") });
+    await settle();
+    expect(saveTab).not.toHaveBeenCalled();
+    expect((await f.status(url ? 1 : 2)).others).toMatchObject([{ kind: "failed", url: ONE, error }]);
+    expect(f.badges.get(url ? 1 : undefined)).toBe("!");
+  });
+
+  it("adds a click's tags to the save of the page it was made for, though the tab moved on", async () => {
+    const f = fakeChrome({ 1: ONE });
+    const calls = held();
+    void f.save(1);
+    await settle();
+    f.tabs[1] = TWO;
+    void f.saveUrl(1, ONE, ["a"]);
+    await settle();
+    expect(calls.map((c) => c.tags())).toEqual([["a"]]);
   });
 });

@@ -1,5 +1,5 @@
 import type { Chrome, Tab } from "./chrome.ts";
-import { samePage, SERVER_KEY, type SaveMessage, type SaveResult, type Status, type StatusMessage } from "./protocol.ts";
+import { samePage, SERVER_KEY, type SaveMessage, type SaveResult, type Seen, type SeenMessage, type Status, type StatusMessage } from "./protocol.ts";
 import { DEFAULT_SERVER, normalizeServer } from "./server.ts";
 
 declare const chrome: Chrome;
@@ -16,27 +16,33 @@ export function describe(result: SaveResult, shownUrl = result.url): string {
     case "saved":
       return `${page}Saved ✓${notes}${lost ? `. Tags not saved: ${lost}. Add them in the library` : ""}`;
     case "downloaded":
-      return `${page}Downloaded ${result.filename.split("/").pop()} instead: ${result.reason}${notes}${lost ? `. The file does not hold the tags: ${lost}` : ""}`;
+      return `${page}Downloaded ${result.filename.split(/[\\/]/).pop()} instead: ${result.reason}${notes}${lost ? `. The file does not hold the tags: ${lost}` : ""}`;
     case "failed":
-      return `${page}${result.unsure ? "Perhaps not saved" : "Not saved"}: ${result.error}${result.unsure ? ". Look in the library before you save it again" : ""}`;
+      return `${page}${result.look ? "Perhaps not saved" : "Not saved"}: ${result.error}${result.look ? `. Look in ${result.look} before you save it again` : ""}`;
   }
 }
 
 const askStatus = (tabId: number, wait: boolean) => chrome.runtime.sendMessage({ type: "page-archiver:status", tabId, wait } satisfies StatusMessage) as Promise<Status>;
 
-async function requestSave(tab: Tab & { id: number }, tags: string[]): Promise<SaveResult> {
+function seen(tabId: number | undefined, told: Seen[]): void {
+  if (tabId === undefined || !told.length) return;
+  void chrome.runtime.sendMessage({ type: "page-archiver:seen", tabId, seen: told.map(({ url, since }) => ({ url, since })) } satisfies SeenMessage).catch(() => undefined);
+}
+
+async function requestSave(tab: Tab & { id: number }, tags: string[]): Promise<{ result: SaveResult; others: Status["others"] }> {
   const clicked = Date.now();
-  const message: SaveMessage = { type: "page-archiver:save", tabId: tab.id, tags };
+  const message: SaveMessage = { type: "page-archiver:save", tabId: tab.id, url: tab.url ?? "", tags };
   let error = "the extension's service worker did not answer";
   try {
     const result = (await chrome.runtime.sendMessage(message)) as SaveResult | undefined;
-    if (result) return result;
+    if (result) return { result, others: [] };
   } catch (err) {
     error = (err as Error).message;
   }
-  const told = await askStatus(tab.id, true).then((s) => [s.page, ...s.others], () => []);
-  const record = told.find((r) => r && r.kind !== "saving" && r.since >= clicked && samePage(r.url, tab.url ?? ""));
-  return record && record.kind !== "saving" ? record : { kind: "failed", url: tab.url ?? "", error };
+  const { page, others } = await askStatus(tab.id, true).catch((): Status => ({ page: null, others: [] }));
+  const ended = [page, ...others].find((r) => r && r.since >= clicked && samePage(r.url, tab.url ?? ""));
+  const result: SaveResult = ended && ended.kind !== "saving" ? ended : { kind: "failed", url: tab.url ?? "", error };
+  return { result, others: others.filter((r) => r !== ended) };
 }
 
 async function targetTab(): Promise<Tab | undefined> {
@@ -78,11 +84,20 @@ async function main(): Promise<void> {
     say("Only http and https pages can be saved.");
   }
 
+  const tellOthers = (others: Status["others"]) => {
+    for (const other of others) earlier.add(describe(other, tab?.url));
+    say(current, status.dataset["kind"] as SaveResult["kind"] | undefined);
+    seen(tab?.id, others);
+  };
   const showEarlier = async (tabId: number, wait: boolean): Promise<void> => {
     const { page, others } = await askStatus(tabId, wait);
-    for (const other of others) earlier.add(describe(other, tab?.url));
-    if (clicked || !page) return say(current, status.dataset["kind"] as SaveResult["kind"] | undefined);
-    if (page.kind !== "saving") return show(page);
+    tellOthers(others);
+    if (clicked) return;
+    if (!page) return say(wait ? "" : current);
+    if (page.kind !== "saving") {
+      show(page);
+      return seen(tabId, [page]);
+    }
     say("Saving…");
     if (!wait) await showEarlier(tabId, true);
   };
@@ -109,7 +124,10 @@ async function main(): Promise<void> {
     saveButton.disabled = true;
     open.hidden = true;
     say("Saving…");
-    show(await requestSave({ ...tab, id: tab.id! }, parseTags(tagsInput.value)));
+    const { result, others } = await requestSave({ ...tab, id: tab.id! }, parseTags(tagsInput.value));
+    show(result);
+    tellOthers(others);
+    seen(tab.id, [{ url: result.url, since: Date.now() }]);
     saveButton.disabled = false;
   });
 }

@@ -57,10 +57,16 @@ describe("deliver", () => {
 
   it("says unreachable when nothing answers, and refused when the server says no", async () => {
     expect(await deliver(fakeServer({ token: T1, down: true }).fetchFn, memoryStore(), upload)).toMatchObject({ kind: "unreachable", reason: expect.stringMatching(/not running/) });
-    expect(await deliver(fakeServer({ token: T1, status: 500 }).fetchFn, memoryStore(), upload)).toEqual({ kind: "refused", reason: "HTTP 500: disk full" });
+    expect(await deliver(fakeServer({ token: T1, status: 500 }).fetchFn, memoryStore(), upload), "a page can be in the library after a 500").toEqual({ kind: "unsure", reason: "HTTP 500: disk full" });
     expect(await deliver(fakeServer({ token: T1, status: 400 }).fetchFn, memoryStore(), upload)).toEqual({ kind: "page refused", reason: "disk full" });
     for (const status of [409, 422]) expect(await deliver(fakeServer({ token: T1, status }).fetchFn, memoryStore(), upload)).toEqual({ kind: "refused", reason: `HTTP ${status}: disk full` });
     expect(await deliver(answering(async () => new Response("Bad Request", { status: 400 })), memoryStore(), upload), "a 400 that gives no reason").toEqual({ kind: "refused", reason: "HTTP 400" });
+  });
+
+  it("says that a server sends requests on elsewhere, and posts nothing", async () => {
+    const asked = vi.fn(async () => Object.defineProperty(new Response(null), "type", { value: "opaqueredirect" }));
+    expect(await deliver(asked, memoryStore(), upload)).toEqual({ kind: "refused", reason: expect.stringMatching(/^could not pair with .*: it sends the request on to another address/) });
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it("aborts a request the server never answers after ANSWER_TIMEOUT_MS, and sends no credentials", async () => {
