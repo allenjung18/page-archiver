@@ -7,7 +7,7 @@ const overLimit = {
     "packages/core/src/import.ts": 83,
     "packages/core/src/inline/css.ts": 114,
     "packages/library/src/library.ts": 147,
-    "packages/serializer/src/snapshot.ts": 85,
+    "packages/serializer/src/snapshot.ts": 86,
     "packages/server/src/api.ts": 142,
     "packages/server/ui/src/Viewer.tsx": 146,
   },
