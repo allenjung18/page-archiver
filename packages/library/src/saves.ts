@@ -7,7 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, readToSettle } from "./errors.ts";
 import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
-import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type TagChange } from "./marks.ts";
+import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
@@ -58,9 +58,11 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   if (prev) meta.versionOf = prev.id;
   else delete meta.versionOf;
   const next = { had: tags, own, lost };
-  writeStaged(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }), (staged) => writeCarried(root, mark, { ...base, next: { ...next, staged } }));
+  writeStaged(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }), (staged) => {
+    writeCarried(root, mark, { ...base, next: { ...next, staged } });
+    if (carried.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
+  });
   writeCarried(root, mark, { ...next, from, fromLatest });
-  if (carried.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
 }
 
 interface Gift {
@@ -77,19 +79,22 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
   const listed = findPage(db, twin);
   const written = tagsNow(db, root, twin);
   const before = carried.given?.to === twin ? carried.given : null;
-  const given = before && !isWaiting(root, listed.dir, before.staged) ? before.tags : [];
+  const pending = before?.due;
+  const given = [...(before?.tags ?? []), ...(pending && !isWaiting(root, listed.dir, pending.staged) ? pending.tags : [])];
   const due = own.filter((t) => !given.includes(t));
-  const eraseStaged = () => before && eraseQuietly(root, join(listed.dir, before.staged));
-  const record = (staged: string) => writeCarried(root, mark, { ...carried, given: { to: twin, tags: [...given, ...due], staged } });
+  const isIndexed = !given.length || isSameList(listed.tags, written);
+  const record = (change: Omit<Given, "to">) => {
+    writeCarried(root, mark, { ...carried, given: { to: twin, ...change } });
+    if (pending) eraseQuietly(root, join(listed.dir, pending.staged));
+  };
   return {
-    isDue: due.some((t) => !listed.tags.includes(t) || !written.includes(t)),
+    isDue: !isIndexed || due.some((t) => !listed.tags.includes(t) || !written.includes(t)),
     give() {
-      setIndexedTags(db, twin, writeTags(root, listed, due, [], (path, text) => writeStaged(path, text, record)));
-      eraseStaged();
+      const tags = due.length ? writeTags(root, listed, due, [], (path, text) => writeStaged(path, text, (staged) => record({ tags: given, due: { tags: due, staged } }))) : written;
+      setIndexedTags(db, twin, tags);
     },
     keep() {
-      if (given.length && !isSameList(listed.tags, written)) setIndexedTags(db, twin, written);
-      eraseStaged();
+      if (due.length || pending) record({ tags: [...given, ...due] });
     },
   };
 }

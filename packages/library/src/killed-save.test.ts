@@ -250,6 +250,17 @@ describe("a save killed while it is refused as a copy, and the page it is a copy
   }, 30_000);
 });
 
+describe("a save killed while it is refused as a copy of a page that has its tag", () => {
+  it("does not give the tag back once it is taken off that page", async () => {
+    let theirs: PageRecord | undefined;
+    await saveKilledAt({ when: "before", call: "move", path: "/\\.deleted-[^/]*$" }, async () => (theirs = (await lib.importHtml(HTML, { tags: ["theirs", "new"] })).page));
+    lib.tag(theirs!.id, [], ["new"]);
+    reopen();
+    expect(captures()).toEqual([expect.objectContaining({ id: theirs!.id, tags: ["theirs"] })]);
+    expect(folders()).toEqual([theirs!.dir]);
+  }, 30_000);
+});
+
 describe("a save killed beside another page captured in the same millisecond", () => {
   it("keeps its own tags and takes none of the other page's, which keeps them", async () => {
     const other = importHtml(page("2026-06-01", "Kelp, too."), { id: "zzzzzzzzzzzz", tags: ["theirs"] });

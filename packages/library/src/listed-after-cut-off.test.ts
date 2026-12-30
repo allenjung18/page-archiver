@@ -1,4 +1,5 @@
 import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, importHtml, META_FILE, MHTML_FILE, newPageId, PDF_FILE, PNG_FILE, READER_FILE } from "@page-archiver/core";
@@ -77,6 +78,21 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     reopen();
     rows.return!();
     reader.close();
+    expect(hidden()).not.toEqual([]);
+  };
+  const settleWithoutMove = (target: string) => {
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => {
+      if (String(to).startsWith(join(root, target))) throw new Error("stopped here");
+      rename(from, to);
+    };
+    syncBuiltinESMExports();
+    try {
+      reopen();
+    } finally {
+      fs.renameSync = rename;
+      syncBuiltinESMExports();
+    }
     expect(hidden()).not.toEqual([]);
   };
 
@@ -264,6 +280,22 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "late"] }]);
   });
 
+  it.each([
+    ["was given its tag", []],
+    ["had its tag already", ["new"]],
+  ])("does not give a tag again that was taken off, when the page it is a copy of %s and the next settling is cut off too", async (_, had) => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    lib.tag(v1.id, had, []);
+    settleWithoutCommit();
+    lib.tag(v1.id, [], ["new"]);
+    writeFileSync(join(root, v2.dir, META_FILE), JSON.stringify({ ...metaIn(v2), tags: [...metaIn(v2).tags, "late"] }));
+    settleWithoutMove(join(v1.dir, META_FILE));
+    settleWithoutMove(join(v1.dir, META_FILE));
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "late"] }]);
+    expect(readdirSync(join(root, v1.dir)).filter((name) => name.includes(".tmp-"))).toEqual([]);
+  });
+
   it("gives its tags again when the page it gave them to was deleted and saved anew", async () => {
     await recapture(["new"], "2026-05-01", undefined, page());
     settleWithoutCommit();
@@ -274,14 +306,34 @@ describe("a save of a page the library holds, listed after it was cut off", () =
   });
 
   it.each([
-    ["its tags", { tags: 1, staged: "meta.json.tmp-1" }],
-    ["its temporary name", { tags: ["new"], staged: "../meta.json.tmp-1" }],
+    ["its tags", { tags: 1 }],
+    ["the tags it was giving", { tags: [], due: { tags: 1, staged: "meta.json.tmp-1" } }],
+    ["its temporary name", { tags: [], due: { tags: ["new"], staged: "../meta.json.tmp-1" } }],
   ])("gives its tags when what its mark says it gave cannot be read: %s", async (_, given) => {
     const v2 = await recapture(["new"], "2026-05-01", undefined, page());
     const began = JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object;
     writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...began, given: { to: v1.id, ...given } }));
     reopen();
     expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "new"] }]);
+  });
+
+  it("leaves no temporary file in its folder when its meta.json could not be written twice", async () => {
+    const v2 = await recapture();
+    settleWithoutMove(join(v2.dir, META_FILE));
+    settleWithoutMove(join(v2.dir, META_FILE));
+    reopen();
+    expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
+    expect(readdirSync(join(root, v2.dir)).filter((name) => name.includes(".tmp-"))).toEqual([]);
+  });
+
+  it("leaves the page it is a copy of with the tags of its meta.json in the index, when cut off as its folder is dropped", async () => {
+    await recapture(["new"], "2026-05-01", undefined, page());
+    settleWithoutCommit();
+    const index = new Database(join(root, DB_FILE));
+    index.prepare("UPDATE pages SET tags = ? WHERE id = ?").run(JSON.stringify(["sea"]), v1.id);
+    index.close();
+    settleWithoutMove(".deleted-");
+    expect(lib.get(v1.id).tags).toEqual(["sea", "new"]);
   });
 
   it("leaves no temporary file in its folder when its mark cannot be written", async () => {

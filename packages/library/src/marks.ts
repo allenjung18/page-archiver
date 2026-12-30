@@ -16,7 +16,7 @@ export interface NextChange extends TagChange {
 export interface Given {
   to: string;
   tags: readonly string[];
-  staged: string;
+  due?: { tags: readonly string[]; staged: string } | undefined;
 }
 
 export interface Carried extends TagChange {
@@ -92,8 +92,10 @@ function readNext(value: unknown): NextChange | undefined {
 }
 
 function readGiven(value: unknown): Given | undefined {
-  const { to, tags, staged } = (value ?? {}) as Record<string, unknown>;
-  return typeof to === "string" && isTagList(tags) && isStagedName(staged) ? { to, tags, staged } : undefined;
+  const { to, tags, due } = (value ?? {}) as Record<string, unknown>;
+  if (typeof to !== "string" || !isTagList(tags)) return undefined;
+  const pending = (due ?? {}) as Record<string, unknown>;
+  return { to, tags, due: isTagList(pending.tags) && isStagedName(pending.staged) ? { tags: pending.tags, staged: pending.staged } : undefined };
 }
 
 export function readCarried(root: string, mark: string): Carried | null {
