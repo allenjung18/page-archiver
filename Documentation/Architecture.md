@@ -538,9 +538,11 @@ answers `127.1:<port>` at a port below 1000 or above 59999 with 400 ("Invalid ho
 served under `UI_CSP`. Archives are served by `archiveResponse` (`serve-archive.ts`) with
 `ARCHIVE_HEADERS` (`ARCHIVE_CSP`, `nosniff`, `no-referrer`, `no-store`) at
 `/archive/<id>/original|reader` (`VIEWS`), and the UI shows them only in an
-`<iframe sandbox="">` (`Copy`, `ui/src/App.tsx`), loaded again when a clicked link has taken the
-frame away. `App` keeps the running job of each page, so a reply that comes after another page
-was opened refreshes the list and leaves the open page alone.
+`<iframe sandbox="">` (`Copy`, `ui/src/Viewer.tsx`), loaded again when a clicked link has taken the
+frame away. `App` (`ui/src/App.tsx`) holds the query and the open page. The hooks are in files of
+their own names beside it: `useList` reads the list, `useFilters` reads the sites and tags to choose
+from, and `useJobs` keeps the running job of each page, so a reply that comes after another page was
+opened refreshes the list and leaves the open page alone.
 
 ## The extension (`packages/extension/src/`)
 
