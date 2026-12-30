@@ -284,6 +284,10 @@ element that was not in that place as the clone was made, or one tree ends befor
   as the fetch did) followed by a `/* page-archiver unfetched: <url> */` comment (`unfetchedNote`),
   and an `@import` becomes a `/* page-archiver unfetched @import: <url> */` comment. Each one's
   warning ends `; set aside`.
+  Chromium looks for `@import`s ahead of its CSS parser and ends an at-rule at the first `;`, in a
+  comment or a string too. A `<style>` that starts with an at-rule and still holds the text
+  `@import` gets `@page-archiver no-preload;` in front (`withoutPreload`, `inline/remote.ts`): that
+  search stops at the first at-rule it does not know, and the parser drops the rule.
 - **The type of a `data:` URI** (`effectiveMime`, `inline/datauri.ts`) is the response's
   `Content-Type` only when it is written as a type (`MIME_TYPE`); any other text, a quote in it for
   one, counts as no type and the bytes are read instead, so a server cannot end the string or the

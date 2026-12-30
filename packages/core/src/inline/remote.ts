@@ -1,5 +1,6 @@
 import { getAttr, isHtml, listedFor, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Element } from "../dom.ts";
 import { animationTarget, UNFETCHED_HREF } from "./animation.ts";
+import { skipSpaceAndComments } from "./css-scan.ts";
 import { setImportsAside, setUrlsAside } from "./css.ts";
 import { ICON_RELS } from "./html.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX } from "./links.ts";
@@ -52,6 +53,14 @@ function setAnimationAside(el: Element): void {
   }
 }
 
+const NO_PRELOAD = "@page-archiver no-preload;";
+
+function withoutPreload(css: string): string {
+  if (css.startsWith(NO_PRELOAD)) return css;
+  const first = css[skipSpaceAndComments(css, 0)];
+  return (first === "@" || first === "/") && /@import\s/i.test(css) ? NO_PRELOAD + css : css;
+}
+
 export function setRemoteAside(el: Element): void {
   for (const name of [...loadedAttributes(el), "background"]) {
     const value = name === "href" ? svgHref(el) : getAttr(el, name);
@@ -66,7 +75,7 @@ export function setRemoteAside(el: Element): void {
   }
   if (el.tagName === "style") {
     const text = textOf(el);
-    const clean = setUrlsAside(setImportsAside(text, FROM_DISK), FROM_DISK);
+    const clean = withoutPreload(setUrlsAside(setImportsAside(text, FROM_DISK), FROM_DISK));
     if (clean !== text) setStyleText(el, clean);
   }
   setAnimationAside(el);
