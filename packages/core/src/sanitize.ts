@@ -1,4 +1,4 @@
-import { allElements, detach, getAttr, parseDocument, removeAttr, serializeDocument, tokens, type Element, type ParentNode } from "./dom.ts";
+import { allElements, detach, getAttr, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
 
 export const REMOVED_ELEMENTS = ["script", "noscript", "base"] as const;
 
@@ -35,6 +35,16 @@ export interface SanitizeReport {
   attributes: number;
 }
 
+export interface Settled {
+  html: string;
+  doc: Document;
+  removed: SanitizeReport;
+}
+
+export const MAX_SANITIZE_PASSES = 10;
+
+export class UnsettledHtmlError extends Error {}
+
 export function isScriptUrl(value: string): boolean {
   // eslint-disable-next-line no-control-regex
   return /^(javascript|vbscript):/i.test(value.replace(/[\u0000- \u007f]/g, ""));
@@ -64,6 +74,7 @@ export function sanitizeDocument(doc: ParentNode): SanitizeReport {
       report.elements++;
       continue;
     }
+    if (el.tagName === "plaintext") renameElement(el, "pre");
     const before = el.attrs.length;
     const animates = ["set", "animate"].includes(el.tagName);
     const documentUrls = DOCUMENT_URL_ATTRIBUTES[el.tagName.toLowerCase()] ?? [];
@@ -91,8 +102,23 @@ export function sanitizeDocument(doc: ParentNode): SanitizeReport {
   return report;
 }
 
+export function sanitizeUntilStable(html: string): Settled {
+  const removed: SanitizeReport = { elements: 0, attributes: 0 };
+  let current = html;
+  for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass++) {
+    const doc = parseDocument(current);
+    const { elements, attributes } = sanitizeDocument(doc);
+    removed.elements += elements;
+    removed.attributes += attributes;
+    const next = serializeDocument(doc);
+    if (next === current) return { html: current, doc, removed };
+    current = next;
+  }
+  throw new UnsettledHtmlError(
+    `the page is not saved: its HTML reads differently each time it is parsed (${MAX_SANITIZE_PASSES} times), so a script hidden in it could run when the saved page is opened`,
+  );
+}
+
 export function sanitizeHtml(html: string): string {
-  const doc = parseDocument(html);
-  sanitizeDocument(doc);
-  return serializeDocument(doc);
+  return sanitizeUntilStable(html).html;
 }

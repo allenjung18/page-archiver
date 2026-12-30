@@ -110,7 +110,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    sheets are not fetched from the live site when the file is opened from disk. One too deep,
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
    (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one.
-   Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings`, `stamp` and
+   Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
+   `finishArchive` (`finish.ts`): `stamp`, the last cleaning ("Sanitizing", below) and
    `finalizeStamp` (`stamp.ts`).
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
    (`extras/mhtml.ts`, CDP `Page.captureSnapshot`) inside `withSecretsCleared`, first because a page can
@@ -369,7 +370,21 @@ request a file opened from disk would send), any `URL_ATTRIBUTES` value that is 
 script URL (`isScriptUrl`), a `data:` document in a frame, embed or object
 (`DOCUMENT_URL_ATTRIBUTES`), and SVG animations that would write a script URL; `srcdoc` is
 sanitized recursively. An animation that writes any other URL is kept, and its values are
-inlined or set aside with the rest of the document (`inlineAnimation`, above). `sanitizeHtml` is the same over a string.
+inlined or set aside with the rest of the document (`inlineAnimation`, above).
+
+One pass is not enough: some markup (nested forms inside MathML, for one) parses to one tree,
+and what that tree is written as parses to another, in which text has become an element with its
+handler. So `finishArchive` (`finish.ts`), the last step of a capture and of an import, stamps the
+document, writes it and hands that text to `sanitizeUntilStable`: parse, `sanitizeDocument`, write
+again, until a pass gives back the text it was given. That text is the archive; only the digits of
+its hash are filled in after. A frame's `srcdoc` is parsed and cleaned in every pass, so it has to
+settle too. After `MAX_SANITIZE_PASSES` the save is refused with an `UnsettledHtmlError`, before
+anything is written. `sanitizeHtml` is the same over a string, and makes the reader copy. The MHTML
+copy is Chromium's own and is not cleaned: Chromium runs no script in an MHTML file.
+
+Two things would never settle and are harmless: the parser drops a line break right after `<pre>`,
+`<textarea>` and `<listing>`, so `serializeDocument` writes one more where the text starts with one;
+and `<plaintext>` swallows its own end tag, so it is written as a `<pre>`.
 
 ## The archive file
 

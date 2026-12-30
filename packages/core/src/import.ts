@@ -1,13 +1,14 @@
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { documentLang } from "./capture.ts";
-import { allElements, parseDocument, rewriteText, serializeDocument, textOf } from "./dom.ts";
+import { allElements, parseDocument, rewriteText, serializeDocument, textOf, type Document } from "./dom.ts";
 import { extractReader, renderReader } from "./extras/reader.ts";
+import { finishArchive } from "./finish.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
-import { sanitizeDocument } from "./sanitize.ts";
-import { canonicalUrl, finalizeStamp, readStamp, stamp, verifyStamp } from "./stamp.ts";
+import { sanitizeDocument, type SanitizeReport } from "./sanitize.ts";
+import { canonicalUrl, readStamp, verifyStamp } from "./stamp.ts";
 
 export interface SingleFileHeader {
   url: string | null;
@@ -75,6 +76,16 @@ const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
 const CSS_VALUE = /(url|image-set)\(/i;
 const NOT_CSS = /^(title|alt|label|summary|placeholder|value|content|href|aria-.*)$/;
 
+function importNotes(header: SavedHeader | null, kept: readonly string[], removed: SanitizeReport, source = "a saved file"): { stamped: string[]; warnings: string[] } {
+  const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
+  if (header?.tool === "page-archiver") {
+    const stamped = [...kept, ...removedNote];
+    return { stamped, warnings: [...stamped] };
+  }
+  const origin = header ? " (SingleFile)" : "";
+  return { stamped: [`imported from a saved file${origin}`, ...removedNote], warnings: [`imported from ${source}${origin}`, ...removedNote] };
+}
+
 export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const header = readSavedHeader(html);
   const url = opts.url ?? header?.url ?? null;
@@ -101,22 +112,20 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     );
     return page;
   };
-  const doc = cleanDocument(html);
-  const removed = sanitizeDocument(doc);
-  const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
-  let stamped: string[];
-  let warnings: string[];
-  if (header?.tool === "page-archiver") {
-    stamped = [...header.warnings.map(clean), ...removedNote];
-    warnings = [...stamped];
-  } else {
-    const origin = header ? " (SingleFile)" : "";
-    stamped = [`imported from a saved file${origin}`, ...removedNote];
-    warnings = [`imported from ${opts.source ?? "a saved file"}${origin}`, ...removedNote];
+  const cleaned = cleanDocument(html);
+  let removed = sanitizeDocument(cleaned);
+  const canonical = canonicalUrl(cleaned);
+  const finish = (page: Document) => {
+    const notes = importNotes(header, header?.warnings.map(clean) ?? [], removed, opts.source);
+    return { ...notes, ...finishArchive(page, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: notes.stamped }) };
+  };
+  let finished = finish(cleaned);
+  const late = finished.removed;
+  if (late.elements || late.attributes) {
+    removed = { elements: removed.elements + late.elements, attributes: removed.attributes + late.attributes };
+    finished = finish(finished.doc);
   }
-  const canonical = canonicalUrl(doc);
-  stamp(doc, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: stamped });
-  const { html: archiveHtml, sha256 } = finalizeStamp(serializeDocument(doc));
+  const { doc, html: archiveHtml, sha256, warnings } = finished;
 
   let reader: Archive["reader"];
   if (opts.reader !== false) {

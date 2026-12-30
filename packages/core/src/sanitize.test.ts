@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { allElements, getAttr, parseDocument, serializeDocument } from "./dom.ts";
-import { isScriptUrl, sanitizeDocument, sanitizeHtml } from "./sanitize.ts";
+import { isScriptUrl, sanitizeDocument, sanitizeHtml, UnsettledHtmlError } from "./sanitize.ts";
 
 type AttrRow = [element: string, attribute: string, value: string, kept: boolean];
 
@@ -159,6 +159,36 @@ describe("sanitizer: elements", () => {
   it("is idempotent", () => {
     const once = sanitizeHtml(`<div onclick="x"><script>1</script><a href="javascript:2">a</a></div>`);
     expect(sanitizeHtml(once)).toBe(once);
+  });
+});
+
+describe("sanitizer: markup that reads differently when parsed again", () => {
+  const nestedForms = (times: number): string =>
+    times ? `<form><math><mtext></form><form><mglyph><style></math></form>${nestedForms(times - 1)}</style></mglyph></form></mtext></math></form>` : `<img src onerror="x()">`;
+
+  it("is cleaned as often as it takes", () => {
+    const out = sanitizeHtml(nestedForms(8));
+    expect(out).toContain("<img src");
+    expect(out).not.toContain("onerror");
+  });
+
+  it("is refused when it does not settle", () => {
+    expect(() => sanitizeHtml(nestedForms(20))).toThrow(UnsettledHtmlError);
+  });
+
+  it.each([
+    ["<pre>", `<pre>${"\n".repeat(20)}x</pre>`, `<pre>${"\n".repeat(20)}x</pre>`],
+    ["<textarea>", `<textarea>${"\n".repeat(20)}x</textarea>`, `<textarea>${"\n".repeat(20)}x</textarea>`],
+    ["<listing>", `<listing>${"\n".repeat(20)}x</listing>`, `<listing>${"\n".repeat(20)}x</listing>`],
+    ["<textarea> in an SVG", "<svg><textarea>\nx</textarea></svg>", "<svg><textarea>\nx</textarea></svg>"],
+    ["<plaintext>", "<plaintext>a <b>", "<pre>a &lt;b&gt;</pre>"],
+  ])("is not refused for an ordinary %s", (_what, html, kept) => {
+    expect(sanitizeHtml(html)).toBe(`<html><head></head><body>${kept}</body></html>`);
+  });
+
+  it("is written the same when it is written twice", () => {
+    const doc = parseDocument("<pre>\n\nx</pre>");
+    expect([serializeDocument(doc), serializeDocument(doc)]).toEqual(Array(2).fill("<html><head></head><body><pre>\n\nx</pre></body></html>"));
   });
 });
 

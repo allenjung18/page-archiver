@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { pageUrl, RefusedUrlError, STOPPED, summarizeWarnings } from "@page-archiver/core";
+import { pageUrl, RefusedUrlError, STOPPED, summarizeWarnings, UnsettledHtmlError } from "@page-archiver/core";
 import { AlreadySavedError, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
@@ -143,7 +143,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
-    if (err instanceof QueryError || err instanceof RefusedUrlError) return c.json({ error: err.message }, 400);
+    if (err instanceof QueryError || err instanceof RefusedUrlError || err instanceof UnsettledHtmlError) return c.json({ error: err.message }, 400);
     if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
     console.error(err);
     if (err instanceof LibraryError) return c.json({ error: TO_DO[err.kind].answer }, TO_DO[err.kind].status);

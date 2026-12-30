@@ -8,7 +8,7 @@ export { captureMhtml, MHTML_FILE, MhtmlError, parseMhtml, type Mhtml, type Mhtm
 export { PDF_FILE, PNG_FILE } from "./extras/shot.ts";
 export { META_FILE, META_SCHEMA, newPageId, normalizeTags, serializeMeta, type PageMeta } from "./meta.ts";
 export { VIEWPORT } from "./browser.ts";
-export { sanitizeHtml } from "./sanitize.ts";
+export { sanitizeHtml, UnsettledHtmlError } from "./sanitize.ts";
 export { readStamp, verifyStamp } from "./stamp.ts";
 export { STOPPED } from "./answers.ts";
 export { DEFAULT_DISMISS_SELECTORS } from "./consent.ts";

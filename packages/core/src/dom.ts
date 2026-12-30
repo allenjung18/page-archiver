@@ -6,8 +6,23 @@ export type ParentNode = T.ParentNode;
 export type ChildNode = T.ChildNode;
 
 export const parseDocument = (source: string): Document => parse(source);
+const FIRST_LINE_BREAK_DROPPED = new Set(["pre", "textarea", "listing"]);
+
+function serializeTree(root: Document | T.DocumentFragment): string {
+  const texts: T.TextNode[] = [];
+  for (const el of allElements(root)) {
+    if (el.namespaceURI !== html5.NS.HTML || !FIRST_LINE_BREAK_DROPPED.has(el.tagName)) continue;
+    const first = el.childNodes[0];
+    if (first?.nodeName === "#text" && (first as T.TextNode).value.startsWith("\n")) texts.push(first as T.TextNode);
+  }
+  for (const text of texts) text.value = `\n${text.value}`;
+  const html = serialize(root);
+  for (const text of texts) text.value = text.value.slice(1);
+  return html;
+}
+
 export function serializeDocument(doc: Document | T.DocumentFragment): string {
-  const html = serialize(doc);
+  const html = serializeTree(doc);
   const dt = doc.childNodes.find((n): n is T.DocumentType => n.nodeName === "#documentType");
   if (!dt || (!dt.publicId && !dt.systemId)) return html;
   const short = `<!DOCTYPE ${dt.name}>`;
@@ -69,6 +84,11 @@ export function removeAttr(el: Element, name: string): void {
 
 export function tokens(el: Element, name: string): string[] {
   return (getAttr(el, name) ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+export function renameElement(el: Element, tagName: string): void {
+  el.tagName = tagName;
+  el.nodeName = tagName;
 }
 
 export function detach(node: ChildNode): void {

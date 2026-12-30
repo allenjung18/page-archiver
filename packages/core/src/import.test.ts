@@ -204,6 +204,19 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     expect(a.meta.warnings).toEqual(["x.png: fetch failed (HTTP 404); set aside", "removed 1 script elements and 1 script attributes"]);
   });
 
+  it.each([
+    ["an attribute", `<img src onerror="x()">`, { elements: 0, attributes: 2 }],
+    ["an element", `<base href="https://evil.test/">`, { elements: 1, attributes: 1 }],
+  ])("counts in its note and its stamp %s that only a second reading shows", (_what, late, removed) => {
+    const nested = `<form><math><mtext></form><form><mglyph><style></math>${late}</style></mglyph></form></mtext></math></form>`;
+    const a = importHtml(`<!doctype html><title>T</title><p onclick="x()">Text.</p>${nested}`, { url: "https://made.test/p", reader: false });
+    const note = `removed ${removed.elements} script elements and ${removed.attributes} script attributes`;
+    expect(a.meta.warnings).toEqual(["imported from a saved file", note]);
+    expect(readOwnStamp(a.html)?.warnings).toEqual(["imported from a saved file", note]);
+    expect(a.stats.removed).toEqual(removed);
+    expect(verifyStamp(a.html)).toBe(true);
+  });
+
   it("prefers its own intact stamp to a SingleFile comment the page carried, and SingleFile's to a stamp edited since", () => {
     expect(readSavedHeader(SAVE)).toMatchObject({ tool: "singlefile", url: "https://example.org/notes/kelp#top" });
     expect(readSavedHeader("<!doctype html><p>x")).toBeNull();

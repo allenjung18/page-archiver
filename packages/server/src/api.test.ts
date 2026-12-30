@@ -411,6 +411,14 @@ describe("save with the archive's html (the Chrome extension)", () => {
     expect(await again.json()).toEqual({ error: `already in the library as ${page.id}` });
   });
 
+  it("says why it refuses markup that never reads the same twice, and lists nothing", async () => {
+    const nested = "<form><math><mtext></form><form><mglyph><style></math></form>".repeat(20) + '<img src onerror="x()">' + "</style></mglyph></form></mtext></math></form>".repeat(20);
+    const res = await write("POST", "/api/save", { url: "https://members.example/unsettled", html: nested });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/^the page is not saved: its HTML reads differently each time it is parsed/);
+    expect(lib.list().map((p) => p.url)).not.toContain("https://members.example/unsettled");
+  });
+
   it("needs the token, a URL and html that is text", async () => {
     const html = made().html;
     expect((await write("POST", "/api/save", { url: "https://members.example/notes", html }, "wrong")).status).toBe(401);
