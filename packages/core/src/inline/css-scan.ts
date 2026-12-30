@@ -118,10 +118,19 @@ function badUrlEnd(text: string, k: number): number {
   return text.length;
 }
 
-export function afterName(text: string, i: number, fn = functionAt(text, i)): number {
+function afterName(text: string, i: number, fn = functionAt(text, i)): number {
   const u = urlTokenAt(text, i, fn);
   if (u) return u.end;
   return fn ? fn.open : Math.max(identAt(text, i).end, i + 1);
+}
+
+export function afterToken(text: string, i: number): number {
+  const c = text[i]!;
+  if (c === "/" && text[i + 1] === "*") return commentEnd(text, i);
+  if (c === '"' || c === "'") return stringAt(text, i).end;
+  if (isNameChar(c)) return afterName(text, i);
+  if (text.startsWith("<!--", i)) return i + 4;
+  return c === "#" || c === "@" ? identAt(text, i + 1).end : i + 1;
 }
 
 function skipSpace(text: string, i: number): number {
@@ -137,14 +146,9 @@ export function urlTokens(text: string): CssRef[] {
   const found: CssRef[] = [];
   let i = 0;
   while (i < text.length) {
-    const c = text[i]!;
-    if (c === "/" && text[i + 1] === "*") i = commentEnd(text, i);
-    else if (c === '"' || c === "'") i = stringAt(text, i).end;
-    else if (isNameChar(c)) {
-      const u = urlTokenAt(text, i);
-      if (u?.ref) found.push(u.ref);
-      i = u ? u.end : afterName(text, i);
-    } else i++;
+    const u = isNameChar(text[i]) ? urlTokenAt(text, i) : null;
+    if (u?.ref) found.push(u.ref);
+    i = u ? u.end : afterToken(text, i);
   }
   return found;
 }
@@ -239,7 +243,7 @@ function scanImageSet(text: string, from: number, found: CssRef[], substituted: 
         if (!open.length) return i + 1;
         open.pop();
       } else if (c === "," && !open.length) atOption = true;
-      i++;
+      i = afterToken(text, i);
     }
   }
   return i;
@@ -249,13 +253,8 @@ export function imageSetStrings(text: string): CssRef[] {
   const found: CssRef[] = [];
   let i = 0;
   while (i < text.length) {
-    const c = text[i]!;
-    if (c === "/" && text[i + 1] === "*") i = commentEnd(text, i);
-    else if (c === '"' || c === "'") i = stringAt(text, i).end;
-    else if (isNameChar(c)) {
-      const fn = functionAt(text, i);
-      i = fn && isImageSet(fn.name) ? scanImageSet(text, fn.open + 1, found) : afterName(text, i, fn);
-    } else i++;
+    const fn = isNameChar(text[i]) ? functionAt(text, i) : null;
+    i = fn && isImageSet(fn.name) ? scanImageSet(text, fn.open + 1, found) : afterToken(text, i);
   }
   return found;
 }
@@ -337,7 +336,7 @@ export function customPropertyStrings(text: string, scope: StringScope): CssRef[
         } else if (!inValue && c === ";") prelude = null;
       }
       atStart = list && !inValue && (c === ";" || c === "{" || c === "}");
-      i++;
+      i = afterToken(text, i);
     }
   }
   return found;
@@ -387,14 +386,10 @@ export function parseImport(params: string): ImportParams | null {
 }
 
 export function groupEnd(text: string, i: number): number {
-  if (text[i] !== "(") return stringAt(text, i).end;
   let depth = 0;
-  for (let k = i; k < text.length; k++) {
-    const c = text[k];
-    if (c === "\\") k++;
-    else if (c === '"' || c === "'") k = stringAt(text, k).end - 1;
-    else if (c === "(") depth++;
-    else if (c === ")" && --depth === 0) return k + 1;
+  for (let k = i; k < text.length; k = afterToken(text, k)) {
+    if (text[k] === "(") depth++;
+    else if (text[k] === ")" && --depth === 0) return k + 1;
   }
   return text.length;
 }

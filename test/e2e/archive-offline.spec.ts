@@ -75,6 +75,13 @@ const pages: Array<[what: string, files: Record<string, Served>]> = [
       ),
     },
   ]),
+  ...[
+    ["a hash named url", "", `<style>#url(a" )"){}h1 { background: url(${BEACON}); --q: "a"}}</style>`],
+    ["an at-rule named url", "", `<style>@url(a" )");@import "${BEACON}";}</style>`],
+    ["a url( right after <!--", "", `<style><!--url(a" ){}h1 { background: url(${BEACON}) }/*"*/</style>`],
+    ["a hash named url in an if()", `<p style='background: if(style(--z: #url(a" )")): none; else: url(${BEACON}))'>Tide</p>`, ""],
+    ["a hash named url, in an image-set()", "", `<style>#url(a" )"){}h1 { background: image-set("${BEACON}" 1x); --q: "a"}}</style>`],
+  ].map(([what, body, head]): [string, Record<string, Served>] => [`a live URL behind ${what} and a stray quote`, { "/": page(body!, head) }]),
 ];
 
 for (const [what, files] of pages) {

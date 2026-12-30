@@ -1,7 +1,7 @@
 import postcss, { type AtRule, type ChildNode, type Declaration, type Root } from "postcss";
 import { utf8 } from "../bytes.ts";
 import type { Resource } from "../resources.ts";
-import { afterName, commentEnd, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isNameChar, isUrlEntry, parseImport, skipSpaceAndComments, stringAt, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
+import { afterToken, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isUrlEntry, parseImport, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
 
@@ -103,15 +103,9 @@ function atKeywords(css: string, name: string): number[] {
   const found: number[] = [];
   let i = 0;
   while (i < css.length) {
-    const c = css[i]!;
-    if (c === "/" && css[i + 1] === "*") i = commentEnd(css, i);
-    else if (c === '"' || c === "'") i = stringAt(css, i).end;
-    else if (isNameChar(c)) i = afterName(css, i);
-    else {
-      const starts = c === "@" && (css.startsWith("<!--", i - 4) || !/[\w\-\\]/.test(css[i - 1] ?? ""));
-      if (starts && identAt(css, i + 1).name.toLowerCase() === name) found.push(i);
-      i++;
-    }
+    const starts = css[i] === "@" && (css.startsWith("<!--", i - 4) || !/[\w\-\\]/.test(css[i - 1] ?? ""));
+    if (starts && identAt(css, i + 1).name.toLowerCase() === name) found.push(i);
+    i = afterToken(css, i);
   }
   return found;
 }
@@ -230,10 +224,7 @@ export function setImportsAside(css: string, sheetUrl: string): string {
     const nameEnd = identAt(css, at + 1).end;
     let end = nameEnd;
     while (end < css.length && css[end] !== ";" && css[end] !== "{" && css[end] !== "}") {
-      if (css[end] === '"' || css[end] === "'" || css[end] === "(") end = groupEnd(css, end);
-      else if (css[end] === "/" && css[end + 1] === "*") end = commentEnd(css, end);
-      else if (isNameChar(css[end])) end = afterName(css, end);
-      else end++;
+      end = css[end] === "(" ? groupEnd(css, end) : afterToken(css, end);
     }
     const p = parseImport(css.slice(nameEnd, end));
     const url = p ? (resolveCssUrl(p.url, sheetUrl) ?? (/^\s*data:/i.test(p.url) ? sheetLabel(p.url.trim()) : null)) : null;

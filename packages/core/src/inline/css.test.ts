@@ -385,13 +385,14 @@ describe("url() and strings read as the CSS tokenizer reads them", () => {
 
   it("reads past comments, strings and a bad url's remnants, so a quote or a url( in one hides nothing after it", async () => {
     const { ctx, asked } = site({ "http://s.test/a.png": PNG, "http://s.test/b.png": PNG });
-    for (const lead of [`/* url("note */ `, `content:"url('";`, `--x:"url(";`, `background:url(it's.png);`, `background:url(x"y);`]) {
+    for (const lead of [`/* url("note */ `, `content:"url('";`, `--x:"url(";`, `background:url(it's.png);`, `background:url(x"y);`, `--x:#url(x" )");`, `--x:@url(x" )");`, `<!--url(x" );`]) {
       expect(await inlineUrls(`${lead}background:url(a.png)`, "http://s.test/", ctx), lead).toBe(`${lead}background:${URL_A}`);
       expect(await inlineUrls(`${lead}border-image:image-set("b.png" 1x)`, "http://s.test/", ctx), lead).toBe(`${lead}border-image:image-set(${URL_A} 1x)`);
     }
     expect(await inlineUrls(`content:"url(a.png)"`, "http://s.test/", ctx), "a url() in a string fetches nothing").toBe(`content:"url(a.png)"`);
-    expect(asked.filter((u) => u.endsWith("/a.png"))).toHaveLength(5);
-    expect(asked.filter((u) => u.endsWith("/b.png"))).toHaveLength(5);
+    expect(await inlineUrls(`content:"image-set('b.png' 1x)"`, "http://s.test/", ctx), "nor does an image-set()").toBe(`content:"image-set('b.png' 1x)"`);
+    expect(asked.filter((u) => u.endsWith("/a.png"))).toHaveLength(8);
+    expect(asked.filter((u) => u.endsWith("/b.png"))).toHaveLength(8);
     const fallback = await inlineCss(`/*! do not use url("old.png */.a{background:url(a.png)}.b{color:red`, "http://s.test/", site({ "http://s.test/a.png": PNG }).ctx);
     expect(fallback, "every rule after the comment is kept").toBe(`/*! do not use url("old.png */.a{background:${URL_A}}.b{color:red`);
   });
@@ -513,6 +514,7 @@ describe("a custom property's string, which var() can bring into an image-set()"
     expect(at(`.a{content:"a"}.b{--x:"b"}@media print{.c{--y:"c";background:"d"}}`, "list")).toEqual(["b", "c"]);
     expect(at(`url("a.png") image-set("b.png" 1x) "c" fn("d") /* "e" */`, "value")).toEqual(["c", "d"]);
     expect(at(`--x:"a\n;--y:"b"`, "list")).toEqual(["b"]);
+    expect(at(`--x:#url(a" )") "b"`, "list")).toEqual([" )", "b"]);
   });
 
   it("inlines an @property's initial-value, which var() falls back to", async () => {
