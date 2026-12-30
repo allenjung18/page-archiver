@@ -142,7 +142,7 @@ interface Copies extends Pick<Archive, "reader" | "mhtml" | "png" | "pdf"> {
   warnings: string[];
 }
 
-async function openAndSettle(page: Page, url: string, bundle: string, opts: CaptureOptions, output: Output): Promise<Loaded> {
+async function openAndSettle(page: Page, url: string, bundle: string, opts: CaptureOptions): Promise<Loaded> {
   const recorder = createRecorder(page, { resourceCap: opts.resourceCap, totalCap: opts.totalCap });
   const network = trackNetwork(page);
   const warnings: string[] = [];
@@ -150,7 +150,6 @@ async function openAndSettle(page: Page, url: string, bundle: string, opts: Capt
   const response = await page.goto(url, { waitUntil: "load", timeout: opts.timeoutMs ?? 60_000 }).catch(async (err: unknown) => {
     throw (await answers(page.mainFrame())) ? err : new Error(STOPPED);
   });
-  if (response) output.answered(response.status());
   if (!response) warnings.push("navigation returned no response");
   else if (response.status() >= 400) warnings.push(`the page answered HTTP ${response.status()}`);
   warnings.push(...(await settle(page, network, opts)));
@@ -166,11 +165,9 @@ async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, 
     warn: (m) => warnings.push(m),
   });
   refuseEnd(tree.url, opts.server);
-  const moved = await page.evaluate(() => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.responseStatus ?? 0).catch(() => 0);
-  if (moved >= 400 && moved !== status) {
-    output.answered(moved);
-    warnings.push(`the page moved to one that answered HTTP ${moved}`);
-  }
+  const shown = await page.evaluate(() => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.responseStatus ?? 0).catch(() => 0);
+  output.answered(shown || status);
+  if (shown >= 400 && shown !== status) warnings.push(`the page moved to one that answered HTTP ${shown}`);
   return tree;
 }
 
@@ -259,7 +256,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     const requests = await pageRequests(page);
     closeRequests = requests.close;
     const readPage = async () => {
-      const loaded = await openAndSettle(page, sourceUrl, bundle, opts, output);
+      const loaded = await openAndSettle(page, sourceUrl, bundle, opts);
       const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
       const tree = await takeSnapshot(loaded, bundle, opts, output);
       return { taken, tree, built: await buildArchive(loaded, requests, tree, taken, opts) };

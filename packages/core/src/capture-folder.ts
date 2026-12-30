@@ -13,7 +13,7 @@ export const EARLIER = "earlier";
 export const UNFINISHED_META = `${META_FILE}.tmp`;
 
 const META_FIRST = [META_FILE, ...CAPTURE_FILES.filter((f) => f !== META_FILE)];
-const KIND_OF: Record<string, keyof PageMeta["bytes"]> = { [READER_FILE]: "reader", [MHTML_FILE]: "mhtml", [PNG_FILE]: "png", [PDF_FILE]: "pdf" };
+const KIND_OF: Record<string, keyof PageMeta["bytes"]> = { [ARCHIVE_FILE]: "archive", [READER_FILE]: "reader", [MHTML_FILE]: "mhtml", [PNG_FILE]: "png", [PDF_FILE]: "pdf" };
 const CLAIM = ".page-archiver-saving";
 const TAKEN = new Set<string | undefined>(["ENOTEMPTY", "EEXIST"]);
 const WORK = /^\.page-archiver-([1-9]\d*)-\w+$/;
@@ -87,7 +87,7 @@ function wasCutOff(dir: string, names: string[]): boolean {
   const metas = leftovers(dir).flatMap((name) => [join(dir, name, UNFINISHED_META), join(dir, name, EARLIER, META_FILE)]);
   return [join(dir, UNFINISHED_META), ...metas].some((file) => {
     const meta = readOwnMeta(file);
-    return meta && !unnamed(names, meta);
+    return meta && names.every((name) => meta.bytes[KIND_OF[name]!] === typeOf(join(dir, name))?.size);
   });
 }
 

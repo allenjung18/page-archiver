@@ -271,8 +271,9 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   beside that folder, the earlier capture's files are in its `earlier` folder, apart from any that
   had not been moved yet. The next save there keeps that folder, puts the files it takes away in a
   second one, and names both in `warning:` lines: look in them, then delete them.
-- A page that answers with an HTTP error (400 and up) never replaces an earlier save: `save -o` and
-  `save -d` are refused when something is saved at that path already.
+- A page that answers with an HTTP error (400 and up), or moves on to one that does, never replaces an
+  earlier save: `save -o` and `save -d` are refused when something is saved at that path already. A
+  page that first answers with an error and then loads normally is saved.
 - A save or import that is killed is settled by the next command: if all its files were written the
   page is listed, once, with the tags given with it and those the version before it has by then (a
   copy of a page already there only adds its tags to that page); if not, the page is not listed, and

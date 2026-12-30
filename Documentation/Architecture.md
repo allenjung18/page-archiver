@@ -147,8 +147,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
 9. **Write.** `openOutput` (`output.ts`) looks at an `outDir` before the browser starts, refuses an
-   HTTP error over an earlier save as soon as the page answers (and again for the page it moved to, whose
-   status `takeSnapshot` reads), and writes at the end. `outFile` goes
+   HTTP error over an earlier save once `takeSnapshot` has read the status of the page it took (the first
+   answer can be a check that then moves on to the page), and writes at the end. `outFile` goes
    through `writeWhole`: a temporary file beside the end of any symlink, flushed, then renamed.
    `outDir` goes through `writeCapture` (`capture-files.ts`): the new files go to a private
    `.page-archiver-<pid>-…` folder inside it, each flushed; that folder is renamed to

@@ -61,11 +61,12 @@ describe("a folder whose files are not an earlier capture", () => {
     expect(contents()).toEqual(before);
   });
 
-  it.each([
+  it.each<[string, () => unknown, string?]>([
     ["a leftover whose meta.json does not name it", () => claimedBy(DEAD, "archive.html", "meta.json")],
+    ["a leftover that names one of another size", () => claimedBy(DEAD, "archive.html", "meta.json"), "pdf of another size"],
     ["an unfinished meta.json of something else", () => writeFileSync(join(dir, "meta.json.tmp"), '{"id":"abcdefghijkl","bytes":{"pdf":1}}')],
-  ])("is refused beside %s", async (_, leave) => {
-    await writeCapture(dir, page("Kelp"));
+  ])("is refused beside %s", async (_, leave, pdf) => {
+    await writeCapture(dir, page("Kelp", pdf));
     leave();
     for (const name of ["archive.html", "meta.json"]) rmSync(join(dir, name), { force: true });
     writeFileSync(join(dir, "shot.pdf"), "mine");

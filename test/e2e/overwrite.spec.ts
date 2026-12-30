@@ -65,6 +65,25 @@ test("a page that moves to an HTTP error once it is open does not replace its ea
   }
 });
 
+test("a page that first answers with an HTTP error and then loads replaces its earlier save", async () => {
+  let checks = false;
+  const server = createServer((_, res) => {
+    const check = checks;
+    checks = false;
+    res.writeHead(check ? 503 : 200, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title>${check ? '<script>addEventListener("load", () => setTimeout(() => location.reload(), 50))</script>' : "<p>Whole kelp.</p>"}`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const out = test.info().outputPath("kelp.html");
+  writeFileSync(out, "earlier");
+  checks = true;
+  try {
+    expect(await save(`http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`, "-o", out)).toMatchObject({ code: 0 });
+    expect(readFileSync(out, "utf8")).toContain("Whole kelp.");
+  } finally {
+    server.close();
+  }
+});
+
 test("pa save -d is refused, before the page is opened, in a library and over files that are not a capture", async () => {
   const root = test.info().outputPath("lib");
   expect(await save(fixtureUrl("plain-article"), "--library", root)).toMatchObject({ code: 0 });
