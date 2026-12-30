@@ -1,9 +1,9 @@
-import { allElements, createElement, detach, getAttr, isHtml, listedFor, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
+import { allElements, createElement, detach, getAttr, isHtml, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
 import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, normalizeMime, toDataUri } from "./datauri.ts";
-import { absoluteLink, fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
+import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
 
@@ -52,18 +52,6 @@ function setForeignLinkAside(link: Element, ctx: HtmlContext): void {
 }
 
 export const ICON_RELS = ["icon", "apple-touch-icon", "apple-touch-icon-precomposed"] as const;
-
-const LINK_ATTRIBUTES: Record<string, string[]> = {
-  a: ["href"],
-  area: ["href"],
-  form: ["action"],
-  button: ["formaction"],
-  input: ["formaction"],
-  blockquote: ["cite"],
-  q: ["cite"],
-  del: ["cite"],
-  ins: ["cite"],
-};
 
 const EMBEDDED_ONLY_ATTRIBUTES = ["data", "src", "type", "typemustmatch", "codebase", "codetype", "classid", "archive", "declare", "standby", "form", "pluginspage", "pluginurl"];
 
@@ -130,10 +118,7 @@ async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sp
     const own = jobs.length;
     const tag = el.tagName;
     if (tag === "video" || tag === "audio") freezeMedia(el, ctx);
-    for (const name of listedFor(LINK_ATTRIBUTES, tag)) {
-      const v = getAttr(el, name);
-      if (v !== null) setAttr(el, name, absoluteLink(v, ctx.baseUrl));
-    }
+    makeLinksAbsolute(el, ctx.baseUrl);
     const style = getAttr(el, "style");
     if (style !== null && (hasCssRefs(style) || style.includes("--") || style.includes("\\"))) {
       const v = hasCssRefs(style) ? inlineUrls(style, ctx.baseUrl, ctx) : Promise.resolve(style);

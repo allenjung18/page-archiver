@@ -1,4 +1,4 @@
-import { removeAttr, setAttr, type Element } from "../dom.ts";
+import { getAttr, listedFor, removeAttr, setAttr, type Element } from "../dom.ts";
 import type { CssContext } from "./css.ts";
 
 export interface HtmlContext extends CssContext {
@@ -23,6 +23,25 @@ export function absoluteLink(value: string, base: string): string {
     return new URL(v, base).href;
   } catch {
     return value;
+  }
+}
+
+const LINK_ATTRIBUTES: Record<string, string[]> = {
+  a: ["href"],
+  area: ["href"],
+  form: ["action"],
+  button: ["formaction"],
+  input: ["formaction"],
+  blockquote: ["cite"],
+  q: ["cite"],
+  del: ["cite"],
+  ins: ["cite"],
+};
+
+export function makeLinksAbsolute(el: Element, base: string): void {
+  for (const name of listedFor(LINK_ATTRIBUTES, el.tagName)) {
+    const v = getAttr(el, name);
+    if (v !== null) setAttr(el, name, absoluteLink(v, base));
   }
 }
 
