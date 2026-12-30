@@ -43,6 +43,38 @@ const pages: Array<[what: string, files: Record<string, Served>]> = [
       ),
     },
   ],
+  [
+    "an @import right behind the <!-- of a stylesheet",
+    {
+      "/": page("", `<link rel="stylesheet" href="/a.css"><style><!--@import "${BEACON}";--></style>`),
+      "/a.css": { contentType: "text/css", body: `<!--@import "${BEACON}";-->` },
+    },
+  ],
+  [
+    "a sprite file with a data: stylesheet whose scheme is split by a tab",
+    {
+      "/": page(`<svg width="40" height="40"><use href="/s.svg#a"/></svg>`),
+      "/s.svg": {
+        contentType: "image/svg+xml",
+        body: `<svg xmlns="http://www.w3.org/2000/svg"><symbol id="a"><foreignObject><link xmlns="http://www.w3.org/1999/xhtml" rel="stylesheet" href="da&#9;ta:text/css,@import '${BEACON}';"/></foreignObject></symbol></svg>`,
+      },
+    },
+  ],
+  ...[
+    ["%74%", "t%"],
+    ["t&#9;u", "tu"],
+    ["t&nbsp;", "t&nbsp;", "t"],
+    ["%EF%BB%BFt", "\ufefft", "t"],
+    ["%C3%A9%FF", "\u00c3\u00a9\u00ff", "\u00e9\ufffd"],
+  ].map(([href, image, link = href]): [string, Record<string, Served>] => [
+    `an animated <image> found by #${href}, beside a link with the id ${link}`,
+    {
+      "/": page(
+        `<svg width="40" height="40"><a id="${link}"></a><image id="${image}" width="40" height="40"/><set href="#${href}" attributeName="href" to="${BEACON}"/></svg>`,
+        `<meta charset="utf-8">`,
+      ),
+    },
+  ]),
 ];
 
 for (const [what, files] of pages) {

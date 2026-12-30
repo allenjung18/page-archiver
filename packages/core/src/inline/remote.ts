@@ -1,4 +1,4 @@
-import { getAttr, isHtml, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Element } from "../dom.ts";
+import { getAttr, isHtml, listedFor, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Element } from "../dom.ts";
 import { animationTarget, UNFETCHED_HREF } from "./animation.ts";
 import { setImportsAside, setUrlsAside } from "./css.ts";
 import { ICON_RELS } from "./html.ts";
@@ -26,10 +26,12 @@ const LOADED_RELS: readonly string[] = ["stylesheet", ...ICON_RELS];
 
 const isRemote = (value: string | null): boolean => fetchable(value, FROM_DISK) !== null;
 
+const isStylesheetLink = (el: Element): boolean => el.tagName === "link" && tokens(el, "rel").includes("stylesheet");
+
 function loadedAttributes(el: Element): readonly string[] {
   if (el.tagName === "link") return tokens(el, "rel").some((r) => LOADED_RELS.includes(r)) ? ["href"] : [];
   if (el.tagName === "input" && (getAttr(el, "type") ?? "").toLowerCase() !== "image") return [];
-  return (isHtml(el) ? HTML_LOADS : SVG_LOADS)[el.tagName] ?? [];
+  return listedFor(isHtml(el) ? HTML_LOADS : SVG_LOADS, el.tagName);
 }
 
 function setAnimationAside(el: Element): void {
@@ -53,7 +55,7 @@ function setAnimationAside(el: Element): void {
 export function setRemoteAside(el: Element): void {
   for (const name of [...loadedAttributes(el), "background"]) {
     const value = name === "href" ? svgHref(el) : getAttr(el, name);
-    if (value !== null && isRemote(value)) setUnfetchedAside(el, name, value);
+    if (value !== null && (isRemote(value) || (value.trim() && isStylesheetLink(el)))) setUnfetchedAside(el, name, value);
   }
   const srcset = el.tagName === "img" || el.tagName === "source" ? getAttr(el, "srcset") : null;
   if (srcset !== null) setUnfetchedAside(el, "srcset", srcset);

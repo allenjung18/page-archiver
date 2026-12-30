@@ -1,7 +1,7 @@
-import { allElements, createElement, detach, getAttr, isHtml, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
+import { allElements, createElement, detach, getAttr, isHtml, listedFor, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
 import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
-import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, UNFETCHED_URL } from "./css.ts";
+import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, normalizeMime, toDataUri } from "./datauri.ts";
 import { absoluteLink, fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
@@ -20,7 +20,7 @@ async function inlineStylesheetLink(link: Element, ctx: HtmlContext): Promise<vo
   const rel = tokens(link, "rel");
   const raw = getAttr(link, "href");
   const data = raw === null ? null : dataCssText(raw, ctx.quirks);
-  const href = data !== null ? raw!.trim() : fetchable(raw, ctx.baseUrl);
+  const href = data !== null ? trimUrl(raw!) : fetchable(raw, ctx.baseUrl);
   if (!href) return;
   if (rel.includes("alternate")) {
     ctx.warn(`${sheetLabel(href)}: alternate stylesheet dropped`);
@@ -124,7 +124,7 @@ async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sp
     const own = jobs.length;
     const tag = el.tagName;
     if (tag === "video" || tag === "audio") freezeMedia(el, ctx);
-    for (const name of LINK_ATTRIBUTES[tag] ?? []) {
+    for (const name of listedFor(LINK_ATTRIBUTES, tag)) {
       const v = getAttr(el, name);
       if (v !== null) setAttr(el, name, absoluteLink(v, ctx.baseUrl));
     }

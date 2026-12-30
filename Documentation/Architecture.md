@@ -400,7 +400,8 @@ copy is Chromium's own and is not cleaned: Chromium runs no script in an MHTML f
 In `finishArchive` a capture's passes also run `setRemoteAside` (`inline/remote.ts`) on every
 element: an absolute `http(s)` URL still in a place the browser loads by itself (an `img`, frame,
 media, SVG image or stylesheet or icon link attribute, a `srcset`, a `background`, CSS in a
-`<style>`, a `style` or an SVG attribute, a value an animation writes) is set aside as above. The
+`<style>`, a `style` or an SVG attribute, a value an animation writes) is set aside as above, and so
+is any stylesheet link left, whatever its URL, as a `data:` sheet can import. The
 inlining leaves none it knows of, so this catches what it missed or what only a second parse shows.
 It adds no warning, as the stamp that lists them is already written. Links, text, metadata, other
 `data-` attributes and the strings of item 61 (Review.md) stay. An imported file keeps its URLs

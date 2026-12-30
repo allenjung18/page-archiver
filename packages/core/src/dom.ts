@@ -90,6 +90,10 @@ export function tokens(el: Element, name: string): string[] {
   return (getAttr(el, name) ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 }
 
+export function listedFor(table: Readonly<Record<string, readonly string[]>>, tagName: string): readonly string[] {
+  return Object.hasOwn(table, tagName) ? table[tagName]! : [];
+}
+
 export const isHtml = (el: Element): boolean => el.namespaceURI === html5.NS.HTML;
 
 export function renameElement(el: Element, tagName: string): void {

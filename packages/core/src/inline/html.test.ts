@@ -402,6 +402,26 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(out).toContain(`<picture><source media="print"><img></picture>`);
   });
 
+  it("keeps the target of a <use> whose id an element inside a <template> has too", async () => {
+    const { out } = await run(`<svg><use href="http://cdn.test/x/t.svg#a"></use></svg>`, {
+      "http://cdn.test/x/t.svg": {
+        mime: SVG,
+        body: `<svg><symbol id="a"><foreignObject><template><svg><path id="b" d="M9 9"/></svg></template></foreignObject><use href="#b"/></symbol><path id="b" d="M1 1"/></svg>`,
+      },
+    });
+    expect(out).toContain(`<path id="${SPRITE_ID_PREFIX}0-b" d="M1 1">`);
+  });
+
+  it("inlines a data: stylesheet whose scheme is split by a tab", async () => {
+    const { out } = await run(`<link rel="stylesheet" href="da&#9;ta:text/css,p{color:red}">`, {});
+    expect(out).toContain("<style>p{color:red}</style>");
+  });
+
+  it("reads past an element named like a property every object has", async () => {
+    const { out } = await run(`<constructor>x</constructor><img src="/a.png">`, { "http://site.test/a.png": PNG });
+    expect(out).toContain(`<constructor>x</constructor><img src="${PNG_URI}">`);
+  });
+
   it("copies what a <template> in the sprite holds", async () => {
     const { out, warnings } = await run(`<svg><use href="http://cdn.test/x/t.svg#a"></use></svg>`, {
       "http://cdn.test/x/t.svg": { mime: SVG, body: `<svg><symbol id="a"><foreignObject><template><b>one</b> two<img src="/pic.png"></template></foreignObject></symbol></svg>` },

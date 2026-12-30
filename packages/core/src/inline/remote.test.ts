@@ -33,6 +33,10 @@ describe("setRemoteAside, as the archive is written", () => {
     [`<style>a { background: url(data:,), url(${X}) }</style>`, `<style>a { background: url(data:,), ${NO_URL} }</style>`],
     [`<style>a { background: image-set("${X}" 1x) }</style>`, `<style>a { background: image-set(${NO_URL} 1x) }</style>`],
     [`<style>@import "${X}";</style>`, `<style>/* page-archiver unfetched @import: ${X} */</style>`],
+    [`<style><!--@import "${X}";--></style>`, `<style><!--/* page-archiver unfetched @import: ${X} */--></style>`],
+    [`<style>@import "${X}" @import "b"; a { color: red }</style>`, `<style>/* page-archiver unfetched @import: ${X} */ a { color: red }</style>`],
+    [`<link rel="stylesheet" href="data:text/css,a{}">`, `<link rel="stylesheet" ${aside("href", "data:text/css,a{}")}>`],
+    [`<style>@namespace a url(b); c { background: url(${X}) }</style>`, `<style>@namespace a url(b); c { background: ${NO_URL} }</style>`],
     [`<svg><image xlink:href="${X}"></image><use href="${X}"></use></svg>`, `<svg><image ${aside("href")}></image><use ${aside("href")}></use></svg>`],
     [`<svg><filter><feImage href="${X}"></feImage></filter></svg>`, `<svg><filter><feImage ${aside("href")}></feImage></filter></svg>`],
     [`<svg><rect fill="url(${X})" cursor="url(${X})"></rect></svg>`, `<svg><rect fill="${NO_URL_ATTRIBUTE}" cursor="${NO_URL_ATTRIBUTE}"></rect></svg>`],
@@ -57,6 +61,9 @@ describe("setRemoteAside, as the archive is written", () => {
     [`<svg><rect><set attributeName="width" to="url(${X})"></set></rect></svg>`],
     [`<img src="data:image/png;base64,AA==" alt="${X}" data-src="${X}">`],
     [`<img src="pictures/x.png"><style>a { background: url(x.png) } /* url(${X}) */ b::before { content: "url(${X})" }</style>`],
+    [`<style>@namespace url(${X}); @n\\61mespace /* */ s url("${X}"); a { color: red }</style>`],
+    [`<link rel="icon" href="data:,">`],
+    [`<link rel="stylesheet" href=""><constructor href="${X}"></constructor>`],
     [`<div style="--x: '${X}'">url(${X})</div>`],
   ])("leaves %s as it is", (body) => {
     expect(finished(body)).toBe(body);

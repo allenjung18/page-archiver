@@ -1,4 +1,4 @@
-import { allElements, detach, getAttr, isElement, isHtml, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
+import { allElements, detach, getAttr, isElement, isHtml, listedFor, parseDocument, removeAttr, renameElement, serializeDocument, tokens, type Document, type Element, type ParentNode } from "./dom.ts";
 
 export const REMOVED_ELEMENTS = ["script", "noscript", "base"] as const;
 
@@ -84,7 +84,7 @@ export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => v
     if (el.tagName === "form" && isHtml(el)) unnestForms(el);
     const before = el.attrs.length;
     const animates = ["set", "animate"].includes(el.tagName);
-    const documentUrls = DOCUMENT_URL_ATTRIBUTES[el.tagName.toLowerCase()] ?? [];
+    const documentUrls = listedFor(DOCUMENT_URL_ATTRIBUTES, el.tagName.toLowerCase());
     el.attrs = el.attrs.filter((a) => {
       const name = attrName(a).toLowerCase();
       if (name.startsWith("on")) return false;

@@ -1,8 +1,8 @@
 import { utf8 } from "../bytes.ts";
-import { allElements, appendChild, cloneElement, createElement, getAttr, isElement, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Document, type Element, type ParentNode } from "../dom.ts";
+import { allElements, appendChild, cloneElement, createElement, elementsOfTree, getAttr, isElement, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Document, type Element, type ParentNode } from "../dom.ts";
 import { sanitizeUntilStable, UnsettledHtmlError } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
-import { resolveCssUrl, UNFETCHED_URL } from "./css.ts";
+import { percentDecoded, resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, toDataUri } from "./datauri.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 
@@ -47,7 +47,7 @@ function loadSprite(url: string, ctx: HtmlContext, state: SpriteState): Promise<
       const tree = settledSprite(utf8(res.bytes).replace(/^\uFEFF/, ""));
       if (tree instanceof UnsettledHtmlError) return { n, byId: null, why: tree.message };
       const byId = new Map<string, Element>();
-      for (const e of allElements(tree)) {
+      for (const e of elementsOfTree(tree)) {
         const id = getAttr(e, "id");
         if (id !== null && e.namespaceURI === SVG_NAMESPACE && !byId.has(id)) byId.set(id, e);
       }
@@ -95,11 +95,7 @@ function renameUrlIdRefs(value: string, rename: (id: string) => string): string 
 }
 
 export function fragmentId(hash: string): string {
-  try {
-    return decodeURIComponent(hash);
-  } catch {
-    return hash;
-  }
+  return hash.replace(/(?:%[\da-f]{2})+/gi, (run) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(percentDecoded(run)));
 }
 
 function copyFromSprite(sprite: Sprite & { byId: Map<string, Element> }, id: string, scope: { defs: Element; copied: Set<string> }): Element[] {
@@ -110,7 +106,7 @@ function copyFromSprite(sprite: Sprite & { byId: Map<string, Element> }, id: str
     const source = sprite.byId.get(want);
     if (!source || scope.copied.has(`${sprite.n}#${want}`)) continue;
     const copy = cloneElement(source);
-    for (const e of [copy, ...allElements(copy)]) {
+    for (const e of [copy, ...elementsOfTree(copy)]) {
       for (const a of e.attrs) {
         if (a.name === "id") {
           scope.copied.add(`${sprite.n}#${a.value}`);

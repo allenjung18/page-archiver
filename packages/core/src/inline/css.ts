@@ -1,7 +1,7 @@
 import postcss, { type AtRule, type ChildNode, type Declaration, type Root } from "postcss";
 import { utf8 } from "../bytes.ts";
 import type { Resource } from "../resources.ts";
-import { afterName, commentEnd, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isNameChar, isUrlEntry, parseImport, stringAt, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
+import { afterName, commentEnd, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isNameChar, isUrlEntry, parseImport, skipSpaceAndComments, stringAt, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
 
@@ -16,12 +16,12 @@ export interface CssContext {
 
 export const MAX_IMPORT_DEPTH = 16;
 
-function trimUrl(value: string): string {
+export function trimUrl(value: string): string {
   let start = 0;
   let end = value.length;
   while (start < end && value.charCodeAt(start) <= 0x20) start++;
   while (end > start && value.charCodeAt(end - 1) <= 0x20) end--;
-  return value.slice(start, end);
+  return value.slice(start, end).replace(/[\t\n\r]/g, "");
 }
 
 export function resolveCssUrl(raw: string, base: string): string | null {
@@ -36,8 +36,8 @@ export function resolveCssUrl(raw: string, base: string): string | null {
   }
 }
 
-function dataBody(body: string, isBase64: boolean): Uint8Array {
-  const bytes = new TextEncoder().encode(body);
+export function percentDecoded(text: string): Uint8Array {
+  const bytes = new TextEncoder().encode(text);
   const decoded: number[] = [];
   for (let i = 0; i < bytes.length; i++) {
     const hex = bytes[i] === 0x25 ? String.fromCharCode(bytes[i + 1] ?? 0, bytes[i + 2] ?? 0) : "";
@@ -46,7 +46,12 @@ function dataBody(body: string, isBase64: boolean): Uint8Array {
       i += 2;
     } else decoded.push(bytes[i]!);
   }
-  if (!isBase64) return Uint8Array.from(decoded);
+  return Uint8Array.from(decoded);
+}
+
+function dataBody(body: string, isBase64: boolean): Uint8Array {
+  const decoded = percentDecoded(body);
+  if (!isBase64) return decoded;
   let b64 = "";
   for (let i = 0; i < decoded.length; i += 0x8000) b64 += String.fromCharCode(...decoded.slice(i, i + 0x8000));
   b64 = b64.replace(/[\s=]/g, "");
@@ -58,7 +63,7 @@ function dataBody(body: string, isBase64: boolean): Uint8Array {
 }
 
 export function dataCssText(value: string, anyType = false): string | null {
-  const v = value.trim();
+  const v = trimUrl(value);
   const m = /^data:([^,]*),/i.exec(v);
   if (!m) return null;
   const params = (m[1] ?? "").split(";").map((p) => p.trim().toLowerCase());
@@ -94,10 +99,38 @@ function unescapeImportName(at: AtRule): void {
   at.raws.afterName = " ";
 }
 
+function atKeywords(css: string, name: string): number[] {
+  const found: number[] = [];
+  let i = 0;
+  while (i < css.length) {
+    const c = css[i]!;
+    if (c === "/" && css[i + 1] === "*") i = commentEnd(css, i);
+    else if (c === '"' || c === "'") i = stringAt(css, i).end;
+    else if (isNameChar(c)) i = afterName(css, i);
+    else {
+      const starts = c === "@" && (css.startsWith("<!--", i - 4) || !/[\w\-\\]/.test(css[i - 1] ?? ""));
+      if (starts && identAt(css, i + 1).name.toLowerCase() === name) found.push(i);
+      i++;
+    }
+  }
+  return found;
+}
+
+function namespaceUrls(css: string): Set<number> {
+  return new Set(
+    atKeywords(css, "namespace").map((at) => {
+      const start = skipSpaceAndComments(css, identAt(css, at + 1).end);
+      return urlAt(css, start) ? start : skipSpaceAndComments(css, identAt(css, start).end);
+    }),
+  );
+}
+
 function cssUrls(text: string): CssRef[] {
   const all = [...urlTokens(text), ...(/image-set\(|\\/i.test(text) ? imageSetStrings(text) : [])].sort((a, b) => a.index - b.index);
+  const names = namespaceUrls(text);
   const refs: CssRef[] = [];
   for (const r of all) {
+    if (names.has(r.index)) continue;
     const prev = refs.at(-1);
     if (!prev || r.index >= prev.index + prev.length) refs.push(r);
   }
@@ -192,27 +225,21 @@ function decode(bytes: Uint8Array): string {
 export function setImportsAside(css: string, sheetUrl: string): string {
   let out = "";
   let last = 0;
-  let i = 0;
-  while (i < css.length) {
-    const c = css[i]!;
-    if (c === "/" && css[i + 1] === "*") i = commentEnd(css, i);
-    else if (c === '"' || c === "'") i = stringAt(css, i).end;
-    else if (isNameChar(c)) i = afterName(css, i);
-    else if (c === "@" && !/[\w\-\\]/.test(css[i - 1] ?? "") && isImportAt(css, i + 1)) {
-      const nameEnd = identAt(css, i + 1).end;
-      let end = nameEnd;
-      while (end < css.length && css[end] !== ";" && css[end] !== "{" && css[end] !== "}") {
-        if (css[end] === '"' || css[end] === "'" || css[end] === "(") end = groupEnd(css, end);
-        else if (css[end] === "/" && css[end + 1] === "*") end = commentEnd(css, end);
-        else if (isNameChar(css[end])) end = afterName(css, end);
-        else end++;
-      }
-      const p = parseImport(css.slice(nameEnd, end));
-      const url = p ? (resolveCssUrl(p.url, sheetUrl) ?? (/^\s*data:/i.test(p.url) ? sheetLabel(p.url.trim()) : null)) : null;
-      if (css[end] === ";") end++;
-      out += css.slice(last, i) + `/*${unfetchedNote("@import", url ?? "(not understood)")}*/`;
-      last = i = end;
-    } else i++;
+  for (const at of atKeywords(css, "import")) {
+    if (at < last) continue;
+    const nameEnd = identAt(css, at + 1).end;
+    let end = nameEnd;
+    while (end < css.length && css[end] !== ";" && css[end] !== "{" && css[end] !== "}") {
+      if (css[end] === '"' || css[end] === "'" || css[end] === "(") end = groupEnd(css, end);
+      else if (css[end] === "/" && css[end + 1] === "*") end = commentEnd(css, end);
+      else if (isNameChar(css[end])) end = afterName(css, end);
+      else end++;
+    }
+    const p = parseImport(css.slice(nameEnd, end));
+    const url = p ? (resolveCssUrl(p.url, sheetUrl) ?? (/^\s*data:/i.test(p.url) ? sheetLabel(p.url.trim()) : null)) : null;
+    if (css[end] === ";") end++;
+    out += css.slice(last, at) + `/*${unfetchedNote("@import", url ?? "(not understood)")}*/`;
+    last = end;
   }
   return out + css.slice(last);
 }
@@ -272,7 +299,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
   for (const at of imports) {
     const p = parseImport(at.params);
     const data = p ? dataCssText(p.url, ctx.quirks) : null;
-    const url = p ? (data !== null ? p.url.trim() : resolveCssUrl(p.url, sheetUrl)) : null;
+    const url = p ? (data !== null ? trimUrl(p.url) : resolveCssUrl(p.url, sheetUrl)) : null;
     if (!p || !url) {
       ctx.warn(`${label}: @import ${sheetLabel(at.params)} not understood; dropped`);
       at.remove();

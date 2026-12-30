@@ -1,6 +1,6 @@
 import { elementsOfTree, getAttr, isElement, setAttr, type Element } from "../dom.ts";
 import { hasCssRefs } from "./css-scan.ts";
-import { inlineUrls, UNFETCHED_URL } from "./css.ts";
+import { inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { toDataUri, toListDataUri } from "./datauri.ts";
 import { absoluteLink, fetchable, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { animatedKind, ANIMATION_VALUE_ATTRIBUTES, fragmentId, spriteCopy, svgHref, svgRefValue, treeOf, type SpriteState } from "./sprites.ts";
@@ -13,9 +13,10 @@ export function animationTarget(el: Element): Element | null {
     const parent = el.parentNode;
     return parent && isElement(parent) ? parent : null;
   }
-  const v = href.trim();
+  const v = trimUrl(href);
   if (!v.startsWith("#")) return null;
   const id = fragmentId(v.slice(1));
+  if (id.includes("\ufffd")) return null;
   return elementsOfTree(treeOf(el)).find((e) => getAttr(e, "id") === id) ?? null;
 }
 

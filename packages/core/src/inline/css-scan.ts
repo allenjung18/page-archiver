@@ -6,7 +6,7 @@ function isNewline(c: string | undefined): boolean {
   return c === "\n" || c === "\r" || c === "\f";
 }
 
-function skipSpaceAndComments(text: string, i: number): number {
+export function skipSpaceAndComments(text: string, i: number): number {
   for (;;) {
     while (isCssSpace(text[i])) i++;
     if (text[i] === "/" && text[i + 1] === "*") i = commentEnd(text, i);
