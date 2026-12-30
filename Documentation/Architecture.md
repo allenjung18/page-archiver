@@ -512,7 +512,7 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
 the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, before anything is stamped or read
 for the reader copy and `meta.json`. It calls back for each field that held a value, and the warning gives that
-count. A secret list loses its `selected` marks, and any text or comment that is not in an option. `sourceSha256`
+count. A secret list loses its `selected` marks, and any text or comment straight in the list or in one of its groups. `sourceSha256`
 is still the hash of the file as it was given, so importing it again is refused.
 
 `capture` and `importHtml` share `makeReader` and `describePage` (`describe.ts`) for the reader copy

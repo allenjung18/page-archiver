@@ -76,7 +76,11 @@ function clearSecret(el: Element, { text }: { text: boolean }): boolean {
   if (text) setText(el, "");
   if (el.tagName !== "select") return held;
   const all = allElements(el);
-  const inOtherLists = new Set(all.filter((child) => child.tagName === "select").flatMap(allElements));
+  const inOtherLists = new Set<Element>();
+  for (const child of all) {
+    if (child.tagName !== "select" || inOtherLists.has(child)) continue;
+    for (const below of allElements(child)) inOtherLists.add(below);
+  }
   const inside = all.filter((child) => !inOtherLists.has(child));
   for (const option of inside) {
     held ||= hasAttr(option, "selected");

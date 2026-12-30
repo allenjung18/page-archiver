@@ -266,8 +266,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   file's markup: in the page, in a frame's `srcdoc`, in one set aside, and in a `<template>` in any of them. A warning
   says how many fields held one, and never what it was. The file you import is not changed, so it still holds them.
   A value in an HTML comment, in markup held as text (`<noframes>`, a `data:` link), or one the page copied into
-  its text, is not recognised. A page imported by an earlier version still holds its values, and importing
-  its file again is refused, so that does not clean it.
+  its text, is not recognised. A page imported by an earlier version still holds its values. Importing its
+  file again does not clean that copy: it is refused, or kept beside it as a new version.
 - `save` and `import` refuse a page whose HTML still reads differently after ten rounds of cleaning,
   since a script hidden in it could run when the saved page is opened. Nothing is written.
 - `import` brings in archives page-archiver made, such as the extension's downloads, and pages
