@@ -54,8 +54,8 @@ When trying `pa` by hand, pass `--library <dir>`: the default is the reader's ow
 Known gaps in these rules are in Review.md. Do not add a new one.
 
 1. **Opening a captured page fetches nothing.** What a capture could not get is set aside,
-   never left as a live URL (exceptions: items 61 and 63). `ARCHIVE_CSP` covers only an archive
-   opened through `pa serve`, not the file.
+   never left as a live URL (exception: item 61). An imported file keeps its own URLs (item 63).
+   `ARCHIVE_CSP` covers only an archive opened through `pa serve`, not the file.
 2. **Secrets are never written.** The value of a field `hidesValue` (serializer) matches stays out of
    the HTML; the pictures and the MHTML copy are made with it hidden, or left out. A page whose own
    address has a user name or password is refused. README.md names what cannot be recognised.
@@ -64,11 +64,13 @@ Known gaps in these rules are in Review.md. Do not add a new one.
    in it alone. Change a listed page's `meta.json` only inside the index's write transaction.
 4. **No saved page's folder is deleted before its `meta.json` id is checked** against the page asked
    for. When it cannot be read or names another page, refuse and say what to do. A page missing from
-   the index proves nothing. A failed save erases only the folder it made itself. A folder named
-   `.deleted-*` is erased with no further check, so give that name only after this one.
-5. **page-archiver fetches nothing from the reader's own network for a public page.** `refusal`
-   (core) checks the URL of every resource the capture or the extension fetches itself. The server
-   listens on 127.0.0.1 only, and a write needs its token.
+   the index proves nothing. A save that failed, or found its page already listed, erases only the
+   folder it made itself. A folder named `.deleted-*` is erased with no further check, so give
+   that name only to a folder already checked, or one the save itself made.
+5. **page-archiver's own fetches never go to the reader's network for a public page.** `refusal`
+   (core) checks the URL of each one, in the capture and in the extension; what the browser loads
+   for the page is not checked (item 64). The server listens on 127.0.0.1 only, answers only its
+   own `Host`, and a write needs its token.
 
 ## Changing something
 
