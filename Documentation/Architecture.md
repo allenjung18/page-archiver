@@ -123,7 +123,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
    (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one that was kept.
    A top document with a non-empty `<meta name="pa-token">` is a page of the library server, on
-   whatever port: `refuseWriteToken` (`page-url.ts`) refuses it, so the write token is never stored.
+   whatever port: `refuseWriteToken` (`page-url.ts`) refuses it, so saving that page never stores
+   the write token. `importHtml` does not look for one.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
    `finishArchive` (`finish.ts`): `stamp`, the last cleaning ("Sanitizing", below) and
    `finalizeStamp` (`stamp.ts`).

@@ -255,10 +255,10 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 - `open` opens the archive (or `--reader`, the reader copy) in the default browser;
   `--print` prints its path instead.
 - `save` and `import` refuse a URL with a user name or password in it, which the archive would
-  keep, and do not print it. `save` also refuses a page that ends on such a URL, or on a page of
-  `pa serve`, which holds its write token. For a file saved from such a URL, give `import` the
-  URL without them (`--url`). `import` also takes a user name or password out of the http and https
-  URLs of the page's own host in the file, links and text, share links that hold one included;
+  keep, and do not print it. `save` also refuses a page that ends on such a URL, on the
+  `pa serve` of the default port, or on the page of one on any port that holds its write token.
+  For a file saved from such a URL, give `import` the URL without them (`--url`).
+  `import` also takes a user name or password out of the http and https URLs of the page's own host in the file, links and text, share links that hold one included;
   one written in another way (on its own, encoded twice, or without `http:` anywhere but in a
   link, a `srcset` or a URL in CSS) stays.
 - `save` and `import` refuse a page whose HTML still reads differently after ten rounds of cleaning,
@@ -301,8 +301,8 @@ folder, a `search` with no hit, an `open --reader` of a page with no reader copy
 error (an unknown command, a flag that does not fit or has an empty value, an unknown or ambiguous
 page id, a search query FTS5 refuses). A `list` with no page to show says so and exits 0. A second
 Ctrl-C ends `pa serve` with 130. `pa help`, `--help` and `-h` print the usage text.
-Text from a page is printed with each control character replaced by a space; `--json` keeps it as
-it is stored.
+`pa` prints text from a page with a space in place of each control character. `--json` keeps it as
+it is stored, and the errors `pa serve` logs for a request are printed as they are.
 `pa save` takes at most one of `-o`, `-d` and `--library`; `--tag` and the `--no-*` extras are
 refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `warning:` line
 (a warning is not a failure), unless `-o` or `-d` names an earlier save. `pa serve --library <dir>` serves another library, `--port 0`
