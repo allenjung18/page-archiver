@@ -526,6 +526,20 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(hidden()).toEqual([]);
   });
 
+  it("keeps its folder and its tags while the page it is a copy of cannot be tagged", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    chmodSync(join(root, v1.dir), 0o555);
+    try {
+      reopen();
+    } finally {
+      chmodSync(join(root, v1.dir), 0o755);
+    }
+    expect(metaIn(v2).tags).toEqual(["sea", "new"]);
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "new"] }]);
+    expect(hidden()).toEqual([]);
+  });
+
   it("gives the page it is a copy of a tag written into its meta.json by hand with spaces round it", async () => {
     const v2 = await recapture([], "2026-05-01", undefined, page());
     writeFileSync(join(root, v2.dir, META_FILE), JSON.stringify({ ...metaIn(v2), tags: ["sea", " hand "] }));
