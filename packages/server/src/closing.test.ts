@@ -112,7 +112,7 @@ it("a save that outlasts the wait does not keep the server from stopping", async
 it("every save and re-capture that outlasts the wait is counted, and one that ended before is not", async () => {
   await start(50);
   const old = (await lib.importHtml(HTML, { url: PAGE })).page;
-  expect((await post({ url: PAGE, html: HTML })).status).toBe(201);
+  expect((await post({ url: PAGE, html: HTML.replace("Kelp", "Kelp again") })).status).toBe(201);
   const answers = [expect(post({ url: PAGE })).rejects.toThrow()];
   await captureStarted;
   const second = new Promise<void>((resolve) => (onCapture = resolve));
