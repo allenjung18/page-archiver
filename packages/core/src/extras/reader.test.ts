@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { allElements, getAttr, parseDocument } from "../dom.ts";
 import { extractReader, renderReader, type ReaderView } from "./reader.ts";
 
 const ASSETS = "http://assets.test";
@@ -94,6 +95,17 @@ describe("renderReader", () => {
     expect(page).toContain(`<meta name="page-archiver:source-url" content="https://example.com/a?b=1&amp;c=2">`);
     expect(page).toContain(`<time datetime="2026-03-12T10:00:00.000Z">2026-03-12</time>`);
     expect(page).toContain(`<img src="data:image/png;base64,AAAA">`);
+  });
+
+  it("turns neither a hostile title nor a quoted image URI into remote markup", () => {
+    const uri = `data:image/png;base64,AAAA"&quot;><img src="http://t.invalid/y.png">`;
+    const { html, url } = fixture("plain-article");
+    const content = extractReader(html.replace(`${ASSETS}/img/figure.png`, uri.replace(/&/g, "&amp;").replace(/"/g, "&quot;")), url)!.content;
+    const title = `a</title></h1><img src="http://t.invalid/x.png">`;
+    const elements = allElements(parseDocument(renderReader({ ...view, title, content }, { url: "https://example.com/", capturedAt: new Date(0) })));
+    const sources = elements.map((el) => getAttr(el, "src")).filter((src) => src !== null);
+    expect(sources.filter((src) => !src.startsWith("data:") && !src.startsWith(ASSETS))).toEqual([]);
+    expect(sources).toContain(uri);
   });
 
   it("carries no script, handler or javascript: URL", () => {
