@@ -38,7 +38,7 @@ export function isElement(node: T.Node): node is Element {
   return "tagName" in node;
 }
 
-export function allElements(root: ParentNode): Element[] {
+function elementsUnder(root: ParentNode, intoTemplates: boolean): Element[] {
   const out: Element[] = [];
   const stack: T.Node[] = [...root.childNodes].reverse();
   while (stack.length) {
@@ -46,11 +46,15 @@ export function allElements(root: ParentNode): Element[] {
     if (!isElement(node)) continue;
     out.push(node);
     const kids: T.Node[] = [...node.childNodes];
-    if (node.tagName === "template" && "content" in node) kids.push(...(node as T.Template).content.childNodes);
+    if (intoTemplates && node.tagName === "template" && "content" in node) kids.push(...(node as T.Template).content.childNodes);
     for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]!);
   }
   return out;
 }
+
+export const allElements = (root: ParentNode): Element[] => elementsUnder(root, true);
+
+export const elementsOfTree = (root: ParentNode): Element[] => elementsUnder(root, false);
 
 export function rewriteText(root: ParentNode, rewrite: (text: string, parent: string | null) => string, rewriteAttribute: (value: string, name: string) => string): void {
   const stack: T.Node[] = [root];
@@ -120,11 +124,20 @@ export function createElement(tagName: string, attrs: Record<string, string> = {
 
 export const SVG_NAMESPACE = html5.NS.SVG;
 
+function cloneChildren(from: ParentNode, to: ParentNode): void {
+  for (const child of from.childNodes) {
+    if (isElement(child)) ta.appendChild(to, cloneElement(child));
+    else if (child.nodeName === "#text" && "value" in child) ta.insertText(to, child.value);
+  }
+}
+
 export function cloneElement(el: Element): Element {
   const copy = ta.createElement(el.tagName, el.namespaceURI, el.attrs.map((a) => ({ ...a })));
-  for (const child of el.childNodes) {
-    if (isElement(child)) ta.appendChild(copy, cloneElement(child));
-    else if (child.nodeName === "#text" && "value" in child) ta.insertText(copy, child.value);
+  cloneChildren(el, copy);
+  if ("content" in el) {
+    const content = ta.createDocumentFragment();
+    cloneChildren((el as T.Template).content, content);
+    ta.setTemplateContent(copy as T.Template, content);
   }
   return copy;
 }

@@ -395,6 +395,22 @@ describe("inlineDocument: SVG <use> of an external sprite", () => {
     expect(out).not.toContain(` src="http://evil.test/late.png"`);
   });
 
+  it("drops the srcset of a <picture> in the sprite, as it does an <img>'s", async () => {
+    const { out } = await run(`<svg><use href="http://cdn.test/x/p.svg#a"></use></svg>`, {
+      "http://cdn.test/x/p.svg": { mime: SVG, body: `<svg><symbol id="a"><foreignObject><picture><source srcset="/s.png" sizes="1px" media="print"><img></picture></foreignObject></symbol></svg>` },
+    });
+    expect(out).toContain(`<picture><source media="print"><img></picture>`);
+  });
+
+  it("copies what a <template> in the sprite holds", async () => {
+    const { out, warnings } = await run(`<svg><use href="http://cdn.test/x/t.svg#a"></use></svg>`, {
+      "http://cdn.test/x/t.svg": { mime: SVG, body: `<svg><symbol id="a"><foreignObject><template><b>one</b> two<img src="/pic.png"></template></foreignObject></symbol></svg>` },
+      "http://cdn.test/pic.png": PNG,
+    });
+    expect(out).toContain(`<template><b>one</b> two<img src="${PNG_URI}"></template>`);
+    expect(warnings).toEqual([]);
+  });
+
   it.each([
     ["a stylesheet linked in an SVG", `<svg><link rel="stylesheet" href="http://cdn.test/x/a.css"></svg>`],
     ["a stylesheet linked in MathML", `<math><link rel="stylesheet" href="http://cdn.test/x/a.css"></math>`],
@@ -715,6 +731,14 @@ describe("inlineDocument: an SVG <set> or <animate> that writes into a URL attri
     expect(warnings.sort()).toEqual(
       ["set href http://site.test/other.svg#g: a <linearGradient> href is not archived; set aside", "set href http://site.test/x.png: animates no element of the page; set aside"].sort(),
     );
+  });
+
+  it("looks for the element an animation names in its own tree, not in a shadow root before it", async () => {
+    const { doc } = await run(
+      `<div><template shadowrootmode="open"><svg><a id="t"></a></svg></template></div><svg><image id="t"/><set id="s" href="#t" attributeName="href" to="/a.png"/></svg>`,
+      { "http://site.test/a.png": PNG },
+    );
+    expect(getAttr(byId(doc, "s"), "to")).toBe(PNG_URI);
   });
 
   it("leaves an animation of any other attribute, and an HTML <set>, alone", async () => {

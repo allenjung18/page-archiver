@@ -121,6 +121,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   page, an imported file and a frame of each, opened from disk: no script runs, and a captured page
   does not fetch a picture that appears that way. A page whose markup
   never settles is refused and leaves no folder.
+- **`archive-offline.spec.ts`**: a captured page opened from disk with no CSP asks the network for nothing,
+  whatever a picture's `Content-Type` says, whatever a `<picture>` in a sprite names, and whichever
+  tree the target of an SVG animation is in.
 - **`offline-harness.spec.ts`** proves that harness can see what the offline spec asserts is
   absent: a network request, a CSP violation, a script, and a request Chromium makes only from a
   secure context.

@@ -1,4 +1,4 @@
-import { allElements, getAttr, isElement, setAttr, type Element } from "../dom.ts";
+import { elementsOfTree, getAttr, isElement, setAttr, type Element } from "../dom.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { inlineUrls, UNFETCHED_URL } from "./css.ts";
 import { toDataUri, toListDataUri } from "./datauri.ts";
@@ -7,7 +7,7 @@ import { animatedKind, ANIMATION_VALUE_ATTRIBUTES, fragmentId, spriteCopy, svgHr
 
 export const UNFETCHED_HREF = "data:,";
 
-function animationTarget(el: Element): Element | null {
+export function animationTarget(el: Element): Element | null {
   const href = svgHref(el);
   if (href === null || href === "") {
     const parent = el.parentNode;
@@ -16,7 +16,7 @@ function animationTarget(el: Element): Element | null {
   const v = href.trim();
   if (!v.startsWith("#")) return null;
   const id = fragmentId(v.slice(1));
-  return allElements(treeOf(el)).find((e) => getAttr(e, "id") === id) ?? null;
+  return elementsOfTree(treeOf(el)).find((e) => getAttr(e, "id") === id) ?? null;
 }
 
 async function animatedValue(

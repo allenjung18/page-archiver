@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 import { expect, test, type Browser } from "@playwright/test";
 import { capture, importHtml, writeCapture, type Archive } from "@page-archiver/core";
+import { openFromDisk, serving } from "./from-disk.ts";
 
 const HANDLER = `console.log('page script ran'); new Image().src = 'http://evil.test/beacon'`;
 const nestedTables = (times: number, late = `<img src onerror="${HANDLER}">`): string =>
@@ -16,37 +16,11 @@ const page = (body: string) => `<!doctype html><title>Tides</title><article>${TE
 
 const PAGE_URL = "http://public.test/tides";
 
-function serving(browser: Browser, body: string): Browser {
-  return {
-    newContext: async (options: Parameters<Browser["newContext"]>[0]) => {
-      const context = await browser.newContext(options);
-      await context.route("**/*", (route) => (route.request().url() === PAGE_URL ? route.fulfill({ contentType: "text/html", body }) : route.abort()));
-      return context;
-    },
-  } as unknown as Browser;
-}
-
-async function openFromDisk(browser: Browser, file: string): Promise<string[]> {
-  const context = await browser.newContext();
-  try {
-    const seen: string[] = [];
-    await context.route(/^http/, (route) => {
-      seen.push(route.request().url());
-      return route.abort();
-    });
-    const opened = await context.newPage();
-    opened.on("console", (m) => seen.push(m.text()));
-    await opened.goto(pathToFileURL(file).href, { waitUntil: "load" });
-    await opened.waitForTimeout(300);
-    return seen;
-  } finally {
-    await context.close();
-  }
-}
+const servingPage = (browser: Browser, body: string) => serving(browser, { [PAGE_URL]: { contentType: "text/html", body } });
 
 const saves: Array<[what: string, save: (browser: Browser) => Promise<Archive>]> = [
-  ["a captured page", (browser) => capture(PAGE_URL, { browser: serving(browser, page(written(NESTED_TABLES))) })],
-  ["a frame of a captured page", (browser) => capture(PAGE_URL, { browser: serving(browser, page(inFrame(written(NESTED_TABLES)))) })],
+  ["a captured page", (browser) => capture(PAGE_URL, { browser: servingPage(browser, page(written(NESTED_TABLES))) })],
+  ["a frame of a captured page", (browser) => capture(PAGE_URL, { browser: servingPage(browser, page(inFrame(written(NESTED_TABLES)))) })],
   ["an imported file", async () => importHtml(page(NESTED_TABLES), { url: PAGE_URL })],
   ["a frame of an imported file", async () => importHtml(page(inFrame(NESTED_TABLES)), { url: PAGE_URL })],
 ];
@@ -62,12 +36,12 @@ for (const [what, save] of saves) {
 
 test("a picture that only the second reading of a captured page shows is not fetched when it is opened", async ({ browser }, testInfo) => {
   const late = atThreeDepths(`<img src="http://evil.test/late.png">`);
-  const files = await writeCapture(testInfo.outputPath("page"), await capture(PAGE_URL, { browser: serving(browser, page(written(late))) }));
+  const files = await writeCapture(testInfo.outputPath("page"), await capture(PAGE_URL, { browser: servingPage(browser, page(written(late))) }));
   expect(await openFromDisk(browser, files.archive)).toEqual([]);
 });
 
 test("a page whose markup never reads the same twice is refused, and nothing is written", async ({ browser }, testInfo) => {
   const outDir = testInfo.outputPath("refused");
-  await expect(capture(PAGE_URL, { browser: serving(browser, page(written(nestedTables(20)))), outDir })).rejects.toThrow(/^refused: the HTML reads differently each time it is parsed/);
+  await expect(capture(PAGE_URL, { browser: servingPage(browser, page(written(nestedTables(20)))), outDir })).rejects.toThrow(/^refused: the HTML reads differently each time it is parsed/);
   expect(existsSync(outDir)).toBe(false);
 });

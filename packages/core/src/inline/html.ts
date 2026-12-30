@@ -149,6 +149,7 @@ async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sp
       }
       if (animatedKind(el)) jobs.push(inlineAnimation(el, ctx, sprites));
     }
+    if (tag === "img" || tag === "source") for (const name of ["srcset", "sizes"]) removeAttr(el, name);
     switch (tag) {
       case "link": {
         const rel = tokens(el, "rel");
@@ -164,8 +165,6 @@ async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sp
         jobs.push(inlineCss(textOf(el), ctx.baseUrl, ctx).then((css) => setStyleText(el, css)));
         break;
       case "img":
-        removeAttr(el, "srcset");
-        removeAttr(el, "sizes");
         removeAttr(el, "loading");
         jobs.push(inlineAttr(el, "src", ctx));
         break;

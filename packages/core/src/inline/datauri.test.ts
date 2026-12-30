@@ -24,6 +24,10 @@ describe("datauri", () => {
     expect(effectiveMime(null, Buffer.from("nothing"))).toBe("application/octet-stream");
   });
 
+  it.each(['image/png"),url("http://evil.test/x', "image/png'x", "image/png)", "image", "image/a/b"])("reads the bytes, not the type, when the type is not written as one: %s", (type) => {
+    expect(toDataUri(PNG, type)).toBe(toDataUri(PNG, "image/png"));
+  });
+
   it("finds an image by its declared type, or by a raster signature when the type is not an image's", () => {
     expect(imageMime("image/jpeg", PNG)).toBe("image/jpeg");
     expect(imageMime("application/octet-stream", PNG)).toBe("image/png");

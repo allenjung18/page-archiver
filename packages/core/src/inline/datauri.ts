@@ -24,8 +24,11 @@ export function sniffMime(bytes: Uint8Array): string | null {
   return null;
 }
 
+const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
+
 export function effectiveMime(mime: string | undefined | null, bytes: Uint8Array): string {
-  const declared = normalizeMime(mime);
+  const written = normalizeMime(mime);
+  const declared = MIME_TYPE.test(written) ? written : "";
   if (!GENERIC.has(declared)) return declared;
   return sniffMime(bytes) ?? (declared || "application/octet-stream");
 }
