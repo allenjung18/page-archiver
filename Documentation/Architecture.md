@@ -37,8 +37,8 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 ## A capture, step by step (`capture`, `packages/core/src/capture.ts`)
 
 `capture` opens the browser (step 1) and calls one function per stage: `openAndSettle` (steps 2
-to 4), `takeSnapshot` (5), `buildArchive` (6 and 7), `makeExtras` (8) and `describeCapture`, which
-fills in `meta.json`'s fields. Then it writes the files (9).
+to 4), `takeSnapshot` (5), `buildArchive` (6 and 7), `makeExtras` (8) and `describePage`
+(`describe.ts`), which fills in `meta.json`'s fields. Then it writes the files (9).
 
 Steps 2 to 7 run inside `whileAnswering` (`answers.ts`), which asks the page for an answer again
 `ASK_AGAIN_MS` (1 s) after each one. When a script keeps the page from answering for
@@ -482,8 +482,9 @@ of `[0-9a-z]`, `newPageId`), url, canonicalUrl, title, byline, site, excerpt, la
 stamped, with a reader copy and `meta.json`. The URL and date come from SingleFile's header
 comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from its own stamp
 (`readOwnStamp`), which outranks a SingleFile comment the page carried (`readSavedHeader`).
-A stamp whose hash does not match the file is still used when there is no such comment, with a
-warning that the file was edited or cut short.
+A stamp whose hash does not match the file is still used when there is no such comment. With or
+without one, a warning says that the file was edited or cut short. A reader copy has no hash, so
+it gets no warning.
 
 Before the sanitizer removes `<base>`, `resolveByOwnBase` (`file-base.ts`) makes the links and the
 canonical URL absolute by it, without its user name and password; a frame's `srcdoc` has its own

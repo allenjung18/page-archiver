@@ -1,4 +1,4 @@
-import { getAttr, listedFor, removeAttr, setAttr, type Element } from "../dom.ts";
+import { listedFor, removeAttr, setAttr, type Element } from "../dom.ts";
 import type { CssContext } from "./css.ts";
 
 export interface HtmlContext extends CssContext {
@@ -38,11 +38,9 @@ const LINK_ATTRIBUTES: Record<string, string[]> = {
   ins: ["cite"],
 };
 
-export function makeLinksAbsolute(el: Element, base: string): void {
-  for (const name of listedFor(LINK_ATTRIBUTES, el.tagName)) {
-    const v = getAttr(el, name);
-    if (v !== null) setAttr(el, name, absoluteLink(v, base));
-  }
+export function makeLinksAbsolute(el: Element, base: string, clean = (link: string) => link): void {
+  const names = listedFor(LINK_ATTRIBUTES, el.tagName);
+  for (const a of el.attrs) if (names.includes(a.name)) a.value = absoluteLink(clean(a.value), base);
 }
 
 export const UNFETCHED_ATTRIBUTE_PREFIX = "data-page-archiver-unfetched-";

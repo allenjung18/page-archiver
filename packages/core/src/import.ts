@@ -23,6 +23,7 @@ export interface SavedHeader extends SingleFileHeader {
 }
 
 const HEADER_MARK = /saved with SingleFile/i;
+const STAMP_REACH = 256 * 1024;
 
 export function captureDate(d: Date | null): Date | null {
   if (!d || Number.isNaN(d.getTime())) return null;
@@ -42,7 +43,7 @@ export function readSingleFileHeader(html: string): SingleFileHeader | null {
 }
 
 export function readOwnStamp(html: string): SavedHeader | null {
-  const s = readStamp(html.slice(0, 256 * 1024));
+  const s = readStamp(html.slice(0, STAMP_REACH));
   if (!s["source-url"] || !s["captured-at"]) return null;
   const at = new Date(s["captured-at"]);
   let warnings: string[] = [];
@@ -58,9 +59,10 @@ export function readOwnStamp(html: string): SavedHeader | null {
 export function readSavedHeader(html: string): SavedHeader | null {
   const own = readOwnStamp(html);
   if (own && verifyStamp(html)) return own;
+  const edited = "tool-version" in readStamp(html.slice(0, STAMP_REACH));
   const sf = readSingleFileHeader(html);
-  if (sf) return { ...sf, tool: "singlefile", warnings: [] };
-  return own && { ...own, edited: true };
+  if (sf) return { ...sf, tool: "singlefile", edited, warnings: [] };
+  return own && { ...own, edited };
 }
 
 export interface ImportOptions {
@@ -82,7 +84,7 @@ function importNotes(header: SavedHeader | null, kept: readonly string[], remove
   if (removed.elements || removed.attributes) notes.push(`removed ${removed.elements} script elements and ${removed.attributes} script attributes`);
   if (removed.documents) notes.push(`removed ${removed.documents} data: documents`);
   if (header?.tool === "page-archiver") {
-    const stamped = [...kept, ...notes];
+    const stamped = [...new Set([...kept, ...notes])];
     return { stamped, warnings: [...stamped] };
   }
   const origin = header ? " (SingleFile)" : "";
@@ -116,7 +118,11 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
       (value, name) => {
-        if (FRAME_ATTRIBUTES.includes(name)) return serializeDocument(cleanDocument(sanitizeUntilStable(value).doc));
+        if (FRAME_ATTRIBUTES.includes(name)) {
+          const frame = sanitizeUntilStable(value);
+          for (const kind of ["elements", "attributes", "documents"] as const) scripts[kind] += frame.scripts[kind];
+          return serializeDocument(cleanDocument(frame.doc));
+        }
         const link = dropLinkCredentials(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
         return name === "style" || (CSS_VALUE.test(link) && !NOT_CSS.test(name)) ? dropCssCredentials(link, hosts) : link;
@@ -124,7 +130,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     );
     return page;
   };
-  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolveByOwnBase(html, parsed.href));
+  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolveByOwnBase(html, { url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) }));
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
   const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], scripts, opts.source);

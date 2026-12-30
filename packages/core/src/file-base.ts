@@ -1,12 +1,19 @@
-import { allElements, elementsOfTree, getAttr, isHtml, parseDocument, serializeDocument, setAttr, tokens, type Document } from "./dom.ts";
+import { allElements, elementsOfTree, getAttr, isHtml, parseDocument, renameElement, serializeDocument, setAttr, tokens, type Document } from "./dom.ts";
 import { absoluteLink, makeLinksAbsolute, UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 
 export const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
 
-function ownBase(doc: Document, documentUrl: string): string | null {
+interface Page {
+  url: string;
+  clean: (link: string) => string;
+}
+
+function ownBase(doc: Document, documentUrl: string, page: Page): string | null {
   const bases = elementsOfTree(doc).filter((e) => e.tagName === "base" && isHtml(e));
-  const href = bases.map((e) => getAttr(e, "href")).find((h) => h !== null);
-  if (href === undefined || !URL.canParse(href, documentUrl)) return null;
+  const written = bases.map((e) => getAttr(e, "href")).find((h) => h !== null);
+  if (written === undefined) return null;
+  const href = page.clean(written);
+  if (!URL.canParse(href, documentUrl)) return null;
   const base = new URL(href, documentUrl);
   if (!/^https?:$/.test(base.protocol)) return null;
   base.username = "";
@@ -14,27 +21,29 @@ function ownBase(doc: Document, documentUrl: string): string | null {
   return base.href;
 }
 
-function resolveLinks(doc: Document, pageUrl: string, outerBase: string | null): boolean {
-  const base = ownBase(doc, outerBase ?? pageUrl) ?? outerBase;
+function resolveLinks(doc: Document, page: Page, outerBase: string | null): boolean {
+  const base = ownBase(doc, outerBase ?? page.url, page) ?? outerBase;
   let resolved = base !== null;
   for (const el of allElements(doc)) {
     if (base) {
-      makeLinksAbsolute(el, base);
-      if (el.tagName === "link" && tokens(el, "rel").includes("canonical")) setAttr(el, "href", absoluteLink(getAttr(el, "href") ?? "", base));
+      makeLinksAbsolute(el, base, page.clean);
+      const canonical = el.tagName === "link" && tokens(el, "rel").join() === "canonical" && getAttr(el, "href");
+      if (canonical) setAttr(el, "href", absoluteLink(page.clean(canonical), base));
     }
     for (const name of FRAME_ATTRIBUTES) {
       const source = getAttr(el, name);
       if (source === null) continue;
       const frame = parseDocument(source);
-      if (!resolveLinks(frame, pageUrl, base)) continue;
+      if (!resolveLinks(frame, page, base)) continue;
       setAttr(el, name, serializeDocument(frame));
       resolved = true;
     }
+    if (el.tagName === "plaintext" && isHtml(el)) renameElement(el, "pre");
   }
   return resolved;
 }
 
-export function resolveByOwnBase(html: string, pageUrl: string): string {
+export function resolveByOwnBase(html: string, page: Page): string {
   const doc = parseDocument(html);
-  return resolveLinks(doc, pageUrl, null) ? serializeDocument(doc) : html;
+  return resolveLinks(doc, page, null) ? serializeDocument(doc) : html;
 }

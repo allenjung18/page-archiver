@@ -157,6 +157,7 @@ describe("importHtml", () => {
   it.each([
     ["markup that holds no script", `<base href="https://a.test/"><meta http-equiv="content-security-policy" content="x"><noscript>n</noscript><a ping="https://b.test/">x</a>`, []],
     ["a script alone", "<script>x()</script>", ["removed 1 script elements and 0 script attributes"]],
+    ["scripts of a frame set aside", `<iframe data-page-archiver-unfetched-srcdoc="<script>x()</script><p onclick='x()'>t</p><object data='data:text/html,x'></object>"></iframe>`, ["removed 1 script elements and 1 script attributes", "removed 1 data: documents"]],
     ["each kind of script", `<script>x()</script><p onclick="x()">x</p><a href="javascript:x()">x</a><svg><set to="javascript:x()"/></svg><iframe srcdoc="<script>x()</script>"></iframe>`, ["removed 2 script elements and 3 script attributes"]],
     ["a frame's data: document", `<iframe src="data:text/html,x"></iframe>`, ["removed 1 data: documents"]],
   ])("says what it removed of %s", (_what, body, notes) => {
@@ -173,6 +174,23 @@ describe("importHtml", () => {
     expect(meta.canonicalUrl).toBe("https://example.com/a/post");
     expect(html).not.toContain("s3cret");
     expect(importHtml(`<!doctype html><title>T</title>${frame('<base href="b/">')}`, { url: "https://a.test/k", reader: false }).html).toContain("<a href=&quot;https://a.test/b/in&quot;>");
+  });
+
+  it("changes nothing else in a file with a <base>", () => {
+    const at = (markup: string) => importHtml(`<!doctype html><base href="https://example.com/a/"><title>T</title>${markup}`, { url: "https://a.test/k", reader: false }).html;
+    expect(at('<link rel="canonical stylesheet" href="s.css">')).toContain('href="s.css"');
+    expect(at('<link rel="canonical">')).toContain('<link rel="canonical">');
+    expect(at("<plaintext>hi")).toContain("<pre>hi</pre></body></html>");
+    expect(at('<svg><a xlink:href="x" href="y">t</a></svg>')).toContain('<a xlink:href="https://example.com/a/x" href="https://example.com/a/y">');
+  });
+
+  it.each([
+    ["a link", '<base href="https://a.test/d/"><a href="https:bob:s3cret@a.test/x">x</a>'],
+    ["the canonical link", '<base href="https://a.test/d/"><link rel="canonical" href="https:bob:s3cret@a.test/x">'],
+    ["the <base>", '<base href="https:bob:s3cret@a.test/"><a href="x">x</a>'],
+  ])("keeps no password written without slashes in %s", (_where, markup) => {
+    const a = importHtml(`<!doctype html><title>T</title>${markup}`, { url: "https://a.test/k", reader: false });
+    expect(a.html + JSON.stringify(a.meta)).not.toContain("s3cret");
   });
 
   it.each([
@@ -220,11 +238,23 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
   it.each([
     ["edited", (html: string) => html.replace("long enough", "short enough")],
     ["cut short", (html: string) => html.slice(0, -40)],
-  ])("warns that a file %s since it was made does not match its hash", (_what, change) => {
+    ["edited, imported and edited again", (html: string) => importHtml(html.replace("long enough", "short enough"), { reader: false }).html.replace("short enough", "long")],
+  ])("warns once that a file %s since it was made does not match its hash", (_what, change) => {
     const a = importHtml(change(ours()), { reader: false });
     const note = "the file does not match its own hash: it was edited or cut short after it was saved";
     expect(a.meta.warnings).toEqual(["x.png: fetch failed (HTTP 404); set aside", note]);
     expect(readOwnStamp(a.html)?.warnings).toEqual(a.meta.warnings);
+  });
+
+  it("warns of an edit to an archive that SingleFile saved first", () => {
+    const first = importHtml(SAVE, { reader: false }).html;
+    expect(importHtml(first, { reader: false }).meta.warnings).toEqual(readOwnStamp(first)?.warnings);
+    expect(importHtml(first.replace("</body>", "<p>Added.</p></body>"), { reader: false }).meta.warnings).toContain("the file does not match its own hash: it was edited or cut short after it was saved");
+  });
+
+  it("does not call its own reader copy edited, which has no hash", () => {
+    const reader = importHtml(ours(`<article>${"<p>Kelp grows in cold water, and it grows fast there.</p>".repeat(20)}</article>`)).reader!.html;
+    expect(importHtml(reader, { reader: false }).meta.warnings).toEqual([]);
   });
 
   it("reads the stamp only, not a page-archiver meta in the page's body", () => {
