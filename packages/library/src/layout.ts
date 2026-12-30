@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { archiveText, readerText } from "./text.ts";
 
@@ -97,6 +97,26 @@ export function readMeta(root: string, dir: string): PageMeta {
   const metaPath = join(root, dir, META_FILE);
   if (!existsSync(metaPath)) throw new Error("no meta.json (an unfinished capture)");
   return checkMeta(JSON.parse(readFileSync(metaPath, "utf8")));
+}
+
+function folderOfListed(dir: string): string | null {
+  try {
+    return captureFolder(readMeta(dir, "")).replaceAll("/", sep);
+  } catch {
+    return null;
+  }
+}
+
+export function libraryAround(folder: string): string | null {
+  let dir = resolve(folder);
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  dir = realpathSync(dir);
+  const listed = folderOfListed(dir);
+  if (listed && dir.endsWith(sep + listed)) return dir.slice(0, -listed.length - 1) || sep;
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, DB_FILE))) return at;
+    if (dirname(at) === at) return null;
+  }
 }
 
 export function readCaptureFolder(root: string, dir: string): FolderEntry {

@@ -5,6 +5,7 @@ export {
   DB_FILE,
   DEFAULT_LIBRARY_DIR,
   LIBRARY_ENV,
+  libraryAround,
   listCaptureFolders,
   readCaptureFolder,
   resolveLibraryDir,

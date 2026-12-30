@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, relative } from "node:path";
 import { capture, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
-import { openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
+import { libraryAround, openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { CLOSE_WAIT_MS, DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
 import { parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError, type LibraryArgs, type SaveArgs, type ServeArgs } from "./args.ts";
 
@@ -62,6 +62,8 @@ async function save(argv: string[]): Promise<number> {
     server: `http://${DEFAULT_HOST}:${DEFAULT_PORT}/`,
   };
   if (!args.out && !args.dir) return saveToLibrary(args, options);
+  const library = args.dir ? libraryAround(args.dir) : null;
+  if (library) throw new Error(`not saved: ${args.dir} is inside the library ${library}, whose folders each belong to one page; save without -d to add a version, or save to a folder outside it`);
   const archive = await capture(args.url, {
     ...options,
     outFile: args.out,

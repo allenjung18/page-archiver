@@ -1,0 +1,60 @@
+import { execFile } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "@playwright/test";
+import { fixtureUrl } from "./env.ts";
+
+const PA = fileURLToPath(new URL("../../packages/cli/dist/index.js", import.meta.url));
+
+const save = (...args: string[]) =>
+  new Promise<{ code: number; stderr: string }>((resolve) => {
+    execFile(process.execPath, [PA, "save", ...args], (err, _, stderr) => resolve({ code: err ? Number(err.code) : 0, stderr }));
+  });
+
+const contents = (dir: string) => Object.fromEntries(readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "latin1")]));
+
+test("a page that now answers with an HTTP error does not replace its earlier save, and is saved where there is none", async () => {
+  let status = 200;
+  const server = createServer((_, res) => res.writeHead(status, { "content-type": "text/html" }).end(`<!doctype html><title>Kelp</title><p>Answer ${status}.</p>`));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`;
+  const dir = test.info().outputPath("capture");
+  const out = test.info().outputPath("one", "kelp.html");
+  try {
+    const targets = [["-d", dir], ["-o", out]] as const;
+    for (const target of targets) expect(await save(url, ...target)).toMatchObject({ code: 0 });
+    const before = [contents(dir), contents(join(out, ".."))];
+    status = 404;
+    for (const target of targets) {
+      const { code, stderr } = await save(url, ...target);
+      expect(stderr).toBe(`pa: not saved: the page answered HTTP 404, and ${target[1]} holds an earlier save, which stays as it was; save to another path to keep this answer\n`);
+      expect(code).toBe(1);
+    }
+    expect([contents(dir), contents(join(out, ".."))]).toEqual(before);
+    const fresh = test.info().outputPath("fresh.html");
+    expect(await save(url, "-o", fresh)).toEqual({ code: 0, stderr: "warning: the page answered HTTP 404\n" });
+    expect(readFileSync(fresh, "utf8")).toContain("Answer 404.");
+  } finally {
+    server.close();
+  }
+});
+
+test("pa save -d is refused, before the page is opened, in a library and over files that are not a capture", async () => {
+  const root = test.info().outputPath("lib");
+  expect(await save(fixtureUrl("plain-article"), "--library", root)).toMatchObject({ code: 0 });
+  const [meta] = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("meta.json"));
+  const page = join(root, meta!, "..");
+  const mine = test.info().outputPath("mine");
+  mkdirSync(mine);
+  writeFileSync(join(mine, "shot.pdf"), "mine");
+  for (const [dir, why] of [[page, /^pa: not saved: .* is inside the library /], [mine, /^pa: not saved: .* holds shot\.pdf, but no meta\.json/]] as const) {
+    const before = contents(dir);
+    const { code, stderr } = await save("http://127.0.0.1:1/never-asked", "-d", dir);
+    expect(stderr).toMatch(why);
+    expect(code).toBe(1);
+    expect(contents(dir)).toEqual(before);
+  }
+});

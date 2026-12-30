@@ -139,6 +139,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   is as tall as the live page, and `printPdf` keeps a page's backgrounds (read from the PDF's
   drawing operators); what `meta.json` says of a page with no title and no article that redirected to
   another host, or left for `about:blank`.
+- **`overwrite.spec.ts`**: a page that now answers 404 does not replace its earlier save with `-o` or
+  `-d`; `-d` into a library, or over files that are not a capture, exits 1 and changes nothing.
 - **`looping.spec.ts`**: a page whose script loops for ever, at six moments of a capture, ends it with
   one plain error, no folder and no open page; one that only loads too slowly keeps its load error; one that starts to loop as its picture is made loses only
   the picture.
