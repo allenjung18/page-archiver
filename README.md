@@ -129,8 +129,9 @@ What the serializer freezes from the live page, not the HTML source:
   that pass the Luhn check. Any other field is written, whatever a person typed in it: a
   password shown as plain text by a "show password" button in a field with none of these
   hints cannot be told from an ordinary one, and a lowercase compound such as `pincode`
-  is not split. A custom element (a hyphen in its name) with one of these hints loses its
-  `value` attribute too, in the archive and the MHTML copy, but the pictures draw it as it is.
+  is not split. A custom element (a hyphen in its name) with one of these hints, or
+  with a card number in its `value` attribute, loses that attribute too, in the archive and the MHTML copy,
+  but the pictures draw it as it is, and a field inside it is judged by its own hints only.
   A secret `value` inside an ordinary `<template>` element stays in the archive's HTML.
   The `value` a page gives a checkbox, a radio button or a
   button is the page's own and is kept. The screenshot, the PDF and the stills of videos show the same fields as
@@ -181,6 +182,7 @@ What the serializer freezes from the live page, not the HTML source:
 - **A page that stops answering**: when a script on the page runs without end, the capture stops after
   about a minute with an error, and nothing is saved. If that happens only while a picture, the PDF or the
   MHTML copy is made, that copy and any later one of these is left out with a warning, and the rest is saved.
+  A page whose elements change at the very moment they are copied is not saved either; the error says to try again.
   A looping frame that the browser runs apart from the page is left empty if it loops when the page
   is read, and costs only these copies.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one

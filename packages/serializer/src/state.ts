@@ -69,7 +69,7 @@ function isCustom(el: Element): boolean {
 export function hidesCustomValue(el: Element): boolean {
   if (!isCustom(el) || !el.hasAttribute("value")) return false;
   const type = (el.getAttribute("type") ?? "").toLowerCase();
-  return !CHECKABLE_INPUT_TYPES.has(type) && !BUTTON_INPUT_TYPES.has(type) && holdsSecret(el, type);
+  return !CHECKABLE_INPUT_TYPES.has(type) && !BUTTON_INPUT_TYPES.has(type) && (holdsSecret(el, type) || isCardNumber(el.getAttribute("value") ?? ""));
 }
 
 export function hidesValue(field: Element, value?: string): boolean {
@@ -94,7 +94,7 @@ export function inSecretSelect(el: Element): boolean {
   return select !== null && hidesValue(select);
 }
 
-export function freezeFormState(live: Element, clone: Element): void {
+export function freezeFormState(live: Element, clone: Element, later: (write: () => void) => void = (write) => write()): void {
   if (live.namespaceURI !== HTML_NAMESPACE) return;
   switch (live.localName) {
     case "input": {
@@ -108,7 +108,8 @@ export function freezeFormState(live: Element, clone: Element): void {
     }
     case "textarea": {
       const hidden = hidesValue(live);
-      clone.textContent = hidden ? "" : (live as HTMLTextAreaElement).value;
+      const text = hidden ? "" : (live as HTMLTextAreaElement).value;
+      later(() => (clone.textContent = text));
       if (hidden || hidesValue(live, clone.getAttribute("value") ?? "")) clone.removeAttribute("value");
       break;
     }

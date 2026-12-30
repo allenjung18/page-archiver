@@ -62,16 +62,28 @@ export function snapshot(opts: SnapshotOptions = {}): Snapshot {
   };
 }
 
+function elementWalk(root: Node): TreeWalker {
+  return documentValue(document, "createTreeWalker").call(document, root, NodeFilter.SHOW_ELEMENT);
+}
+
+function elementsIn(root: Node): Node[] {
+  const walk = elementWalk(root);
+  const out: Node[] = root.nodeType === Node.ELEMENT_NODE ? [root] : [];
+  while (walk.nextNode()) out.push(walk.currentNode);
+  return out;
+}
+
 function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
   const add = (url: string | null | undefined) => {
     if (url && !url.startsWith("data:") && !url.startsWith("blob:") && !url.startsWith("about:")) w.manifest.add(url);
   };
-  const liveWalk = documentValue(document, "createTreeWalker").call(document, liveRoot, NodeFilter.SHOW_ELEMENT);
+  const copied = elementsIn(liveRoot);
+  const liveWalk = elementWalk(liveRoot);
   const cloneWalk = w.inert.createTreeWalker(cloneRoot, NodeFilter.SHOW_ELEMENT);
   let l: Node | null = liveRoot.nodeType === Node.ELEMENT_NODE ? liveWalk.currentNode : liveWalk.nextNode();
   let c: Node | null = cloneRoot.nodeType === Node.ELEMENT_NODE ? cloneWalk.currentNode : cloneWalk.nextNode();
-  while (l || c) {
-    if (!l || !c || nodeProperty(l, "localName") !== nodeProperty(c, "localName")) throw new Error(OUT_OF_STEP);
+  for (let i = 0; l || c; i++) {
+    if (!l || !c || l !== copied[i] || nodeProperty(l, "localName") !== nodeProperty(c, "localName")) throw new Error(OUT_OF_STEP);
     const le = l as Element;
     const ce = c as Element;
     switch (le.localName) {
@@ -115,14 +127,11 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
         else if (result.kind === "blank") w.warnings.push(`canvas ${describe(le)} reads back blank; if it shows a WebGL drawing, that is missing from the archive`);
         break;
       }
-      case "textarea":
-        w.after.push(() => freezeFormState(le, ce));
-        break;
       case "selectedcontent":
         if (inSecretSelect(le)) w.after.push(() => ce.replaceChildren());
         break;
       default:
-        freezeFormState(le, ce);
+        freezeFormState(le, ce, (write) => w.after.push(write));
     }
     const scroll = planScroll(le);
     if (scroll) {
