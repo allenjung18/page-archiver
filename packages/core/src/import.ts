@@ -3,7 +3,7 @@ import type { Archive } from "./capture.ts";
 import { documentLang } from "./capture.ts";
 import { allElements, parseDocument, rewriteText, serializeDocument, textOf } from "./dom.ts";
 import { extractReader, renderReader } from "./extras/reader.ts";
-import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/html.ts";
+import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeDocument } from "./sanitize.ts";

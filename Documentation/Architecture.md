@@ -66,7 +66,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    of the window and of every box around the video that the screenshot scrolled, and sets the
    PNG on the live element as
    `POSTER_FRAME_ATTRIBUTE`, with the video's own `videoWidth / videoHeight` as
-   `VIDEO_RATIO_ATTRIBUTE` (both in `inline/html.ts`). A screenshot, not a canvas, so a
+   `VIDEO_RATIO_ATTRIBUTE` (both in `inline/media.ts`). A screenshot, not a canvas, so a
    cross-origin video works too.
 5. **Snapshot.** `snapshotFrames` (`frames.ts`) marks each child frame's element with
    `FRAME_ATTRIBUTE`, then evaluates the serializer in every frame, recursively, down to
@@ -172,7 +172,12 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
 
 ## Making the document self-contained (`packages/core/src/inline/`)
 
-`inlineDocument` (`inline/html.ts`):
+`inlineDocument` (`inline/html.ts`) walks the document; the parts it calls are in files of their own:
+`inline/css.ts` (stylesheets), `inline/css-scan.ts` (reading CSS text, nothing fetched),
+`inline/sprites.ts` (SVG references to other files), `inline/animation.ts` (SVG animations),
+`inline/media.ts` (video and audio) and `inline/links.ts` (absolute URLs and what is set aside).
+`inline/sprites.ts` inlines what it copied through `SpriteState.inlineElements`, which
+`inlineDocument` sets, so it does not import `inline/html.ts`.
 
 - `<link rel=stylesheet>` becomes a `<style>` of the sheet inlined by `inlineCss`; an alternate
   stylesheet is dropped with a warning; a sheet that cannot be had stays a `<link>` with no
@@ -249,7 +254,7 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   the tokenizer reads (left open at the end, continued over a line, a comment before its `)`, a
   no-break space in it): each one's file is inlined or set aside, never left as a URL. An uncaptured frame's `srcdoc` is set
   aside whole (Assemble, above).
-  An attribute moves to `UNFETCHED_ATTRIBUTE_PREFIX` + its name (`data-page-archiver-unfetched-src`)
+  An attribute moves to `UNFETCHED_ATTRIBUTE_PREFIX` (`inline/links.ts`) + its name (`data-page-archiver-unfetched-src`)
   with its absolute URL; a `url()` becomes `UNFETCHED_URL` (`url("data:,")`, which fails to load
   as the fetch did) followed by a `/* page-archiver unfetched: <url> */` comment (`unfetchedNote`),
   and an `@import` becomes a `/* page-archiver unfetched @import: <url> */` comment. Each one's
@@ -261,7 +266,7 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   alone, Chromium still starts the plugin. A declared non-image, or an untyped one whose file
   extension is never an image's (`.pdf`, `.swf`, `.html`…), is not fetched. A `data:` URL is
   never put back into the element: there it is a document, which the sanitizer removes.
-- **SVG `<use>` of another file** (`inlineUse`), an icon sprite: the element it names, and every
+- **SVG `<use>` of another file** (`inlineUse`, `inline/sprites.ts`), an icon sprite: the element it names, and every
   element that one refers to by `#id` (a gradient, a clip path, another symbol), is copied once
   into a hidden `<svg SPRITES_ATTRIBUTE>` at the end of the `<body>` (or of the shadow root the
   `<use>` is in, where ids are scoped), each id renamed `SPRITE_ID_PREFIX<n>-<id>`, and the
@@ -269,7 +274,7 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   copied, and what the copies refer to is inlined against the sprite's own URL. A sprite is taken
   in the types Chromium takes it in (SVG or XML), and a plain `href` wins over `xlink:href`. A sprite that
   cannot be had, is not SVG, or has no such element is set aside with a warning.
-- **SVG `url()` attributes that name another file** (`inlineSvgRef`, `SVG_REF_ATTRIBUTES`): a
+- **SVG `url()` attributes that name another file** (`inlineSvgRef`, `SVG_REF_ATTRIBUTES`, `inline/sprites.ts`): a
   `filter`, `mask`, `clip-path`, `marker-start`/`-mid`/`-end`, `fill` or `stroke` of an SVG element
   whose `url()` names an element in another file (`url(fx.svg#blur)`) has that element copied in
   as a `<use>`'s is, and the `url()` points at the copy. A `url()` naming the page itself (by its
@@ -280,12 +285,12 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   same value a `<set attributeName="mask">` writes): it is inlined as a `data:` URI as a `style`
   attribute's is, or, when it cannot be had, becomes `UNFETCHED_URL` (the mask is not made `none`)
   with its URL in `data-page-archiver-unfetched-<name>`.
-- **SVG `url()` attributes that name an image** (`inlineSvgImageAttr`, `SVG_IMAGE_ATTRIBUTES`): an
+- **SVG `url()` attributes that name an image** (`inlineSvgImageAttr`; `SVG_IMAGE_ATTRIBUTES`, `inline/sprites.ts`): an
   SVG element's `cursor` (`url(cur.png) 4 4, auto`) has each `url()` inlined as a `data:` URI, as a
   `style` attribute's are, never copied in as an element. One that cannot be had becomes
   `UNFETCHED_URL`, so the cursor passes to the next as it did live, its URL in
   `data-page-archiver-unfetched-cursor`.
-- **SVG animations that write a URL attribute** (`inlineAnimation`, `ANIMATION_ELEMENTS`): a
+- **SVG animations that write a URL attribute** (`inlineAnimation`, `inline/animation.ts`; `ANIMATION_ELEMENTS`, `inline/sprites.ts`): a
   `<set>` or `<animate>` runs again when the archive opens, so when its `attributeName` is an
   `href` (`xlink:href` too) or one of `SVG_REF_ATTRIBUTES` or `SVG_IMAGE_ATTRIBUTES`, every value
   it writes (`to`, `from`, `by`, and each of `values`, split at every `;` as Chromium splits it) is
@@ -300,18 +305,18 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
   sprite's own `href` animation has its `#id`s renamed with the copy's.
 - Icons: a `<link>` whose `rel` is one of `ICON_RELS` (`icon`, `apple-touch-icon`,
   `apple-touch-icon-precomposed`) is inlined, or removed when it cannot be had.
-- **Video and audio** (`freezeMedia`): media files are not archived. The `src` of a `<video>` or
+- **Video and audio** (`freezeMedia`, `inline/media.ts`): media files are not archived. The `src` of a `<video>` or
   `<audio>`, and of the `<source>` and `<track>` elements inside it, is moved to
   `MEDIA_SRC_ATTRIBUTE` as an absolute URL (a `data:` source stays where it is) with one warning
   per element. A video's `POSTER_FRAME_ATTRIBUTE` (only a `data:image/png|jpeg|webp` value)
   becomes its `poster`, over the page's own, and a well-formed `VIDEO_RATIO_ATTRIBUTE` becomes
   `aspect-ratio` in its `style`, so the box keeps its height.
 - Links (`a`, `area`, `form action`, `formaction`, `cite`, and every other `<link href>`) are
-  made absolute (`absoluteLink`, `LINK_ATTRIBUTES`), so they still lead to the live web.
+  made absolute (`absoluteLink`, `inline/links.ts`; `LINK_ATTRIBUTES`), so they still lead to the live web.
 
 `inlineCss` (`inline/css.ts`) replaces each `@import` by the imported sheet, wrapped in its
-`layer`/`supports`/media conditions (`parseImport`), recursively up to `MAX_IMPORT_DEPTH` (16),
-with a cycle guard; every `url()`, and every string argument of an `image-set()` (`imageSetStrings`;
+`layer`/`supports`/media conditions (`parseImport`, `inline/css-scan.ts`), recursively up to `MAX_IMPORT_DEPTH` (16),
+with a cycle guard; every `url()`, and every string argument of an `image-set()` (`imageSetStrings`, `inline/css-scan.ts`;
 never a `type()` string), resolves against the sheet's own URL, never the page's
 (`resolveCssUrl`). A stylesheet written as a `data:text/css` URL, linked or imported, is decoded
 (`dataCssText`, base64 or percent-encoded) and made self-contained the same way; a relative URL in
@@ -325,7 +330,7 @@ strings), and a warning. An imported sheet that does not parse is the exception:
 rules in the sheet that imports it, where its text (an unclosed block) would swallow the rules
 after it, so it is dropped with its `@import`, nothing it names is fetched, and a comment
 (`page-archiver dropped @import: <url>`) and a warning say so. An at-rule's name is read as Chromium reads it, its CSS escapes decoded
-(`identAt`): `@\69mport`, which postcss cannot parse, is set aside, and `@i\6dport`, which postcss
+(`identAt`, `inline/css-scan.ts`): `@\69mport`, which postcss cannot parse, is set aside, and `@i\6dport`, which postcss
 reads as an at-rule `i`, is renamed `import` (`unescapeImportName`) and inlined as any `@import`.
 A function's name is read the same way, whole (`myurl(` is not a `url(`) and decoded (`\75rl(` is),
 wherever a `url()` is looked for: a declaration, an `@import`, a font's `src` list, CSS that does

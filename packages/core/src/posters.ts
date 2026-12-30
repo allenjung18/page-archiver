@@ -1,6 +1,6 @@
 import type { Frame, Page } from "playwright";
 import { answeringFrames, FRAME_DEADLINE_MS, inTime } from "./answers.ts";
-import { POSTER_FRAME_ATTRIBUTE, VIDEO_RATIO_ATTRIBUTE } from "./inline/html.ts";
+import { POSTER_FRAME_ATTRIBUTE, VIDEO_RATIO_ATTRIBUTE } from "./inline/media.ts";
 
 export const MAX_POSTER_FRAMES = 20;
 export const VIDEO_READY_MS = 3_000;
