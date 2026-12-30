@@ -60,7 +60,7 @@ const partsOf = (path: string): string[] => path.split(sep).filter((part) => par
 
 function placesOf(file: string): string[] {
   const { root } = parse(resolve(file));
-  const places = [resolve(file)];
+  const places: string[] = [];
   let at = root;
   let left = partsOf(isAbsolute(file) ? file : `${process.cwd()}${sep}${file}`);
   while (left.length > 0 && places.length <= MOST_LINKS) {

@@ -134,6 +134,7 @@ describe("libraryKeeping", () => {
     ["a link to a file that is not in the page's folder yet", () => (symlinkSync(join(listed, "new.html"), join(root, "out.html")), join(root, "out.html"))],
     ["a link that leaves a linked folder by its parent", () => (mkdirSync(join(page(), "sub")), symlinkSync(join(page(), "sub"), join(root, "into")), symlinkSync("into/../archive.html", join(root, "out.html")), join(root, "out.html"))],
     ["a page being saved, its folder in other letters", () => (writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""), join(root, "2026/01/Wrack-0A1B2C3D4E5F/new.html"))],
+    ["a link to the year of a page", () => (symlinkSync("2026", join(root, "year")), join(root, "year", listed.slice(5), "new.html"))],
     ["a page's folder that is a link, through a link to it", () => (mkdirSync(join(root, "away")), rmSync(page(), { recursive: true }), symlinkSync(join(root, "away"), page()), put(page()), symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["a link to a page's folder", () => (symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["an index that is a link", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), join(root, DB_FILE))],
@@ -151,7 +152,11 @@ describe("libraryKeeping", () => {
     ["beside the pages' folders", () => join(root, dirname(listed), "notes.html")],
     ["in a folder of the user's own", () => join(root, dirname(listed), "my-photographer", "notes.html")],
     ["over a file in a folder of the user's own", () => (writeFileSync(join(root, dirname(listed), "my-photographer", "notes.html"), ""), join(root, dirname(listed), "my-photographer", "notes.html"))],
-    ["over an archive in a folder without a page's name", () => (mkdirSync(join(root, "2026/01/trip-undefined"), { recursive: true }), writeFileSync(join(root, "2026/01/trip-undefined/archive.html"), ""), join(root, "2026/01/trip-undefined/archive.html"))],
+    ...["trip-undefined", "photographers", "x-my.holiday.x"].map((name): [string, () => string] => [
+      `over an archive in a folder without a page's name: ${name}`,
+      () => (mkdirSync(join(root, "2026/01", name), { recursive: true }), writeFileSync(join(root, "2026/01", name, "archive.html"), ""), join(root, "2026/01", name, "archive.html")),
+    ]),
+    ["in a folder without a page's name, when the library's folder cannot be listed", () => (chmodSync(root, 0o300), join(root, "2026/01/wrack/new.html"))],
     ["in a new folder", () => join(root, "new", "deeper", "notes.html")],
     ["under a page's name in a folder that holds no page", () => join(root, "2026/01/library.db/notes.html")],
   ])("lets a file be written %s", (_, make) => {
