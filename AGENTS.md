@@ -27,8 +27,8 @@ saves in a local, searchable library. Start here, then read only the part you ne
 | `packages/cli` | the `pa` command | `index.ts` | core, library, server |
 | `packages/extension` | saves the open Chrome tab | `background.ts`, `content.ts`, `popup.ts` | `core/portable`, serializer |
 
-- Imports go only in these directions, and between packages only by package name
-  (`@page-archiver/core`), never by a path into another package's `src/`.
+- Source files import only in these directions (a test may also use core), and between packages
+  only by package name (`@page-archiver/core`), never by a path into another package's `src/`.
 - The reader UI imports only types from library and server: it runs in a browser.
 - What `portable.ts` exports is bundled into a service worker: no Playwright, and nothing from
   Node but `node:crypto`, which the extension's build replaces.
@@ -42,7 +42,7 @@ Node 22.18 or newer. Once: `npm ci`, then `npx playwright install chromium`.
 |---|---|
 | `npm run lint && npm run typecheck && npm test && npm run build` | the check to pass before each commit |
 | `npx vitest run packages/library` | the unit tests of one folder or file; no build needed |
-| `npm run test:e2e` | builds, then every Playwright spec; run it when a capture, an archive or the UI changes |
+| `npm run test:e2e` | builds, then every spec in `test/e2e/`; run it when a capture, an archive or the UI changes |
 | `npx playwright test test/e2e/offline.spec.ts -g media` | one spec or fixture, after `npm run build` |
 | `node packages/cli/dist/index.js help` | the built `pa` |
 
@@ -51,21 +51,24 @@ When trying `pa` by hand, pass `--library <dir>`: the default is the reader's ow
 
 ## What must not break
 
-1. **Opening an archive fetches nothing.** What a capture could not get is set aside, never left as
-   a live URL. The one kind of string that can stay live is described in Architecture.md ("Set
-   aside"); add no other. `ARCHIVE_CSP` covers only an archive opened through `pa serve`, not the file.
+Known gaps in these rules are in Review.md. Do not add a new one.
+
+1. **Opening a captured page fetches nothing.** What a capture could not get is set aside,
+   never left as a live URL (exceptions: items 61 and 63). `ARCHIVE_CSP` covers only an archive
+   opened through `pa serve`, not the file.
 2. **Secrets are never written.** The value of a field `hidesValue` (serializer) matches stays out of
-   the HTML; the pictures and the MHTML copy are made with it hidden, or left out. A URL with a user
-   name or password is refused. README.md names the known limits.
+   the HTML; the pictures and the MHTML copy are made with it hidden, or left out. A page whose own
+   address has a user name or password is refused. README.md names what cannot be recognised.
 3. **`meta.json` is the truth.** It is written last, so a folder that has one is complete.
    `library.db` is only an index: `pa reindex` rebuilds it from the folders, so nothing may live
-   in it alone.
-4. **No folder is deleted before its `meta.json` id is checked** against the page asked for. When it
-   cannot be read or names another page, refuse and say what to do. A page missing from the index
-   proves nothing.
-5. **A page cannot reach the reader's machine.** `refusal` (core) checks every fetch the
-   capture or the extension makes itself, redirects too; the server answers only its own address,
-   and a write needs its token.
+   in it alone. Change a listed page's `meta.json` only inside the index's write transaction.
+4. **No saved page's folder is deleted before its `meta.json` id is checked** against the page asked
+   for. When it cannot be read or names another page, refuse and say what to do. A page missing from
+   the index proves nothing. A failed save erases only the folder it made itself. A folder named
+   `.deleted-*` is erased with no further check, so give that name only after this one.
+5. **page-archiver fetches nothing from the reader's own network for a public page.** `refusal`
+   (core) checks the URL of every resource the capture or the extension fetches itself. The server
+   listens on 127.0.0.1 only, and a write needs its token.
 
 ## Changing something
 

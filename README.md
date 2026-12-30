@@ -417,5 +417,5 @@ live-versus-offline pixel differences and warnings. It is never part of `npm tes
 The committed list is ten public pages of different shapes, none of them a recorded miss (an
 HTTP error on a page's own resource is set aside, so it no longer fails a page); replace it with
 the pages you save. A page known not to save gets `| miss: <reason>` on its line instead of a workaround.
-Every bug the smoke run found is reproduced by a fixture; [Documentation/Testing.md](Documentation/Testing.md)
+Every bug the smoke run found has a test that reproduces it offline; [Documentation/Testing.md](Documentation/Testing.md)
 has the details, and [Documentation/Review.md](Documentation/Review.md) lists what is still open.
