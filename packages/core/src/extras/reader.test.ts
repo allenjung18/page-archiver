@@ -96,9 +96,9 @@ describe("extractReader", () => {
     });
 
     it("puts back the image of a source as well as of an img, and leaves no token behind", () => {
-      const { html, url } = craft(`<p>Seen <picture src="data:,p"><source src="data:image/webp;base64,BBBB"><img src="data:image/png;base64,CCCC" alt="a"></picture> here.</p>`);
+      const { html, url } = craft(`<p>Seen <picture src="data:,p"><source src="data:image/svg+xml,é x"><img src="data:image/png;base64,CCCC" alt="a"></picture> here.</p>`);
       const { content } = extractReader(html, url)!;
-      expect(content).toContain(`<source src="data:image/webp;base64,BBBB">`);
+      expect(content).toContain(`<source src="data:image/svg+xml,é x">`);
       expect(content).toContain(`src="data:image/png;base64,CCCC"`);
       expect(content).not.toContain("page-archiver-image:");
     });
