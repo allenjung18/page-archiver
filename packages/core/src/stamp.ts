@@ -4,6 +4,7 @@ import { dropCredentials } from "./page-url.ts";
 
 export const STAMP_PREFIX = "page-archiver:";
 const ZERO_HASH = "0".repeat(64);
+const ESCAPED: Readonly<Record<string, string>> = { "&quot;": "\"", "&amp;": "&", "&nbsp;": "\u00a0" };
 const STAMP_META = /^<meta name="page-archiver:([a-z0-9-]+)" content="([^"]*)">/;
 const BETWEEN_TAGS = /[\t\n\f\r ]+|<!--(?:-?>|[\s\S]*?--!?>)|<!doctype[^>]*>/iy;
 const IN_TAG = /[\t\n\f\r /]+|[^\t\n\f\r />][^\t\n\f\r />=]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|(?![\t\n\f\r "'])[^\t\n\f\r >]*)|(?![\t\n\f\r ]*=))/y;
@@ -111,5 +112,5 @@ export function verifyStamp(html: string): boolean {
 }
 
 export function readStamp(html: string): Record<string, string> {
-  return Object.fromEntries(ownMetas(html).map((m) => [m.name, m.content.replace(/&quot;/g, "\"").replace(/&amp;/g, "&")]));
+  return Object.fromEntries(ownMetas(html).map((m) => [m.name, m.content.replace(/&(?:quot|amp|nbsp);/g, (escape) => ESCAPED[escape]!)]));
 }
