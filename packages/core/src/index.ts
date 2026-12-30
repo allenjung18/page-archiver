@@ -1,6 +1,7 @@
 export { ARCHIVE_CSP, ARCHIVE_FILE, TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 export { assemble, buildFrame, type AssembleOptions, type Assembled, type BuildContext } from "./assemble.ts";
-export { capture, fetchForPage, documentLang, resolveExtras, type Archive, type CaptureOptions, type Extras } from "./capture.ts";
+export { capture, fetchForPage, resolveExtras, type Archive, type CaptureOptions, type Extras } from "./capture.ts";
+export { documentLang } from "./describe.ts";
 export { writeCapture } from "./capture-files.ts";
 export { CAPTURE_FILES } from "./capture-folder.ts";
 export { captureDate, importHtml, readOwnStamp, readSavedHeader, readSingleFileHeader, type ImportOptions, type SavedHeader, type SingleFileHeader } from "./import.ts";

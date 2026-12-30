@@ -262,7 +262,9 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   since a script hidden in it could run when the saved page is opened. Nothing is written.
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
-  and a reader copy made. Importing the same file twice is refused; its `--tag` tags are
+  and a reader copy made. Relative links are made absolute by the file's own `<base>`, if it has one.
+  A file page-archiver made that was edited or cut short since is imported with a warning.
+  Importing the same file twice is refused; its `--tag` tags are
   added to the page already there.
 - `save -o` writes a temporary file beside the target and renames it into place once it is whole, so
   a save that fails leaves the earlier file as it was, and the folder must be one you can write to (a

@@ -3,16 +3,15 @@ import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
 import type { Frame, Page } from "playwright";
 import { answers, FRAME_DEADLINE_MS, inTime, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
-import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import { assemble, type Assembled } from "./assemble.ts";
 import { openBrowser, type BrowserOptions } from "./browser.ts";
-import { getAttr, isElement, type Document } from "./dom.ts";
+import { describePage, makeReader } from "./describe.ts";
 import { captureMhtml } from "./extras/mhtml.ts";
-import { extractReader, renderReader, type ReaderView } from "./extras/reader.ts";
+import type { ReaderView } from "./extras/reader.ts";
 import { printPdf, screenshotPng, withSecretsCleared, withSecretsHidden } from "./extras/shot.ts";
 import { MAX_FRAME_DEPTH, snapshotFrames, type FrameCapture } from "./frames.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
-import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
+import { newPageId, type PageMeta } from "./meta.ts";
 import { openOutput, type Output } from "./output.ts";
 import { pageRequests, type PageRequests } from "./page-requests.ts";
 import { pageUrl, refuseEnd } from "./page-url.ts";
@@ -74,12 +73,6 @@ export function resolveExtras(opts: Pick<CaptureOptions, "outDir" | "extras">): 
   const all = Boolean(opts.outDir);
   const e = opts.extras ?? {};
   return { reader: e.reader ?? all, mhtml: e.mhtml ?? all, png: e.png ?? all, pdf: e.pdf ?? all };
-}
-
-export function documentLang(doc: Document): string | null {
-  const html = doc.childNodes.find((n) => isElement(n) && n.tagName === "html");
-  const lang = html && isElement(html) ? getAttr(html, "lang")?.trim() : undefined;
-  return lang || null;
 }
 
 async function attempt<T>(what: string, warn: (m: string) => void, make: () => Promise<T>): Promise<T | undefined> {
@@ -208,12 +201,8 @@ async function makeExtras(page: Page, samePage: SamePage, bundle: string, html: 
   refuseEnd(page.url(), opts.server);
   if (extras.pdf && opts.headed) warn("no PDF: Chromium prints PDFs only when headless");
   if (extras.reader) {
-    const reader = await attempt("reader copy", warn, async () => {
-      const article = extractReader(html, snap.url || sourceUrl);
-      return article && { view: article, html: renderReader(article, { url: sourceUrl, capturedAt }) };
-    });
+    const reader = await attempt("reader copy", warn, async () => makeReader(html, snap.url || sourceUrl, { url: sourceUrl, capturedAt }, warn));
     if (reader) copies.reader = reader;
-    else if (reader === null) warn("no reader copy: no article found in the page");
   }
   if (mhtml !== undefined) copies.mhtml = mhtml;
   if (png) copies.png = png;
@@ -229,39 +218,6 @@ async function refuseMoved(page: Page, copies: Copies, warnings: string[], outpu
   if (status < 400) return;
   output.answered(status);
   if (!warnings.some((w) => w.endsWith(`answered HTTP ${status}`))) copies.warnings.push(`the page moved to one that answered HTTP ${status}`);
-}
-
-function finalHost(finalUrl: string, sourceUrl: string): string | null {
-  try {
-    return new URL(finalUrl || sourceUrl).hostname || null;
-  } catch {
-    return new URL(sourceUrl).hostname;
-  }
-}
-
-function describeCapture(built: Built, snap: Snapshot, { reader, mhtml, png, pdf, warnings }: Copies, { id, sourceUrl, capturedAt }: Taken, opts: CaptureOptions): PageMeta {
-  const meta: PageMeta = {
-    id,
-    url: sourceUrl,
-    canonicalUrl: built.canonicalUrl,
-    title: reader?.view.title || snap.title.trim() || sourceUrl,
-    byline: reader?.view.byline ?? null,
-    site: reader?.view.siteName ?? finalHost(snap.url, sourceUrl),
-    excerpt: reader?.view.excerpt ?? null,
-    lang: reader?.view.lang ?? documentLang(built.doc),
-    capturedAt: capturedAt.toISOString(),
-    ...(opts.versionOf ? { versionOf: opts.versionOf } : {}),
-    bytes: { archive: Buffer.byteLength(built.html) },
-    sha256: built.sha256,
-    tags: normalizeTags(opts.tags ?? []),
-    tool: { name: TOOL_NAME, version: TOOL_VERSION },
-    warnings: [...built.summary, ...warnings],
-  };
-  if (reader) meta.bytes.reader = Buffer.byteLength(reader.html);
-  if (mhtml !== undefined) meta.bytes.mhtml = Buffer.byteLength(mhtml);
-  if (png) meta.bytes.png = png.length;
-  if (pdf) meta.bytes.pdf = pdf.length;
-  return meta;
 }
 
 export async function capture(url: string, opts: CaptureOptions = {}, pageDeadlineMs = PAGE_DEADLINE_MS): Promise<Archive> {
@@ -285,16 +241,19 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     const { taken, tree, samePage, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
     const copies = await makeExtras(page, samePage, bundle, built.html, tree.snap, taken, opts);
     await refuseMoved(page, copies, built.warnings, output, opts);
-    const meta = describeCapture(built, tree.snap, copies, taken, opts);
 
     const { warnings, ...extras } = copies;
+    const { url: finalUrl, title } = tree.snap;
+    const { html, sha256, canonicalUrl, doc } = built;
+    const { versionOf, tags } = opts;
+    const meta = describePage({ ...taken, ...extras, html, sha256, canonicalUrl, doc, finalUrl, title, versionOf, tags, warnings: [...built.summary, ...warnings] });
     const archive: Archive = {
-      html: built.html,
+      html,
       sourceUrl,
-      finalUrl: tree.snap.url,
-      title: tree.snap.title,
+      finalUrl,
+      title,
       capturedAt: taken.capturedAt,
-      sha256: built.sha256,
+      sha256,
       warnings: [...built.warnings, ...warnings],
       meta,
       stats: { ...built.resolved, ...built.built },

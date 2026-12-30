@@ -482,6 +482,20 @@ of `[0-9a-z]`, `newPageId`), url, canonicalUrl, title, byline, site, excerpt, la
 stamped, with a reader copy and `meta.json`. The URL and date come from SingleFile's header
 comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from its own stamp
 (`readOwnStamp`), which outranks a SingleFile comment the page carried (`readSavedHeader`).
+A stamp whose hash does not match the file is still used when there is no such comment, with a
+warning that the file was edited or cut short.
+
+Before the sanitizer removes `<base>`, `resolveByOwnBase` (`file-base.ts`) makes the links and the
+canonical URL absolute by it, without its user name and password; a frame's `srcdoc` has its own
+`<base>` or takes its page's. What the browser loads by itself (an image, a stylesheet) stays as
+written, so that opening the file asks for nothing it did not ask for before. A file without a
+`<base>` keeps its relative links. The warning about removed scripts counts `ScriptReport`
+(`sanitize.ts`): `<script>`, handlers and script URLs; a `data:` document is counted apart, and
+`<noscript>`, `<base>` and hints are not mentioned.
+
+`capture` and `importHtml` share `makeReader` and `describePage` (`describe.ts`) for the reader copy
+and `meta.json`. A page without a reader view is named by its title: the live page's, or in an
+imported file the first HTML `<title>` (`documentTitle`), never an SVG's; without one, by its URL.
 
 ## The library (`packages/library/src/`)
 

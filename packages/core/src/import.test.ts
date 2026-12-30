@@ -154,6 +154,42 @@ describe("importHtml", () => {
     expect(a.html).toContain("<p>nowhere else</p>");
   });
 
+  it.each([
+    ["markup that holds no script", `<base href="https://a.test/"><meta http-equiv="content-security-policy" content="x"><noscript>n</noscript><a ping="https://b.test/">x</a>`, []],
+    ["a script alone", "<script>x()</script>", ["removed 1 script elements and 0 script attributes"]],
+    ["each kind of script", `<script>x()</script><p onclick="x()">x</p><a href="javascript:x()">x</a><svg><set to="javascript:x()"/></svg><iframe srcdoc="<script>x()</script>"></iframe>`, ["removed 2 script elements and 3 script attributes"]],
+    ["a frame's data: document", `<iframe src="data:text/html,x"></iframe>`, ["removed 1 data: documents"]],
+  ])("says what it removed of %s", (_what, body, notes) => {
+    expect(importHtml(`<!doctype html><title>T</title>${body}`, { url: "https://a.test/k", reader: false }).meta.warnings.slice(1)).toEqual(notes);
+  });
+
+  it("makes links absolute by the file's own <base>, a frame's by its own or its page's", () => {
+    const frame = (base: string) => `<iframe srcdoc='${base}<a href="in">in</a>'></iframe>`;
+    const { html, meta } = importHtml(
+      `<!doctype html><head><title>T</title><svg><base href="https://svg.test/"/></svg><base target="_blank"><base href="//bob:s3cret@example.com/a/"><base href="https://second.test/"><link rel="canonical" href="post"></head><a href="next.html">n</a><a href="#top">t</a><form action="../go"></form><img src="i.png">${frame("")}${frame('<base href="b/">')}`,
+      { url: "https://a.test/k", reader: false },
+    );
+    for (const kept of ['<a href="https://example.com/a/next.html">', '<a href="#top">', '<form action="https://example.com/go">', '<img src="i.png">', "<a href=&quot;https://example.com/a/in&quot;>", "<a href=&quot;https://example.com/a/b/in&quot;>"]) expect(html).toContain(kept);
+    expect(meta.canonicalUrl).toBe("https://example.com/a/post");
+    expect(html).not.toContain("s3cret");
+    expect(importHtml(`<!doctype html><title>T</title>${frame('<base href="b/">')}`, { url: "https://a.test/k", reader: false }).html).toContain("<a href=&quot;https://a.test/b/in&quot;>");
+  });
+
+  it.each([
+    ["none", ""],
+    ["one that is no web address", '<base href="file:///home/me/">'],
+    ["one that cannot be read", '<base href="https://[/">'],
+  ])("leaves relative links as they are when the file's <base> is %s", (_what, base) => {
+    expect(importHtml(`<!doctype html><title>T</title>${base}<a href="next.html">n</a>`, { url: "https://a.test/k", reader: false }).html).toContain('<a href="next.html">');
+  });
+
+  it("names a page without a title by its URL, not by the title of an icon", () => {
+    const icon = "<svg><title>Close menu</title></svg>";
+    const title = (html: string) => importHtml(`<!doctype html>${html}`, { url: "https://a.test/k", reader: false }).meta.title;
+    expect(title(icon)).toBe("https://a.test/k");
+    expect(title(`<body>${icon}<title>Kelp</title>`)).toBe("Kelp");
+  });
+
   it("lets an explicit URL win over the file's own", () => {
     expect(importHtml(SAVE, { url: "https://other.test/k" }).meta.url).toBe("https://other.test/k");
   });
@@ -181,6 +217,16 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     expect(a.html).toBe(ours());
   });
 
+  it.each([
+    ["edited", (html: string) => html.replace("long enough", "short enough")],
+    ["cut short", (html: string) => html.slice(0, -40)],
+  ])("warns that a file %s since it was made does not match its hash", (_what, change) => {
+    const a = importHtml(change(ours()), { reader: false });
+    const note = "the file does not match its own hash: it was edited or cut short after it was saved";
+    expect(a.meta.warnings).toEqual(["x.png: fetch failed (HTTP 404); set aside", note]);
+    expect(readOwnStamp(a.html)?.warnings).toEqual(a.meta.warnings);
+  });
+
   it("reads the stamp only, not a page-archiver meta in the page's body", () => {
     const quoting = ours('<p>Text.</p><meta name="page-archiver:capture-id" content="elsewhere"><meta name="page-archiver:source-url" content="https://elsewhere.test/">');
     expect(readOwnStamp(quoting)).toMatchObject({ url: "https://made.test/p", captureId: undefined });
@@ -206,7 +252,7 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
 
   it.each([
     ["an attribute", `<img src onerror="x()">`, { elements: 0, attributes: 2 }],
-    ["an element", `<base href="https://evil.test/">`, { elements: 1, attributes: 1 }],
+    ["an element", `<script>x()</script>`, { elements: 1, attributes: 1 }],
   ])("counts in its note and its stamp %s that only a second reading shows", (_what, late, removed) => {
     const nested = `<math><mtext><table><mglyph><style></math>${late}</style></mglyph></table></mtext></math>`;
     const a = importHtml(`<!doctype html><title>T</title><p onclick="x()">Text.</p>${nested}`, { url: "https://made.test/p", reader: false });

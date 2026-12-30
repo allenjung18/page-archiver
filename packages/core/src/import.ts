@@ -1,13 +1,13 @@
-import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
+import { TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
-import { documentLang } from "./capture.ts";
-import { allElements, rewriteText, serializeDocument, textOf, type Document } from "./dom.ts";
-import { extractReader, renderReader, type ReaderPageInfo, type ReaderView } from "./extras/reader.ts";
+import { describePage, documentTitle, makeReader } from "./describe.ts";
+import { rewriteText, serializeDocument, type Document } from "./dom.ts";
+import { FRAME_ATTRIBUTES, resolveByOwnBase } from "./file-base.ts";
+import type { ReaderPageInfo } from "./extras/reader.ts";
 import { finishArchive } from "./finish.ts";
-import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
-import { newPageId, normalizeTags, type PageMeta } from "./meta.ts";
+import { newPageId } from "./meta.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
-import { sanitizeUntilStable, UnsettledHtmlError, type SanitizeReport } from "./sanitize.ts";
+import { sanitizeUntilStable, UnsettledHtmlError, type ScriptReport } from "./sanitize.ts";
 import { canonicalUrl, readStamp, verifyStamp } from "./stamp.ts";
 
 export interface SingleFileHeader {
@@ -18,6 +18,7 @@ export interface SingleFileHeader {
 export interface SavedHeader extends SingleFileHeader {
   tool: "singlefile" | "page-archiver";
   captureId?: string | undefined;
+  edited?: boolean | undefined;
   warnings: string[];
 }
 
@@ -59,7 +60,7 @@ export function readSavedHeader(html: string): SavedHeader | null {
   if (own && verifyStamp(html)) return own;
   const sf = readSingleFileHeader(html);
   if (sf) return { ...sf, tool: "singlefile", warnings: [] };
-  return own;
+  return own && { ...own, edited: true };
 }
 
 export interface ImportOptions {
@@ -72,23 +73,25 @@ export interface ImportOptions {
   source?: string | undefined;
 }
 
-const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
 const CSS_VALUE = /(url|image-set)\(/i;
 const NOT_CSS = /^(title|alt|label|summary|placeholder|value|content|href|aria-.*)$/;
 
-function importNotes(header: SavedHeader | null, kept: readonly string[], removed: SanitizeReport, source = "a saved file"): { stamped: string[]; warnings: string[] } {
-  const removedNote = removed.elements || removed.attributes ? [`removed ${removed.elements} script elements and ${removed.attributes} script attributes`] : [];
+function importNotes(header: SavedHeader | null, kept: readonly string[], removed: ScriptReport, source = "a saved file"): { stamped: string[]; warnings: string[] } {
+  const notes: string[] = [];
+  if (header?.edited) notes.push("the file does not match its own hash: it was edited or cut short after it was saved");
+  if (removed.elements || removed.attributes) notes.push(`removed ${removed.elements} script elements and ${removed.attributes} script attributes`);
+  if (removed.documents) notes.push(`removed ${removed.documents} data: documents`);
   if (header?.tool === "page-archiver") {
-    const stamped = [...kept, ...removedNote];
+    const stamped = [...kept, ...notes];
     return { stamped, warnings: [...stamped] };
   }
   const origin = header ? " (SingleFile)" : "";
-  return { stamped: [`imported from a saved file${origin}`, ...removedNote], warnings: [`imported from ${source}${origin}`, ...removedNote] };
+  return { stamped: [`imported from a saved file${origin}`, ...notes], warnings: [`imported from ${source}${origin}`, ...notes] };
 }
 
-function readerCopy(view: ReaderView, info: ReaderPageInfo, warnings: string[]): Archive["reader"] {
+function readerCopy(html: string, info: ReaderPageInfo, warnings: string[]): Archive["reader"] {
   try {
-    return { view, html: renderReader(view, info) };
+    return makeReader(html, info.url, info, (m) => warnings.push(m));
   } catch (err) {
     if (!(err instanceof UnsettledHtmlError)) throw err;
     warnings.push(`no reader copy: ${err.message}`);
@@ -121,46 +124,19 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     );
     return page;
   };
-  const { doc: settled, removed } = sanitizeUntilStable(html);
+  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolveByOwnBase(html, parsed.href));
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
-  const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], removed, opts.source);
+  const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], scripts, opts.source);
   const { doc, html: archiveHtml, sha256 } = finishArchive(cleaned, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: stamped });
 
-  let reader: Archive["reader"];
-  if (opts.reader !== false) {
-    const view = extractReader(archiveHtml, parsed.href);
-    if (view) reader = readerCopy(view, { url: parsed.href, capturedAt }, warnings);
-    else warnings.push("no reader copy: no article found in the page");
-  }
-  const titleEl = allElements(doc).find((e) => e.tagName === "title");
-  const docTitle = titleEl ? textOf(titleEl).trim() : "";
-  const meta: PageMeta = {
-    id: opts.id ?? newPageId(),
-    url: parsed.href,
-    canonicalUrl: canonical,
-    title: reader?.view.title || docTitle || parsed.href,
-    byline: reader?.view.byline ?? null,
-    site: reader?.view.siteName ?? (parsed.hostname || null),
-    excerpt: reader?.view.excerpt ?? null,
-    lang: reader?.view.lang ?? documentLang(doc),
-    capturedAt: capturedAt.toISOString(),
-    ...(opts.versionOf ? { versionOf: opts.versionOf } : {}),
-    bytes: { archive: Buffer.byteLength(archiveHtml) },
-    sha256,
-    tags: normalizeTags(opts.tags ?? []),
-    tool: { name: TOOL_NAME, version: TOOL_VERSION },
-    warnings,
-  };
-  if (reader) meta.bytes.reader = Buffer.byteLength(reader.html);
+  const reader = opts.reader === false ? undefined : readerCopy(archiveHtml, { url: parsed.href, capturedAt }, warnings);
+  const page = { html: archiveHtml, sourceUrl: parsed.href, finalUrl: parsed.href, capturedAt, sha256, warnings };
+  const { id = newPageId(), versionOf, tags } = opts;
+  const meta = describePage({ ...page, id, canonicalUrl: canonical, title: documentTitle(doc), doc, reader, versionOf, tags });
   const archive: Archive = {
-    html: archiveHtml,
-    sourceUrl: parsed.href,
-    finalUrl: parsed.href,
+    ...page,
     title: meta.title,
-    capturedAt,
-    sha256,
-    warnings,
     meta,
     stats: { recorded: 0, fetched: 0, failed: 0, reused: 0, removed, frames: 0, fontFacesDropped: 0 },
   };

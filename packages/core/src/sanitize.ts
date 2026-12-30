@@ -37,10 +37,17 @@ export interface SanitizeReport {
   attributes: number;
 }
 
+export interface ScriptReport extends SanitizeReport {
+  documents: number;
+}
+
+const noScripts = (): ScriptReport => ({ elements: 0, attributes: 0, documents: 0 });
+
 export interface Settled {
   html: string;
   doc: Document;
   removed: SanitizeReport;
+  scripts: ScriptReport;
 }
 
 export const MAX_SANITIZE_PASSES = 10;
@@ -79,37 +86,42 @@ function closeToTextReaders(el: Element): void {
   if (PLAIN_TEXT_IN_HTML.includes(el.tagName)) renameElement(el, `x-${el.tagName}`);
 }
 
-export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => void): SanitizeReport {
+function removalOf(el: Element, name: string, value: string): keyof ScriptReport | "other" | null {
+  if (name.startsWith("on")) return "attributes";
+  if ((REMOVED_ATTRIBUTES as readonly string[]).includes(name)) return "other";
+  if ((URL_ATTRIBUTES as readonly string[]).includes(name) && isScriptUrl(value)) return "attributes";
+  // eslint-disable-next-line no-control-regex
+  if (listedFor(DOCUMENT_URL_ATTRIBUTES, el.tagName.toLowerCase()).includes(name) && /^data:/i.test(value.replace(/[\u0000-\u0020\u007f]/g, ""))) return "documents";
+  const animates = ["set", "animate"].includes(el.tagName);
+  if (animates && (ANIMATION_VALUE_ATTRIBUTES as readonly string[]).includes(name) && /(javascript|vbscript):/i.test(value.replace(/\s/g, ""))) return "attributes";
+  return null;
+}
+
+export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => void, scripts = noScripts()): SanitizeReport {
   const report: SanitizeReport = { elements: 0, attributes: 0 };
   for (const el of allElements(doc)) {
     if (!el.parentNode) continue;
     if (shouldRemoveElement(el)) {
       detach(el);
       report.elements++;
+      if (el.tagName.toLowerCase() === "script") scripts.elements++;
       continue;
     }
     if (el.tagName === "plaintext" && isHtml(el)) renameElement(el, "pre");
     if (el.tagName === "form" && isHtml(el)) unnestForms(el);
     closeToTextReaders(el);
     const before = el.attrs.length;
-    const animates = ["set", "animate"].includes(el.tagName);
-    const documentUrls = listedFor(DOCUMENT_URL_ATTRIBUTES, el.tagName.toLowerCase());
     el.attrs = el.attrs.filter((a) => {
-      const name = attrName(a).toLowerCase();
-      if (name.startsWith("on")) return false;
-      if ((REMOVED_ATTRIBUTES as readonly string[]).includes(name)) return false;
-      if ((URL_ATTRIBUTES as readonly string[]).includes(name) && isScriptUrl(a.value)) return false;
-      // eslint-disable-next-line no-control-regex
-      if (documentUrls.includes(name) && /^data:/i.test(a.value.replace(/[\u0000-\u0020\u007f]/g, ""))) return false;
-      if (animates && (ANIMATION_VALUE_ATTRIBUTES as readonly string[]).includes(name) && /(javascript|vbscript):/i.test(a.value.replace(/\s/g, ""))) return false;
-      return true;
+      const removal = removalOf(el, attrName(a).toLowerCase(), a.value);
+      if (removal && removal !== "other") scripts[removal]++;
+      return !removal;
     });
     report.attributes += before - el.attrs.length;
     alsoClean?.(el);
     const srcdoc = getAttr(el, "srcdoc");
     if (srcdoc !== null) {
       const inner = parseDocument(srcdoc);
-      const r = sanitizeDocument(inner, alsoClean);
+      const r = sanitizeDocument(inner, alsoClean, scripts);
       report.elements += r.elements;
       report.attributes += r.attributes;
       removeAttr(el, "srcdoc");
@@ -121,14 +133,15 @@ export function sanitizeDocument(doc: ParentNode, alsoClean?: (el: Element) => v
 
 export function sanitizeUntilStable(html: string, alsoClean?: (el: Element) => void): Settled {
   const removed: SanitizeReport = { elements: 0, attributes: 0 };
+  const scripts = noScripts();
   let current = html;
   for (let pass = 0; pass < MAX_SANITIZE_PASSES; pass++) {
     const doc = parseDocument(current);
-    const { elements, attributes } = sanitizeDocument(doc, alsoClean);
+    const { elements, attributes } = sanitizeDocument(doc, alsoClean, scripts);
     removed.elements += elements;
     removed.attributes += attributes;
     const next = serializeDocument(doc);
-    if (next === current) return { html: current, doc, removed };
+    if (next === current) return { html: current, doc, removed, scripts };
     current = next;
   }
   throw new UnsettledHtmlError(
