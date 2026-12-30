@@ -19,28 +19,61 @@ const functionLimit = (max) => ["error", { max, IIFEs: true }];
 const mayImport = {
   serializer: [],
   core: ["serializer"],
-  library: ["serializer", "core"],
-  server: ["serializer", "core", "library"],
-  cli: ["serializer", "core", "library", "server"],
+  library: ["core"],
+  server: ["core", "library"],
+  cli: ["core", "library", "server"],
   extension: ["serializer", "core/portable"],
 };
 
-function importLimits(name, allowed) {
-  const others = Object.keys(mayImport).filter((other) => other !== name && !allowed.includes(other));
-  const byName = others.map((other) => (allowed.includes(`${other}/portable`) ? `${other}(?!/portable$)` : other));
-  const sources = [`^@page-archiver/(${byName.join("|")})(/|$)`, `^(\\./)*\\.\\./(.*/)?(${others.join("|")})(/|$)`];
-  const message = `${name} may import only: ${allowed.join(", ") || "no other package"}`;
-  const selectors = sources.flatMap((source) => {
+const byPackageName = (names) => `^@page-archiver/(${names.join("|")})(/|$)`;
+
+function dynamicAndTypeImports(sources, message, kinds) {
+  return sources.flatMap((source) => {
     const pattern = `/${source.replaceAll("/", "\\u002F")}/`;
-    return [
-      `ImportExpression > Literal[value=${pattern}]`,
-      `ImportExpression > TemplateLiteral > TemplateElement[value.raw=${pattern}]`,
-      `TSImportType Literal[value=${pattern}]`,
-    ];
+    return kinds.map((kind) => ({ selector: kind(pattern), message }));
   });
+}
+
+const dynamic = [
+  (pattern) => `ImportExpression > Literal[value=${pattern}]`,
+  (pattern) => `ImportExpression > TemplateLiteral > TemplateElement[value.raw=${pattern}]`,
+];
+const typeQuery = (pattern) => `TSImportType Literal[value=${pattern}]`;
+
+function importRules(name, allowed) {
+  const others = Object.keys(mayImport).filter((other) => other !== name);
+  const banned = others
+    .filter((other) => !allowed.includes(other))
+    .map((other) => (allowed.includes(`${other}/portable`) ? `${other}(?!/portable$)` : other));
+  const sources = [byPackageName(banned), `^(\\./)*\\.\\./(.*/)?(${others.join("|")})(/|$)`];
+  const message = `${name} may import only ${allowed.join(", ") || "no other package"}, and by package name`;
+  return { sources, message, selectors: dynamicAndTypeImports(sources, message, [...dynamic, typeQuery]) };
+}
+
+function importLimits(name, allowed) {
+  const { sources, message, selectors } = importRules(name, allowed);
   return {
     "no-restricted-imports": ["error", { patterns: sources.map((regex) => ({ regex, message })) }],
-    "no-restricted-syntax": ["error", ...selectors.map((selector) => ({ selector, message }))],
+    "no-restricted-syntax": ["error", ...selectors],
+  };
+}
+
+const testsMayAlsoUse = (allowed) => [...new Set([...allowed.filter((other) => other !== "core/portable"), "core"])];
+
+function readerUiLimits() {
+  const message = "the reader UI runs in a browser: only types from library and server";
+  const typesOnly = [byPackageName(["library", "server"]), "^(\\./)*\\.\\./\\.\\./(.*/)?src/"];
+  const never = byPackageName(["core"]);
+  return {
+    "@typescript-eslint/no-restricted-imports": [
+      "error",
+      { patterns: [...typesOnly.map((regex) => ({ regex, message, allowTypeImports: true })), { regex: never, message }] },
+    ],
+    "no-restricted-syntax": [
+      "error",
+      ...importRules("server", mayImport.server).selectors,
+      ...dynamicAndTypeImports([...typesOnly, never], message, dynamic),
+    ],
   };
 }
 
@@ -68,8 +101,13 @@ export default tseslint.config(
   },
   ...Object.entries(overLimit.functions).map(([file, max]) => ({ files: [file], rules: { "max-lines-per-function": functionLimit(max) } })),
   ...Object.entries(mayImport).map(([name, allowed]) => ({ files: [`packages/${name}/**`], rules: importLimits(name, allowed) })),
+  ...Object.entries(mayImport).map(([name, allowed]) => ({
+    files: [`packages/${name}/**/*.test.{ts,tsx}`, `packages/${name}/**/*.testkit.ts`],
+    rules: importLimits(name, testsMayAlsoUse(allowed)),
+  })),
   {
-    files: ["packages/extension/src/save.test.ts"],
-    rules: importLimits("extension", ["serializer", "core"]),
+    files: ["packages/server/ui/**"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: readerUiLimits(),
   },
 );
