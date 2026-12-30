@@ -36,6 +36,10 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 
 ## A capture, step by step (`capture`, `packages/core/src/capture.ts`)
 
+`capture` opens the browser (step 1) and calls one function per stage: `openAndSettle` (steps 2
+to 4), `takeSnapshot` (5), `buildArchive` (6 and 7), `makeExtras` (8) and `describeCapture`, which
+fills in `meta.json`'s fields. Then it writes the files (9).
+
 1. **Launch.** `openBrowser` (`browser.ts`): Chromium at `VIEWPORT` 1280x900, device scale 1,
    `bypassCSP: true` (`contextOptions`) so the serializer runs on pages with a strict CSP. A
    `profileDir` gives a persistent, signed-in profile (`launchPersistentContext`); a `browser`
@@ -78,7 +82,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
    a miss (or an unusable recording that can be fetched again) is fetched through
    `page.context().request` with the page's cookies (`fetchForPage`, the `fallback` in
-   `capture`). That fetch runs from Node, outside the browser's private-network checks, so every
+   `buildArchive`). That fetch runs from Node, outside the browser's private-network checks, so every
    hop is checked first by `refusal` (`hosts.ts`, the same rules as the extension's, below). The
    page's own host is the one in the browser's address for the top frame (`FrameCapture.url`),
    never the snapshot's `url`, which the page's scripts can change. A loopback,
@@ -128,7 +132,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
    `UNCLEARED`. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
    images are already inlined). An extra that fails is a warning (`attempt`).
-9. **Write.** `writeCapture` writes the folder's files with `meta.json` last, flushes each to the
+9. **Write.** `writeCapture` (`capture-files.ts`) writes the folder's files with `meta.json` last, flushes each to the
    disk before the next and renames `meta.json` into place once it is whole, so a folder with a
    `meta.json` is complete; or `outFile` gets the archive alone. When the folder holds a capture's
    file already, `replaceCapture` writes the new files to a `.page-archiver-…` folder inside it, then
