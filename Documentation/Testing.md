@@ -142,6 +142,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   is as tall as the live page, and `printPdf` keeps a page's backgrounds (read from the PDF's
   drawing operators); what `meta.json` says of a page with no title and no article that redirected to
   another host, or left for `about:blank`.
+- **`reader-layout.spec.ts`**: the reader copy does not scroll sideways at a phone width (long URLs
+  and words, wide tables, iframes and embeds), puts the quote bar on the reading side, and keeps small
+  SVG icons icon-sized while larger drawings fill the column.
 - **`overwrite.spec.ts`**: a page that now answers 404 does not replace its earlier save with `-o` or
   `-d`, nor does one that moves to or from an error while it is read; `-d` into a library, or over files that are not a capture, exits 1 and changes nothing.
 - **`capture-truth.spec.ts`**: a page that reloads or moves on before or during its copies loses them, with a

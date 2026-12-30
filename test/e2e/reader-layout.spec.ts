@@ -35,15 +35,15 @@ const CASES: Case[] = [
       expect(table.scroll).toBeGreaterThan(table.client);
     },
   },
-  {
-    name: "wide iframe",
-    body: `<p><iframe width="560" height="315" src="https://www.youtube.com/embed/abc"></iframe></p>`,
-    check: async (page) => {
-      const box = await page.locator(".pa-content iframe").boundingBox();
+  ...["iframe", "embed", "object"].map((tag) => ({
+    name: `wide ${tag}`,
+    body: `<p><${tag} width="560" height="315" ${tag === "object" ? "data" : "src"}="https://www.youtube.com/embed/abc"></${tag}></p>`,
+    check: async (page: Page) => {
+      const box = await page.locator(`.pa-content ${tag}`).boundingBox();
       expect(box!.width).toBeLessThanOrEqual(COLUMN);
       expect(box!.height).toBeGreaterThan(300);
     },
-  },
+  })),
   {
     name: "right-to-left quote",
     dir: "rtl",
@@ -60,6 +60,9 @@ const CASES: Case[] = [
   { name: "icon at the size limit, comma-separated", body: svg(`viewBox="0,0,64,64"`), check: icon },
   { name: "tall icon", body: svg(`viewBox="0 0 8 64"`), check: icon },
   { name: "small viewBox with only a height", body: svg(`viewBox="0 0 16 16" height="16"`), check: icon },
+  { name: "wide icon", body: svg(`viewBox="0 0 64 8"`), check: icon },
+  { name: "wide illustration", body: svg(`viewBox="0 0 800 40"`), check: width(".pa-content svg", COLUMN) },
+  { name: "tall illustration", body: svg(`viewBox="0 0 40 800"`), check: width(".pa-content svg", COLUMN) },
   { name: "illustration just over the limit", body: svg(`viewBox="0 0 65 65"`), check: width(".pa-content svg", COLUMN) },
   { name: "small viewBox with a width", body: svg(`viewBox="0 0 16 16" width="200"`), check: width(".pa-content svg", 200) },
   {
@@ -71,7 +74,7 @@ const CASES: Case[] = [
 
 test("the reader copy fits a phone-width screen", async ({ page }) => {
   await page.setViewportSize(PHONE);
-  await page.route(/^https?:/, (route) => route.abort());
+  await page.route(/^https?:/, (route) => route.fulfill({ contentType: "text/html", body: "<p>player</p>" }));
   for (const c of CASES) {
     await test.step(c.name, async () => {
       const url = `https://example.com${c.path ?? "/story"}`;
