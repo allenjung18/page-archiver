@@ -20,10 +20,12 @@ export function heldMeta(root: string, page: { id: string; dir: string }): PageM
   return meta;
 }
 
-export function writeTags(root: string, page: { id: string; dir: string }, add: readonly string[], drop: readonly string[] = []): string[] {
+type Write = (path: string, text: string) => void;
+
+export function writeTags(root: string, page: { id: string; dir: string }, add: readonly string[], drop: readonly string[] = [], write: Write = writeAtomic): string[] {
   const meta = heldMeta(root, page);
   const tags = normalizeTags([...meta.tags, ...add]).filter((t) => !drop.includes(t));
-  writeAtomic(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
+  write(join(root, page.dir, META_FILE), serializeMeta({ ...meta, tags }));
   return tags;
 }
 

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isCaptureDir, listCaptureFolders } from "./layout.ts";
-import { carriedName, parseCarried, parseMark, tempName, type Mark, type MarkKind } from "./mark-names.ts";
+import { carriedName, isStagedName, parseCarried, parseMark, stagedName, tempName, type Mark, type MarkKind } from "./mark-names.ts";
 
 export interface TagChange {
   had: readonly string[];
@@ -9,8 +9,19 @@ export interface TagChange {
   lost: readonly string[];
 }
 
+export interface NextChange extends TagChange {
+  staged?: string | undefined;
+}
+
+export interface Given {
+  to: string;
+  tags: readonly string[];
+  staged: string;
+}
+
 export interface Carried extends TagChange {
-  next?: TagChange | undefined;
+  next?: NextChange | undefined;
+  given?: Given | undefined;
   from: string | null;
   fromLatest: boolean;
 }
@@ -26,6 +37,18 @@ export function writeAtomic(path: string, text: string): void {
     rmSync(temp, { force: true });
     throw err;
   }
+}
+
+export function writeStaged(path: string, text: string, record: (staged: string) => void): void {
+  const temp = stagedName(path);
+  try {
+    writeFlushed(temp, text);
+    record(basename(temp));
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
+  }
+  renameSync(temp, path);
 }
 
 export const listMarked = (root: string, kind: MarkKind): Mark[] =>
@@ -62,12 +85,23 @@ function readChange(value: unknown): TagChange | null {
   return isTagList(had) && isTagList(own) && isTagList(lost) ? { had, own, lost } : null;
 }
 
+function readNext(value: unknown): NextChange | undefined {
+  const change = readChange(value);
+  const { staged } = (value ?? {}) as Record<string, unknown>;
+  return change ? { ...change, staged: isStagedName(staged) ? staged : undefined } : undefined;
+}
+
+function readGiven(value: unknown): Given | undefined {
+  const { to, tags, staged } = (value ?? {}) as Record<string, unknown>;
+  return typeof to === "string" && isTagList(tags) && isStagedName(staged) ? { to, tags, staged } : undefined;
+}
+
 export function readCarried(root: string, mark: string): Carried | null {
   try {
     const held = JSON.parse(readFileSync(join(root, carriedName(mark)), "utf8")) as Record<string, unknown>;
     const change = readChange(held);
     const { from, fromLatest } = held;
-    return change && { ...change, next: readChange(held.next) ?? undefined, from: typeof from === "string" ? from : null, fromLatest: fromLatest === true };
+    return change && { ...change, next: readNext(held.next), given: readGiven(held.given), from: typeof from === "string" ? from : null, fromLatest: fromLatest === true };
   } catch {
     return null;
   }

@@ -7,7 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, readToSettle } from "./errors.ts";
 import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
-import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeAtomic, writeCarried, type Carried, type TagChange } from "./marks.ts";
+import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
@@ -25,7 +25,14 @@ function tagsNow(db: Database.Database, root: string, id: string): readonly stri
 
 const isSameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((t, i) => t === b[i]);
 
-const reached = (meta: PageMeta, { next, ...carried }: Carried): Carried => (next && isSameList(meta.tags, next.had) ? { ...carried, ...next } : carried);
+const isWaiting = (root: string, dir: string, staged: string): boolean => existsSync(join(root, dir, staged));
+
+function reached(root: string, dir: string, meta: PageMeta, { next, ...carried }: Carried): Carried {
+  if (!next) return carried;
+  const { staged, ...change } = next;
+  const holds = staged ? !isWaiting(root, dir, staged) : isSameList(meta.tags, change.had);
+  return holds ? { ...carried, ...change } : carried;
+}
 
 function changesSince(meta: PageMeta, { had, own, lost }: TagChange): Pick<TagChange, "own" | "lost"> {
   const gone = [...had, ...own, ...lost].filter((t) => !meta.tags.includes(t));
@@ -45,15 +52,46 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const latest = fromLatest && saver !== "gone" ? previousVersion(db, meta.url, LATEST, meta.id) : null;
   const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
   const now = source ? tagsNow(db, root, source.id) : [];
-  const base = reached(meta, carried);
+  const base = reached(root, dir, meta, carried);
   const { own, lost } = changesSince(meta, base);
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
   if (prev) meta.versionOf = prev.id;
   else delete meta.versionOf;
   const next = { had: tags, own, lost };
-  writeCarried(root, mark, { ...base, next });
-  writeAtomic(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }));
+  writeStaged(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }), (staged) => writeCarried(root, mark, { ...base, next: { ...next, staged } }));
   writeCarried(root, mark, { ...next, from, fromLatest });
+  if (carried.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
+}
+
+interface Gift {
+  isDue: boolean;
+  give: () => void;
+  keep: () => void;
+}
+
+function giftTo(db: Database.Database, root: string, dir: string, mark: string, twin: string): Gift | null {
+  const carried = readCarried(root, mark);
+  if (!carried) return null;
+  const held = readMeta(root, dir);
+  const own = normalizeTags(changesSince(held, reached(root, dir, held, carried)).own);
+  const listed = findPage(db, twin);
+  const written = tagsNow(db, root, twin);
+  const before = carried.given?.to === twin ? carried.given : null;
+  const given = before && !isWaiting(root, listed.dir, before.staged) ? before.tags : [];
+  const due = own.filter((t) => !given.includes(t));
+  const eraseStaged = () => before && eraseQuietly(root, join(listed.dir, before.staged));
+  const record = (staged: string) => writeCarried(root, mark, { ...carried, given: { to: twin, tags: [...given, ...due], staged } });
+  return {
+    isDue: due.some((t) => !listed.tags.includes(t) || !written.includes(t)),
+    give() {
+      setIndexedTags(db, twin, writeTags(root, listed, due, [], (path, text) => writeStaged(path, text, record)));
+      eraseStaged();
+    },
+    keep() {
+      if (given.length && !isSameList(listed.tags, written)) setIndexedTags(db, twin, written);
+      eraseStaged();
+    },
+  };
 }
 
 type Listing = { twin: string; tagged: boolean } | { twin: null; page: PageRecord };
@@ -79,18 +117,13 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       page = findPage(db, meta.id);
       return null;
     }
-    const carried = !untaggable && existsSync(join(root, dir, META_FILE)) ? readCarried(root, mark) : null;
-    if (carried) {
-      const held = readMeta(root, dir);
-      const own = normalizeTags(changesSince(held, reached(held, carried)).own);
-      const listed = findPage(db, twin);
-      const written = tagsNow(db, root, twin);
-      if (own.some((t) => !listed.tags.includes(t) || !written.includes(t))) {
-        passedOn = twin;
-        setIndexedTags(db, twin, writeTags(root, listed, own));
-        return null;
-      }
+    const gift = !untaggable && existsSync(join(root, dir, META_FILE)) ? giftTo(db, root, dir, mark, twin) : null;
+    if (gift?.isDue) {
+      passedOn = twin;
+      gift.give();
+      return null;
     }
+    gift?.keep();
     removeIndexed(db, meta.id);
     if (existsSync(join(root, dir))) renameSync(join(root, dir), join(root, dropped));
     return twin;

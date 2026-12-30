@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importHtml, META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import type { Job, Stop } from "../../../test/killed-save/child.ts";
+import { rebuildIndex } from "./db.ts";
 import { AlreadySavedError, DB_FILE, openLibrary, type Library, type PageRecord } from "./index.ts";
 
 const CHILD = fileURLToPath(new URL("../../../test/killed-save/child.ts", import.meta.url));
@@ -27,6 +28,7 @@ const FILES_IN_PLACE: Stop = { when: "after", call: "move", path: META };
 const META_REWRITTEN: Stop = { when: "after", call: "move", path: META, nth: 2 };
 const TAGS_MARK_WRITTEN: Stop = { when: "after", call: "move", path: TAGS_MARK };
 const TAGS_MARK_SETTLED: Stop = { ...TAGS_MARK_WRITTEN, nth: 2 };
+const META_NOT_REWRITTEN: Stop = { ...META_REWRITTEN, when: "before" };
 const LISTED: Stop = { when: "before", call: "erase", path: TAGS_MARK };
 const TAGS_MARK_ERASED: Stop = { when: "after", call: "erase", path: TAGS_MARK };
 const MARKS_ERASED: Stop = { when: "after", call: "erase", path: MARK };
@@ -161,6 +163,25 @@ describe("a save killed when its tags are in its meta.json and not in its mark",
   }, 30_000);
 });
 
+describe("a save killed as its tags are carried over, and tagged before it is settled", () => {
+  type Change = [add: string[], drop: string[]];
+  it.each<[string, Stop, { page?: Change; before?: Change; tags: string[] }]>([
+    ["keeps a tag off that was taken off it", META_REWRITTEN, { page: [[], ["late"]], tags: ["sea", "new"] }],
+    ["keeps a tag that was put on it, and not one the version before it lost", META_REWRITTEN, { page: [["kept"], []], before: [[], ["late"]], tags: ["sea", "kept", "new"] }],
+    ["keeps both changes, and takes the tags its meta.json never got", META_NOT_REWRITTEN, { page: [["kept"], ["new"]], tags: ["sea", "late", "kept"] }],
+  ])("%s", async (_, stop, { page: change, before, tags }) => {
+    const { page: first } = await lib.importHtml(page("2026-05-01", "Kelp, earlier."), { tags: ["sea"] });
+    await saveKilledAt(stop, async () => lib.tag(first.id, ["late"]));
+    rebuildIndex(lib.db, root);
+    if (change) lib.tag(captures()[0]!.id, ...change);
+    if (before) lib.tag(first.id, ...before);
+    reopen();
+    expect(captures()[0]!.tags).toEqual(tags);
+    expect(tagsOnDisk(captures()[0]!)).toEqual(tags);
+    expect(names(/\.tmp-/)).toEqual([]);
+  }, 30_000);
+});
+
 describe("a tag change killed", () => {
   it.each<[string, Stop, { index: string[]; tags: string[] }]>([
     ["before its meta.json is in place", { when: "before", call: "move", path: META }, { index: ["sea"], tags: ["sea"] }],
@@ -209,6 +230,23 @@ describe("a save killed while it is refused as a copy of a page saved meanwhile"
     expect(tagsOnDisk(theirs!)).toEqual(BOTH);
     expect(folders()).toEqual([theirs!.dir]);
     expect(hidden()).toEqual([]);
+  }, 30_000);
+});
+
+describe("a save killed while it is refused as a copy, and the page it is a copy of tagged before it is settled", () => {
+  it.each<[string, Stop, { drop: string; tags: string[] }]>([
+    ["does not give back a tag it had given, before its folder is dropped", { when: "before", call: "move", path: "/\\.deleted-[^/]*$" }, { drop: "new", tags: ["theirs"] }],
+    ["does not give back a tag it had given, before that tag is in the index", META_REWRITTEN, { drop: "new", tags: ["theirs"] }],
+    ["still gives a tag it had not given", META_NOT_REWRITTEN, { drop: "theirs", tags: ["new"] }],
+  ])("%s", async (_, stop, { drop, tags }) => {
+    let theirs: PageRecord | undefined;
+    await saveKilledAt(stop, async () => (theirs = (await lib.importHtml(HTML, { tags: ["theirs"] })).page));
+    lib.tag(theirs!.id, [], [drop]);
+    reopen();
+    expect(captures()).toEqual([expect.objectContaining({ id: theirs!.id, tags })]);
+    expect(tagsOnDisk(theirs!)).toEqual(tags);
+    expect(folders()).toEqual([theirs!.dir]);
+    expect(names(/\.tmp-/)).toEqual([]);
   }, 30_000);
 });
 

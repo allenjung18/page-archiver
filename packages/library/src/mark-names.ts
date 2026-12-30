@@ -1,3 +1,5 @@
+import { randomInt } from "node:crypto";
+
 export type MarkKind = "saving" | "tagging" | "deleting" | "deleted";
 
 export interface Mark {
@@ -18,6 +20,7 @@ const PAGE_ID = new RegExp(`^${ID}$`);
 const PREFIX = "^\\.(saving|tagging|deleting|deleted)-";
 const HAS_PREFIX = new RegExp(PREFIX);
 const MARK = new RegExp(`${PREFIX}(${ID})-(\\d+)$`);
+const STAGED = /^[^/\\]+\.tmp-\d+$/;
 const CARRIED = /^(.+)\.json(?:\.tmp-(\d+))?$/;
 
 export const isPageId = (id: string): boolean => PAGE_ID.test(id);
@@ -26,6 +29,8 @@ export const looksLikeMark = (file: string): boolean => HAS_PREFIX.test(file);
 export const markName = (kind: MarkKind, id: string, stamp: number): string => `.${kind}-${id}-${stamp}`;
 export const carriedName = (mark: string): string => `${mark}.json`;
 export const tempName = (path: string): string => `${path}.tmp-${process.pid}`;
+export const stagedName = (path: string): string => `${path}.tmp-${randomInt(2 ** 47)}`;
+export const isStagedName = (value: unknown): value is string => typeof value === "string" && STAGED.test(value);
 export const isTempName = (file: string): boolean => /\.tmp-\d+$/.test(file);
 export const deletedName = (deleting: string): string => deleting.replace(/^\.deleting-/, ".deleted-");
 

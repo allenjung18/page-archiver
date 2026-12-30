@@ -1,4 +1,4 @@
-import fs, { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, importHtml, META_FILE, MHTML_FILE, newPageId, PDF_FILE, PNG_FILE, READER_FILE } from "@page-archiver/core";
@@ -253,6 +253,46 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(lib.list({ tags: ["new"] }).map(({ id }) => id)).toEqual([v1.id]);
     expect(metaIn(v1).tags).toEqual(["sea", "new"]);
     expect(hidden()).toEqual([]);
+  });
+
+  it("gives the page it is a copy of only what it had not given before, when a tag was put on it since", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    settleWithoutCommit();
+    lib.tag(v1.id, [], ["new"]);
+    writeFileSync(join(root, v2.dir, META_FILE), JSON.stringify({ ...metaIn(v2), tags: [...metaIn(v2).tags, "late"] }));
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "late"] }]);
+  });
+
+  it("gives its tags again when the page it gave them to was deleted and saved anew", async () => {
+    await recapture(["new"], "2026-05-01", undefined, page());
+    settleWithoutCommit();
+    lib.remove(v1.id);
+    const anew = await lib.add(importHtml(page(), { tags: ["anew"] }));
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: anew.id, tags: ["anew", "new"] }]);
+  });
+
+  it.each([
+    ["its tags", { tags: 1, staged: "meta.json.tmp-1" }],
+    ["its temporary name", { tags: ["new"], staged: "../meta.json.tmp-1" }],
+  ])("gives its tags when what its mark says it gave cannot be read: %s", async (_, given) => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    const began = JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object;
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...began, given: { to: v1.id, ...given } }));
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "new"] }]);
+  });
+
+  it("leaves no temporary file in its folder when its mark cannot be written", async () => {
+    const v2 = await recapture();
+    const inTheWay = `${v2.mark}.json.tmp-${process.pid}`;
+    mkdirSync(inTheWay);
+    reopen();
+    expect(readdirSync(join(root, v2.dir)).filter((name) => name.includes(".tmp-"))).toEqual([]);
+    rmSync(inTheWay, { recursive: true });
+    reopen();
+    expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
   });
 
   it.each([
