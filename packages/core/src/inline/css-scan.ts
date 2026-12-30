@@ -81,8 +81,7 @@ export function urlAt(text: string, i: number, fn = functionAt(text, i)): CssRef
 
 function urlTokenAt(text: string, i: number, fn = functionAt(text, i)): { ref: CssRef | null; end: number } | null {
   if (fn?.name !== "url") return null;
-  let k = fn.open + 1;
-  while (isCssSpace(text[k])) k++;
+  let k = skipSpace(text, fn.open + 1);
   const ok = (end: number, raw: string) => {
     const e = Math.min(end, text.length);
     return { ref: { index: i, length: e - i, raw }, end: e };
