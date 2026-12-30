@@ -584,7 +584,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   changed nothing, 500 when something was left half done. A page saved already stays a 409, with the
   text for its tags when they could not be changed or listed.
 - **Writes** (`openLibrary`, `library.ts`; listing and settling saves in `saves.ts`, deletes in `deletes.ts`,
-  finding and erasing the `.saving-*`, `.deleting-*` and `.deleted-*` names in `marks.ts`): `add` writes the folder first (`writeCapture`), then
+  the names of the `.saving-*`, `.deleting-*` and `.deleted-*` files, built and parsed, in `mark-names.ts`,
+  finding and erasing those files in `marks.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (a folder it cannot finish is erased again; an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
   first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder, and for a save or an import

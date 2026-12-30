@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, type Index } from "./db.ts";
 import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { deletedName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { urlKey } from "./versions.ts";
@@ -37,7 +38,7 @@ const listedDir = (db: Database.Database, id: string): string | null => {
 };
 
 function markUnlessListed(db: Database.Database, root: string, name: string, id: string): string | null {
-  const marked = name.replace("deleting", "deleted");
+  const marked = deletedName(name);
   db.exec("BEGIN IMMEDIATE");
   try {
     if (listedDir(db, id)) return null;
@@ -99,7 +100,7 @@ function listAgain(db: Database.Database, root: string, name: string, id: string
   if (listedDir(db, id)) return;
   refuseIfAnother(db, root, name, id);
   const entry = readToSettle(name, () => readCaptureFolder(root, name));
-  if (listedTwin(db, root, entry.meta)) return renameSync(join(root, name), join(root, name.replace("deleting", "deleted")));
+  if (listedTwin(db, root, entry.meta)) return renameSync(join(root, name), join(root, deletedName(name)));
   const dir = captureFolder(entry.meta);
   refuseIfTaken(db, root, dir, name, id);
   indexEntry(db, { ...entry, dir });
@@ -172,7 +173,7 @@ function leftBehind(db: Database.Database, root: string, id: string): string[] {
 }
 
 function unlistPage(db: Database.Database, root: string, id: string, onUndo: (dir: string) => void): { page: PageRecord; trash: string | null } {
-  const trash = `.deleting-${id}-${Date.now()}`;
+  const trash = markName("deleting", id, Date.now());
   let movedFrom: string | null = null;
   db.exec("BEGIN IMMEDIATE");
   try {

@@ -6,6 +6,7 @@ import { openIndex, rebuildIndex, setIndexedTags, type Index, type RebuildReport
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, type Skipped } from "./layout.ts";
+import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMark, eraseMarked, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { listSaved, settleSaves, writeTags } from "./saves.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
@@ -128,7 +129,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const dir = captureFolder(archive.meta);
     const abs = join(root, dir);
     if (existsSync(abs)) throw new Error(`${dir} already exists in the library`);
-    const mark = `.saving-${archive.meta.id}-${process.pid}`;
+    const mark = markName("saving", archive.meta.id, process.pid);
     if (carried) writeCarried(root, mark, { ...carried, lost: [] });
     writeFlushed(join(root, mark), dir);
     let ours = false;

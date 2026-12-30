@@ -6,7 +6,8 @@ import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, LibraryError, readToSettle } from "./errors.ts";
 import { isCaptureDir, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
-import { eraseMark, eraseMarked, eraseOrphans, folderEnding, isRunning, listSaving, markedFolder, readCarried, writeAtomic, writeCarried, type Carried, type Mark } from "./marks.ts";
+import { markName, type Mark } from "./mark-names.ts";
+import { eraseMark, eraseMarked, eraseOrphans, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeAtomic, writeCarried, type Carried } from "./marks.ts";
 import { findPage } from "./search.ts";
 import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
 
@@ -70,7 +71,7 @@ export function writeTags(root: string, page: { id: string; dir: string }, add: 
 const isBusy = (err: unknown): boolean => (err as { code?: string }).code?.startsWith("SQLITE_BUSY") ?? false;
 
 export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): { twin: string | null; tagged: boolean } {
-  const dropped = `.deleted-${meta.id}-${Date.now()}`;
+  const dropped = markName("deleted", meta.id, Date.now());
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
   let passedOn: string | null = null;
   let tagged: string | null = null;
@@ -163,7 +164,7 @@ function oldestFirst(root: string, marks: Mark[]): Mark[] {
 export function settleSaves(db: Database.Database, root: string): Skipped[] {
   let busy: unknown = null;
   eraseOrphans(root);
-  return oldestFirst(root, listSaving(root)).flatMap(({ name, id, pid }) => {
+  return oldestFirst(root, listMarked(root, "saving")).flatMap(({ name, id, stamp: pid }) => {
     try {
       if (busy) throw busy;
       settleSave(db, root, name, id, pid);

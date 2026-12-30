@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
+import { isPageId, looksLikeMark } from "./mark-names.ts";
 import { archiveText, readerText } from "./text.ts";
 
 export const DEFAULT_LIBRARY_DIR = "~/Archive/pages";
@@ -76,7 +77,7 @@ export function listCaptureFolders(root: string): string[] {
 export function isLibrary(root: string): boolean {
   if (!isDir(root)) return false;
   return (
-    readdirSync(root).some((n) => /^(library\.db(-journal|-wal|-shm)?$|\.(deleting|deleted|saving)-)/.test(n)) ||
+    readdirSync(root).some((n) => /^library\.db(-journal|-wal|-shm)?$/.test(n) || looksLikeMark(n)) ||
     listCaptureFolders(root).some((dir) => existsSync(join(root, dir, META_FILE)))
   );
 }
@@ -87,7 +88,7 @@ function checkMeta(value: unknown): PageMeta {
   for (const k of ["id", "url", "title", "capturedAt"] as const) {
     if (typeof m[k] !== "string" || !m[k]) throw new Error(`meta.json has no ${k}`);
   }
-  if (!/^[0-9a-z]{12}$/.test(m.id!)) throw new Error(`meta.json has a malformed id: ${m.id}`);
+  if (!isPageId(m.id!)) throw new Error(`meta.json has a malformed id: ${m.id}`);
   if (!captureDate(new Date(m.capturedAt!))) throw new Error(`meta.json has a malformed capturedAt (or one outside the years 1000 to 9999): ${m.capturedAt}`);
   if (m.tags !== undefined && (!Array.isArray(m.tags) || m.tags.some((t) => typeof t !== "string"))) throw new Error("meta.json tags is not a list of strings");
   return { ...m, tags: m.tags ?? [] } as PageMeta;

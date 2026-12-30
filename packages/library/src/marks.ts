@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isCaptureDir, listCaptureFolders } from "./layout.ts";
+import { carriedName, parseCarried, parseMark, tempName, type Mark, type MarkKind } from "./mark-names.ts";
 
 export interface Carried {
   had: readonly string[];
@@ -13,7 +14,7 @@ export interface Carried {
 export const writeFlushed = (path: string, text: string): void => writeFileSync(path, Buffer.from(text), { flush: true });
 
 export function writeAtomic(path: string, text: string): void {
-  const temp = `${path}.tmp-${process.pid}`;
+  const temp = tempName(path);
   try {
     writeFlushed(temp, text);
     renameSync(temp, path);
@@ -23,12 +24,11 @@ export function writeAtomic(path: string, text: string): void {
   }
 }
 
-export function listMarked(root: string, mark: "deleting" | "deleted"): Array<{ name: string; id: string }> {
-  return readdirSync(root).flatMap((name) => {
-    const [, found, id] = /^\.(deleting|deleted)-([0-9a-z]{12})-\d+$/.exec(name) ?? [];
-    return id && found === mark ? [{ name, id }] : [];
-  });
-}
+export const listMarked = (root: string, kind: MarkKind): Mark[] =>
+  readdirSync(root)
+    .map(parseMark)
+    .filter((mark) => mark !== null)
+    .filter((mark) => mark.kind === kind);
 
 export const eraseMarked = (root: string, name: string): void => rmSync(join(root, name), { recursive: true, force: true });
 
@@ -43,11 +43,11 @@ export function isRunning(pid: number): boolean {
 
 const isTagList = (value: unknown): value is string[] => Array.isArray(value) && value.every((t) => typeof t === "string");
 
-export const writeCarried = (root: string, mark: string, carried: Carried): void => writeAtomic(join(root, `${mark}.json`), JSON.stringify(carried));
+export const writeCarried = (root: string, mark: string, carried: Carried): void => writeAtomic(join(root, carriedName(mark)), JSON.stringify(carried));
 
 export function readCarried(root: string, mark: string): Carried | null {
   try {
-    const { had, own, lost, from, fromLatest } = JSON.parse(readFileSync(join(root, `${mark}.json`), "utf8")) as Record<string, unknown>;
+    const { had, own, lost, from, fromLatest } = JSON.parse(readFileSync(join(root, carriedName(mark)), "utf8")) as Record<string, unknown>;
     return isTagList(had) && isTagList(own) && isTagList(lost) ? { had, own, lost, from: typeof from === "string" ? from : null, fromLatest: fromLatest === true } : null;
   } catch {
     return null;
@@ -55,7 +55,7 @@ export function readCarried(root: string, mark: string): Carried | null {
 }
 
 export function eraseMark(root: string, mark: string): void {
-  eraseMarked(root, `${mark}.json`);
+  eraseMarked(root, carriedName(mark));
   eraseMarked(root, mark);
 }
 
@@ -68,22 +68,8 @@ export function markedFolder(root: string, name: string, id: string): string | n
   return folderEnding(root, id) ?? named;
 }
 
-export interface Mark {
-  file: string;
-  name: string;
-  id: string;
-  pid: number;
-}
-
-export function listSaving(root: string, form = /^(\.saving-([0-9a-z]{12})-(\d+))$/): Mark[] {
-  return readdirSync(root).flatMap((file) => {
-    const [, name, id, pid] = form.exec(file) ?? [];
-    return name && id ? [{ file, name, id, pid: Number(pid) }] : [];
-  });
-}
-
 export function beingWritten(root: string): Set<string | null> {
-  const running = listSaving(root).filter(({ pid }) => isRunning(pid));
+  const running = listMarked(root, "saving").filter(({ stamp: pid }) => isRunning(pid));
   return new Set(
     running.flatMap(({ name, id }) => {
       try {
@@ -96,8 +82,9 @@ export function beingWritten(root: string): Set<string | null> {
 }
 
 export function eraseOrphans(root: string): void {
-  for (const { file, name, pid } of listSaving(root, /^(\.saving-([0-9a-z]{12})-(\d+))\.json(?:\.tmp-\d+)?$/)) {
-    const writer = Number(file.split(".tmp-")[1] ?? pid);
-    if (!existsSync(join(root, name)) && !isRunning(pid) && !isRunning(writer)) eraseMarked(root, file);
+  for (const carried of readdirSync(root).map(parseCarried)) {
+    if (!carried) continue;
+    const { file, mark, writer } = carried;
+    if (!existsSync(join(root, mark.name)) && !isRunning(mark.stamp) && !isRunning(writer)) eraseMarked(root, file);
   }
 }
