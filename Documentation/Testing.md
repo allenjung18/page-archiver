@@ -30,7 +30,8 @@ use (`api.test.ts`); the extension's `ANSWER_TIMEOUT_MS` abort and `credentials:
 (`popup.test.ts`); the 12-character page id's rejection of the biased bytes (`meta.test.ts`, the
 random source fed by hand); a finish event the network tracker never saw start (`settle.test.ts`);
 the id a child frame's element is given, and that it is given before the parent is read
-(`frames.test.ts`); the icon, TrueType, OpenType and AVIF signatures (`datauri.test.ts`). The `ONCLICK`
+(`frames.test.ts`); a page busy for just under the limit each time, which is not cut off
+(`answers.test.ts`); the icon, TrueType, OpenType and AVIF signatures (`datauri.test.ts`). The `ONCLICK`
 cases of `sanitize.test.ts` cannot fail on their own: parse5 lower-cases attribute names first.
 `startServer` is tested on ports below 60000, above it and on any free one (`PORT_CASES`,
 `api.test.ts`), because the server library answers `127.1:<port>` itself on some ports and leaves it
@@ -129,6 +130,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   is as tall as the live page, and `printPdf` keeps a page's backgrounds (read from the PDF's
   drawing operators); what `meta.json` says of a page with no title and no article that redirected to
   another host, or left for `about:blank`.
+- **`looping.spec.ts`**: a page whose script loops for ever, at six moments of a capture, ends it with
+  one plain error, no folder and no open page; one that starts to loop as its picture is made loses only
+  the picture.
 - **`library.spec.ts`**: every capture fixture saved with `pa save` and the SingleFile saves
   brought in with `pa import`, then search, a rebuilt index, versions, tags and `pa open`. Every
   command names its library and `PA_LIBRARY` points there too, so no test reaches

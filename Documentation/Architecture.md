@@ -40,6 +40,13 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 to 4), `takeSnapshot` (5), `buildArchive` (6 and 7), `makeExtras` (8) and `describeCapture`, which
 fills in `meta.json`'s fields. Then it writes the files (9).
 
+Steps 2 to 7 run inside `whileAnswering` (`answers.ts`), which asks the page for an answer again
+`ASK_AGAIN_MS` (1 s) after each one. When a script keeps the page from answering for
+`PAGE_DEADLINE_MS` (60 s) at a stretch, the capture fails with `STOPPED`, writes nothing and closes the
+browser; a page that is only slow answers in between, so it is never cut off. A frame in the page's own process stops the
+page too. A page that does not load in time fails with `STOPPED` too when it also gives no answer within
+`FRAME_DEADLINE_MS`. The extras (8) have limits of their own and cost only the copy.
+
 1. **Launch.** `openBrowser` (`browser.ts`): Chromium at `VIEWPORT` 1280x900, device scale 1,
    `bypassCSP: true` (`contextOptions`) so the serializer runs on pages with a strict CSP. A
    `profileDir` gives a persistent, signed-in profile (`launchPersistentContext`); a `browser`
@@ -56,7 +63,8 @@ fills in `meta.json`'s fields. Then it writes the files (9).
    *reject* button is listed before its *accept* button). A child frame that does not answer
    (`answers.ts`), such as a `loading="lazy"` one far down the page or one whose server never
    replies, is waited for `FRAME_DEADLINE_MS` (5 s), all the frames at the same time, and then
-   passed over at once in this step and the next two until it does answer; the MHTML copy, the
+   passed over at once in this step and the next two until it does answer (one that goes silent while its buttons or its videos are
+   worked on is given up after the same time, `inFrame`); the MHTML copy, the
    screenshot and the PDF (step 8) each wait for it again and are dropped. Then a scroll to the bottom in
    viewport steps (at most `MAX_SCROLL_STEPS`, 60), idle again, back to the top,
    `document.fonts.ready` (at most `FONTS_CAP_MS`, 5 s: a web font that starts loading after

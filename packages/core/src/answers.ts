@@ -1,8 +1,15 @@
 import type { Frame, Page } from "playwright";
-import { MASK_DEADLINE_MS, SHOT_DEADLINES } from "./extras/shot.ts";
+import { MASK_DEADLINE_MS, SHOT_DEADLINES, STALLED } from "./extras/shot.ts";
 
 export const FRAME_DEADLINE_MS = MASK_DEADLINE_MS;
 export const SNAPSHOT_DEADLINE_MS = MASK_DEADLINE_MS * SHOT_DEADLINES;
+export const PAGE_DEADLINE_MS = SNAPSHOT_DEADLINE_MS;
+export const ASK_AGAIN_MS = 1000;
+export const STOPPED = `${STALLED}: one of its scripts may be running without end`;
+
+interface Answering {
+  evaluate(script: string): Promise<unknown>;
+}
 
 const silent = new WeakSet<object>();
 
@@ -12,7 +19,7 @@ export function inTime<T>(work: Promise<T>, deadlineMs: number): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-export async function answers(frame: { evaluate(script: string): Promise<unknown> }): Promise<boolean> {
+export async function answers(frame: Answering): Promise<boolean> {
   if (silent.has(frame)) return false;
   const reply = frame.evaluate("0").then(
     () => true,
@@ -24,6 +31,31 @@ export async function answers(frame: { evaluate(script: string): Promise<unknown
     void reply.then(() => silent.delete(frame));
   }
   return answered;
+}
+
+export function whileAnswering<T>(frame: Answering, work: () => Promise<T>, deadlineMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let over = false;
+  const lost = new Promise<never>((_, reject) => {
+    const ask = () => {
+      const reply = frame.evaluate("0").catch(() => undefined);
+      inTime(reply, deadlineMs).then(
+        () => {
+          if (!over) timer = setTimeout(ask, ASK_AGAIN_MS);
+        },
+        () => reject(new Error(STOPPED)),
+      );
+    };
+    ask();
+  });
+  return Promise.race([work(), lost]).finally(() => {
+    over = true;
+    clearTimeout(timer);
+  });
+}
+
+export function inFrame<T>(page: Page, frame: Frame, work: () => Promise<T>): Promise<T> {
+  return frame === page.mainFrame() ? work() : whileAnswering(frame, work, FRAME_DEADLINE_MS);
 }
 
 export async function* answeringFrames(page: Page): AsyncGenerator<Frame> {

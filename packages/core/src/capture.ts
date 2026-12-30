@@ -3,7 +3,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Snapshot } from "@page-archiver/serializer";
-import type { APIRequestContext, BrowserContext, Frame, Page } from "playwright";
+import type { APIRequestContext, Frame, Page } from "playwright";
+import { answers, PAGE_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
 import { TOOL_NAME, TOOL_VERSION } from "./archive.ts";
 import { assemble, type Assembled } from "./assemble.ts";
 import { openBrowser, type BrowserOptions } from "./browser.ts";
@@ -140,13 +141,14 @@ interface Copies extends Pick<Archive, "reader" | "mhtml" | "png" | "pdf"> {
   warnings: string[];
 }
 
-async function openAndSettle(context: BrowserContext, url: string, opts: CaptureOptions): Promise<Loaded> {
-  const page = await context.newPage();
+async function openAndSettle(page: Page, url: string, opts: CaptureOptions): Promise<Loaded> {
   const recorder = createRecorder(page, { resourceCap: opts.resourceCap, totalCap: opts.totalCap });
   const network = trackNetwork(page);
   const warnings: string[] = [];
 
-  const response = await page.goto(url, { waitUntil: "load", timeout: opts.timeoutMs ?? 60_000 });
+  const response = await page.goto(url, { waitUntil: "load", timeout: opts.timeoutMs ?? 60_000 }).catch(async (err: unknown) => {
+    throw (await answers(page.mainFrame())) ? err : new Error(STOPPED);
+  });
   if (!response) warnings.push("navigation returned no response");
   else if (response.status() >= 400) warnings.push(`the page answered HTTP ${response.status()}`);
   warnings.push(...(await settle(page, network, opts)));
@@ -232,7 +234,7 @@ function describeCapture(built: Built, snap: Snapshot, { reader, mhtml, png, pdf
   return meta;
 }
 
-export async function capture(url: string, opts: CaptureOptions = {}): Promise<Archive> {
+export async function capture(url: string, opts: CaptureOptions = {}, pageDeadlineMs = PAGE_DEADLINE_MS): Promise<Archive> {
   const sourceUrl = pageUrl(url, opts.server).href;
   if (opts.outDir && opts.outFile) throw new Error("capture takes outDir or outFile, not both");
   const bundle = serializerBundle();
@@ -240,11 +242,15 @@ export async function capture(url: string, opts: CaptureOptions = {}): Promise<A
 
   const session = await openBrowser(opts);
   try {
-    const loaded = await openAndSettle(session.context, sourceUrl, opts);
-    const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
-    const tree = await takeSnapshot(loaded, bundle, opts);
-    const built = await buildArchive(loaded, tree, taken, opts);
-    const copies = await makeExtras(loaded.page, bundle, built.html, tree.snap, taken, opts);
+    const page = await session.context.newPage();
+    const readPage = async () => {
+      const loaded = await openAndSettle(page, sourceUrl, opts);
+      const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
+      const tree = await takeSnapshot(loaded, bundle, opts);
+      return { taken, tree, built: await buildArchive(loaded, tree, taken, opts) };
+    };
+    const { taken, tree, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
+    const copies = await makeExtras(page, bundle, built.html, tree.snap, taken, opts);
     const meta = describeCapture(built, tree.snap, copies, taken, opts);
 
     const { warnings, ...extras } = copies;

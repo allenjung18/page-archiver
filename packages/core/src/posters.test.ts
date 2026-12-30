@@ -29,3 +29,20 @@ it("passes over a frame that stops answering while its videos load, but waits fo
   expect(await done).toBe(0);
   expect(seen).toEqual(["main", "last"]);
 });
+
+it("passes over a frame that stops answering between its videos", async () => {
+  vi.useFakeTimers();
+  const seen: string[] = [];
+  let silent = false;
+  const never = () => new Promise<never>(() => undefined);
+  const stuck = {
+    isDetached: () => false,
+    evaluate: () => (silent ? never() : Promise.resolve(0)),
+    locator: () => ({ evaluateAll: async () => 1, nth: () => ({ isVisible: () => ((silent = true), never()) }) }),
+  } as unknown as Frame;
+  const last = frame(Promise.resolve(1), () => seen.push("last"));
+  const done = capturePosterFrames({ frames: () => [stuck, last], mainFrame: () => null } as unknown as Page, () => undefined);
+  await vi.advanceTimersByTimeAsync(3 * FRAME_DEADLINE_MS);
+  expect(await done).toBe(0);
+  expect(seen).toEqual(["last"]);
+});

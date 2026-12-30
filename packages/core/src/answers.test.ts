@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answeringFrames, answers, FRAME_DEADLINE_MS } from "./answers.ts";
+import { answeringFrames, answers, FRAME_DEADLINE_MS, STOPPED, whileAnswering } from "./answers.ts";
 
 const never = () => new Promise<unknown>(() => undefined);
 
@@ -31,6 +31,42 @@ describe("answers", () => {
   it("counts a refusal as an answer, and leaves no timer behind", async () => {
     expect(await answers({ evaluate: () => Promise.reject(new Error("Execution context was destroyed")) })).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("whileAnswering", () => {
+  const LIMIT = 3000;
+
+  it.each([
+    ["answers", async () => 0],
+    ["refuses", () => Promise.reject(new Error("Execution context was destroyed"))],
+    ["is busy for less than the limit each time", () => new Promise((resolve) => setTimeout(resolve, LIMIT - 1))],
+  ])("lets work go on for as long as the page %s", async (_, evaluate) => {
+    const work = () => new Promise((resolve) => setTimeout(() => resolve("done"), 20 * LIMIT));
+    const result = whileAnswering({ evaluate }, work, LIMIT);
+    await vi.advanceTimersByTimeAsync(20 * LIMIT);
+    expect(await result).toBe("done");
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves no timer behind when the work ends between two questions", async () => {
+    const result = whileAnswering({ evaluate: async () => 0 }, () => new Promise((resolve) => setTimeout(resolve, 10)), LIMIT);
+    await vi.advanceTimersByTimeAsync(10);
+    await result;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives up once the page has been silent for the limit", async () => {
+    let evaluate: () => Promise<unknown> = async () => 0;
+    const failed = vi.fn();
+    void whileAnswering({ evaluate: () => evaluate() }, never, LIMIT).catch(failed);
+    await vi.advanceTimersByTimeAsync(5 * LIMIT);
+    evaluate = never;
+    await vi.advanceTimersByTimeAsync(LIMIT - 1);
+    expect(failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    expect(failed).toHaveBeenCalledWith(new Error(STOPPED));
   });
 });
 

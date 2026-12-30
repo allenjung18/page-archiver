@@ -1,5 +1,5 @@
-import type { Page } from "playwright";
-import { answeringFrames } from "./answers.ts";
+import type { Frame, Page } from "playwright";
+import { answeringFrames, inFrame } from "./answers.ts";
 
 export const DEFAULT_DISMISS_SELECTORS: readonly string[] = [
   "#onetrust-reject-all-handler",
@@ -31,21 +31,26 @@ export const DEFAULT_DISMISS_SELECTORS: readonly string[] = [
 
 const AFTER_CLICK_MS = 400;
 
+async function dismissIn(frame: Frame, selectors: readonly string[]): Promise<string | undefined> {
+  for (const selector of selectors) {
+    try {
+      const target = frame.locator(selector).first();
+      if (!(await target.isVisible())) continue;
+      await target.click({ timeout: 2_000 });
+      await frame.page().waitForTimeout(AFTER_CLICK_MS);
+      return selector;
+    } catch {
+      // a default that is not there, or went away while clicked, is not a problem
+    }
+  }
+  return undefined;
+}
+
 export async function dismissConsent(page: Page, selectors: readonly string[] = DEFAULT_DISMISS_SELECTORS): Promise<string[]> {
   const clicked: string[] = [];
   for await (const frame of answeringFrames(page)) {
-    for (const selector of selectors) {
-      try {
-        const target = frame.locator(selector).first();
-        if (!(await target.isVisible())) continue;
-        await target.click({ timeout: 2_000 });
-        clicked.push(selector);
-        await page.waitForTimeout(AFTER_CLICK_MS);
-        break;
-      } catch {
-        // a default that is not there, or went away while clicked, is not a problem
-      }
-    }
+    const selector = await inFrame(page, frame, () => dismissIn(frame, selectors)).catch(() => undefined);
+    if (selector) clicked.push(selector);
   }
   return clicked;
 }

@@ -171,6 +171,9 @@ What the serializer freezes from the live page, not the HTML source:
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
   So is a frame that does not answer within five seconds, such as a `loading="lazy"` one the page
   never came to load, and one whose copy takes more than a minute.
+- **A page that stops answering**: when a script on the page runs without end, the capture stops after
+  about a minute with an error, and nothing is saved. If that happens only while a picture, the PDF or the
+  MHTML copy is made, that copy is left out with a warning and the rest is saved.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one
   source file the browser fetched.
 
