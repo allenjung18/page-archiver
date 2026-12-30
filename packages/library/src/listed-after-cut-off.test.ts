@@ -233,6 +233,19 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(hidden()).toEqual([]);
   });
 
+  it("gives its own tags to the page it is a copy of when only the index still has them there", async () => {
+    lib.tag(v1.id, ["new"]);
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    expect(() => lib.tag(v1.id, [], ["sea", "new"])).toThrow("tags saved, but not indexed");
+    lib.db.exec("DROP TRIGGER no_tags");
+    expect({ meta: metaIn(v1).tags, index: lib.get(v1.id).tags }).toEqual({ meta: [], index: ["sea", "new"] });
+    reopen();
+    expect({ meta: metaIn(v1).tags, index: lib.get(v1.id).tags }).toEqual({ meta: ["new"], index: ["new"] });
+    expect(existsSync(join(root, v2.dir))).toBe(false);
+    expect(hidden()).toEqual([]);
+  });
+
   it("gives its own tags to the page it is a copy of when the first settle could not be committed", async () => {
     await recapture(["new"], "2026-05-01", undefined, page());
     settleWithoutCommit();

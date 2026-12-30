@@ -90,7 +90,8 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     if (carried) {
       const own = normalizeTags(changesSince(readMeta(root, dir), carried).own);
       const page = findPage(db, twin);
-      if (own.some((t) => !page.tags.includes(t))) {
+      const written = tagsNow(db, root, twin);
+      if (own.some((t) => !page.tags.includes(t) || !written.includes(t))) {
         passedOn = twin;
         setIndexedTags(db, twin, writeTags(root, page, own));
         return null;
