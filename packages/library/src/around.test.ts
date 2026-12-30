@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { importHtml, serializeMeta } from "@page-archiver/core";
@@ -94,7 +94,7 @@ describe("libraryAround", () => {
 describe("a library whose index is gone", () => {
   it.each<[string, () => void]>([
     ["a page whose meta.json is damaged", damageMeta],
-    ["a page whose meta.json is gone", () => (rmSync(join(root, listed, "meta.json")), writeFileSync(join(root, listed, "archive.html"), ""))],
+    ["a page whose folder was renamed", () => renameSync(join(root, listed), join(root, dirname(listed), `other-${meta.id}`))],
     ["a year that cannot be listed", () => (rmSync(join(root, "2026"), { recursive: true }), hideYear())],
     ["the mark of a save", () => (rmSync(join(root, "2026"), { recursive: true }), writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""))],
     ["the index's own journal", () => (rmSync(join(root, "2026"), { recursive: true }), writeFileSync(join(root, `${DB_FILE}-wal`), ""))],
@@ -111,6 +111,17 @@ describe("a library whose index is gone", () => {
     expect(libraryAround(join(root, "sub"))).toBeNull();
     expect(libraryKeeping(join(root, "notes.html"))).toBeNull();
     expect(libraryKeeping(join(root, "2026/01/kelp/archive.html"))).toBe(root);
+  });
+
+  it.each([
+    ["an archive of the user's own, though its folder ends like a page's", "2026/01/my-photographer/archive.html"],
+    ["a meta.json that is not a capture's, in a folder without a page's name", "2026/01/trip/meta.json"],
+    ["a hidden name that only begins like a mark", ".deleted-files/notes.html"],
+  ])("is not made by %s", (_, file) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), "{");
+    expect(libraryAround(join(root, "sub"))).toBeNull();
+    expect(libraryKeeping(join(root, file))).toBeNull();
   });
 
   it("is not seen in a folder that is not there yet", () => {

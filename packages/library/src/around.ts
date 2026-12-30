@@ -2,8 +2,8 @@ import { existsSync, readdirSync, readlinkSync, realpathSync, statSync } from "n
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { CAPTURE_FILES, META_FILE } from "@page-archiver/core";
 import { isIndexFile, mayBeIndex } from "./index-file.ts";
-import { captureFolder, DB_FILE, isCaptureDir, listCaptureFolders, readMeta } from "./layout.ts";
-import { isPageId, looksLikeMark, parseMark } from "./mark-names.ts";
+import { DB_FILE, isCaptureDir, listCaptureFolders, readMeta } from "./layout.ts";
+import { isPageId, parseMark } from "./mark-names.ts";
 
 const MOST_LINKS = 40;
 
@@ -14,9 +14,9 @@ const holdsRemains = (root: string, dir: string): boolean =>
 
 function isListed(root: string, dir: string): boolean {
   try {
-    return captureFolder(readMeta(root, dir)) === dir;
+    return dir.toLowerCase().endsWith(`-${readMeta(root, dir).id}`);
   } catch {
-    return holdsRemains(root, dir);
+    return isNamedAsPage(dir) && existsSync(join(root, dir, META_FILE));
   }
 }
 
@@ -31,7 +31,7 @@ function listsPages(root: string, whenHidden = false): boolean {
     return whenHidden && isDenied(err);
   }
   try {
-    return names.some(looksLikeMark) || listCaptureFolders(root).some((dir) => isListed(root, dir));
+    return names.some((name) => parseMark(name) !== null) || listCaptureFolders(root).some((dir) => isListed(root, dir));
   } catch {
     return true;
   }
