@@ -36,6 +36,11 @@ cases of `sanitize.test.ts` cannot fail on their own: parse5 lower-cases attribu
 `api.test.ts`), because the server library answers `127.1:<port>` itself on some ports and leaves it
 to the app's own `Host` check on the others.
 
+`killed-save.test.ts` (`packages/library/src/`) kills real saves. It starts `test/killed-save/child.ts`, a
+process of its own that imports a page through `openLibrary` and stops itself before or after a named
+write, move or erase on the disk (`Stop`), sends it SIGKILL there, checks what is on the disk, and opens
+the library again.
+
 ## The fixture server (`fixtures/server.ts`)
 
 Two origins on `HOST` (`127.0.0.1`): the pages on `DEFAULT_PAGES_PORT` (47310) and the assets

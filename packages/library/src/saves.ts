@@ -71,6 +71,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   const dropped = `.deleted-${meta.id}-${Date.now()}`;
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
   let passedOn = false;
+  let untaggable = false;
   const list = db.transaction(() => {
     passedOn = false;
     const twin = listedTwin(db, root, meta);
@@ -83,13 +84,18 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       else delete meta.versionOf;
       return null;
     }
-    const carried = saver !== "here" && existsSync(join(root, dir, META_FILE)) ? readCarried(root, mark) : null;
+    const carried = !untaggable && existsSync(join(root, dir, META_FILE)) ? readCarried(root, mark) : null;
     if (carried) {
       const own = normalizeTags(changesSince(readMeta(root, dir), carried).own);
       const page = findPage(db, twin);
       if (own.some((t) => !page.tags.includes(t))) {
-        setIndexedTags(db, twin, writeTags(root, page, own));
         passedOn = true;
+        try {
+          setIndexedTags(db, twin, writeTags(root, page, own));
+        } catch (err) {
+          if (saver !== "here") throw err;
+          untaggable = true;
+        }
         return null;
       }
     }
