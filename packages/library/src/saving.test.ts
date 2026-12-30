@@ -1128,8 +1128,12 @@ describe("the same page imported twice at once", () => {
     expect(lib.get(saved.id).tags).toEqual(["own"]);
   });
 
-  it("keeps its folder and its tags for the next open when the index stays busy", async () => {
+  it.each([
+    ["", 0o755],
+    [" and the page it is a copy of cannot be tagged", 0o555],
+  ])("keeps its folder and its tags for the next open when the index stays busy%s", async (_, mode) => {
     const { page: saved } = await lib.importHtml(page());
+    chmodSync(join(root, saved.dir), mode);
     const reader = new Database(join(root, DB_FILE));
     const rows = reader.prepare("SELECT id FROM pages").iterate();
     lib.close();
@@ -1145,6 +1149,7 @@ describe("the same page imported twice at once", () => {
     } finally {
       rows.return!();
       reader.close();
+      chmodSync(join(root, saved.dir), 0o755);
     }
     reopen();
     expect(lib.list({ tags: ["own"], allVersions: true }).map(({ id }) => id)).toEqual([saved.id]);

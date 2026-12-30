@@ -107,6 +107,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       if (passedOn) tagged = passedOn;
       return twin;
     } catch (err) {
+      if (existsSync(join(root, dropped))) renameSync(join(root, dropped), join(root, dir));
       if (saver !== "here" || !passedOn || isBusy(err)) throw err;
       untaggable = true;
       return null;
