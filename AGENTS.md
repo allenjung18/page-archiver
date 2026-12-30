@@ -30,9 +30,9 @@ saves in a local, searchable library. Start here, then read only the part you ne
 - Source files import only in these directions (a test may also use core), and between packages
   only by package name (`@page-archiver/core`), never by a path into another package's `src/`.
 - The reader UI imports only types from library and server: it runs in a browser.
-- Imports go one way: serializer, core, library, server, cli. `eslint.config.js` holds the table and
-  these rules, and limits package source to 400 lines a file and 80 a function, blank lines and
-  comments counted (tests and test kits are outside); each exception is listed there with its ceiling.
+- `eslint.config.js` holds the table (lowest package first) and these rules, and limits package
+  source to 400 lines a file and 80 a function, blank lines and comments counted (tests and test kits
+  are outside); each exception is listed there with its ceiling.
 - What `portable.ts` exports is bundled into a service worker: no Playwright, and nothing from
   Node but `node:crypto`, which the extension's build replaces.
 - `fixtures/`: test pages and their server; `test/`: end-to-end, oracle and smoke runs, and

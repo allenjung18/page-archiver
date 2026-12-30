@@ -62,7 +62,7 @@ const testsMayAlsoUse = (allowed) => [...new Set([...allowed.filter((other) => o
 
 function readerUiLimits() {
   const message = "the reader UI runs in a browser: only types from library and server";
-  const typesOnly = [byPackageName(["library", "server"]), "^(\\./)*\\.\\./\\.\\./(.*/)?src/"];
+  const typesOnly = [byPackageName(["library", "server"]), "^(\\./)*\\.\\./\\.\\./(.*/)?(src|dist)(/|$)"];
   const never = byPackageName(["core"]);
   return {
     "@typescript-eslint/no-restricted-imports": [
@@ -73,7 +73,9 @@ function readerUiLimits() {
       "error",
       ...importRules("server", mayImport.server).selectors,
       ...dynamicAndTypeImports([...typesOnly, never], message, dynamic),
+      ...dynamicAndTypeImports([never], message, [typeQuery]),
     ],
+    "@typescript-eslint/no-import-type-side-effects": "error",
   };
 }
 
