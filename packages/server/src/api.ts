@@ -132,6 +132,8 @@ function failureAnswer(message: string): string {
   return notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}`;
 }
 
+const withoutPort80 = (host: string): string => host.replace(/:80$/, "");
+
 export function createApp(opts: AppOptions): Hono {
   const { library: lib, token } = opts;
   const uiDir = opts.uiDir ?? DEFAULT_UI_DIR;
@@ -157,9 +159,10 @@ export function createApp(opts: AppOptions): Hono {
   app.use("*", async (c, next) => {
     const host = c.req.header("host");
     const urlHost = new URL(c.req.url).host;
-    if (!opts.hosts.has(urlHost) || (host !== undefined && !opts.hosts.has(host))) {
-      const own = [...opts.hosts][0];
-      return c.json({ error: `not this server's host: ${host ?? urlHost}${own ? `; open http://${own}/` : ""}` }, 403);
+    const own = new Set([...opts.hosts].map(withoutPort80));
+    if (!own.has(withoutPort80(urlHost)) || (host !== undefined && !own.has(withoutPort80(host)))) {
+      const [first] = own;
+      return c.json({ error: `not this server's host: ${host ?? urlHost}${first ? `; open http://${first}/` : ""}` }, 403);
     }
     await next();
   });

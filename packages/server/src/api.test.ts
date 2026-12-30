@@ -446,6 +446,18 @@ describe("the host check", () => {
   it("answers a request naming its own address", async () => {
     expect((await app.request(`${ORIGIN}/api/pages`, { headers: { host: HOST } })).status).toBe(200);
   });
+
+  it.each([
+    ["127.0.0.1", 200],
+    ["127.0.0.1:80", 200],
+    ["127.0.0.1:8080", 403],
+    ["evil.example", 403],
+    ["evil.example:80", 403],
+  ])("on port 80, answers a request to %s with %i", async (host, status) => {
+    const onPort80 = createApp({ library: lib, token: TOKEN, hosts: new Set(["127.0.0.1:80"]), uiDir });
+    expect((await onPort80.request("http://127.0.0.1/api/pages", { headers: { host } })).status).toBe(status);
+    expect((await onPort80.request(`http://${host}/api/pages`)).status).toBe(status);
+  });
 });
 
 describe("the UI", () => {
