@@ -117,9 +117,11 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    sheets are not fetched from the live site when the file is opened from disk.
    `withoutSecretValues` (`set-aside.ts`) first takes out the values of its secret fields, those in a
    `srcdoc` or a `<template>` inside it too, by the rule the live page is judged by ("State", below);
-   a `srcdoc` that does not settle while it is cleaned is dropped, and the warning says so. One too deep,
+   a `srcdoc` that does not settle while it is cleaned, or whose labels are too long to read, is dropped,
+   and the warning says so. A `srcdoc` that shows nothing (on another element, or set aside by an earlier
+   save) is cleaned the same way (`cleanUnusedSrcdoc`). An `<iframe>` too deep,
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
-   (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one.
+   (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one that was kept.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
    `finishArchive` (`finish.ts`): `stamp`, the last cleaning ("Sanitizing", below) and
    `finalizeStamp` (`stamp.ts`).
@@ -425,7 +427,7 @@ inlined or set aside with the rest of the document (`inlineAnimation`, above).
 One pass is not enough: some markup (a table inside MathML, for one) parses to one tree,
 and what that tree is written as parses to another, in which text has become an element with its
 handler. `sanitizeUntilStable` therefore parses, runs `sanitizeDocument` and writes again, until a
-pass gives back the text it was given. It runs twice. First on what came in (each frame's snapshot,
+pass gives back the text it was given. It runs twice (and on a `srcdoc` set aside, "Assemble" above). First on what came in (each frame's snapshot,
 an imported file, a sprite), so that the inlining and the removal of passwords see every element that will be
 there. Then in `finishArchive` (`finish.ts`), the last step of both, on the stamped document as it
 is written: that text is the archive, and only the digits of its hash are filled in after. A frame's `srcdoc` is parsed and cleaned in every pass, so it has to

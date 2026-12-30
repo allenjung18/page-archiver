@@ -1,6 +1,9 @@
 import { FIELD_TAGS, holdsSecretValue, isCustomTag, type Markup } from "@page-archiver/serializer";
-import { allElements, detach, elementsOfTree, getAttr, hasAttr, isElement, isHtml, removeAttr, setText, textOf, type ChildNode, type Element, type ParentNode } from "./dom.ts";
-import { sanitizeUntilStable, UnsettledHtmlError } from "./sanitize.ts";
+import { allElements, detach, elementsOfTree, getAttr, hasAttr, isElement, isHtml, parseDocument, removeAttr, serializeDocument, setAttr, setText, textOf, type ChildNode, type Element, type ParentNode } from "./dom.ts";
+import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
+import { sanitizeDocument, sanitizeUntilStable, UnsettledHtmlError } from "./sanitize.ts";
+
+export const SET_ASIDE_SRCDOC = `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`;
 
 const LABELABLE = new Set(["button", "meter", "output", "progress", "select", "textarea"]);
 
@@ -44,44 +47,70 @@ function labelAround(el: Element): Element[] {
   return [];
 }
 
-function parsedMarkup(): Markup<ParentNode | ChildNode, Element> {
-  const scopes = new Map<ParentNode, Scope>();
-  const scope = (el: Element): Scope => {
-    const root = rootOf(el);
-    const known = scopes.get(root) ?? scopeOf(root);
-    scopes.set(root, known);
-    return known;
-  };
+function parsedMarkup(root: ParentNode): Markup<ParentNode | ChildNode, Element> {
+  const { ids, labels } = scopeOf(root);
   return {
     attribute: getAttr,
-    labels: (field) => (isCustomTag(field.tagName) ? [...labelAround(field), ...(scope(field).labels.get(getAttr(field, "id") ?? "") ?? [])] : (scope(field).labels.get(field) ?? [])),
+    labels: (field) => (isCustomTag(field.tagName) ? [...labelAround(field), ...(labels.get(getAttr(field, "id") ?? "") ?? [])] : (labels.get(field) ?? [])),
     labelledBy: (field) => [getAttr(field, "aria-labelledby")],
-    byId: (field, id) => scope(field).ids.get(id) ?? null,
+    byId: (_field, id) => ids.get(id) ?? null,
     children: (node) => ("childNodes" in node ? node.childNodes : []),
     text: (node) => (node.nodeName === "#text" && "value" in node ? node.value : null),
     tag: (node) => ("tagName" in node ? node.tagName : null),
+    texts: new Map(),
   };
 }
 
-function clearSecret(el: Element, markup: Markup<ParentNode | ChildNode, Element>): void {
+function secretsOf(el: Element, markup: Markup<ParentNode | ChildNode, Element>): { text: boolean } | null {
   const tag = el.tagName;
   const isField = FIELD_TAGS.has(tag) && isHtml(el);
-  if (!isField && !(isCustomTag(tag) && hasAttr(el, "value"))) return;
-  const values = [getAttr(el, "value") ?? "", tag === "textarea" ? textOf(el) : ""];
-  if (!values.some((value) => holdsSecretValue(markup, el, tag, () => value))) return;
+  if (!isField && !(isCustomTag(tag) && hasAttr(el, "value"))) return null;
+  const text = tag === "textarea" && holdsSecretValue(markup, el, tag, () => textOf(el));
+  const value = text || holdsSecretValue(markup, el, tag, () => getAttr(el, "value") ?? "");
+  return value ? { text } : null;
+}
+
+function clearSecret(el: Element, { text }: { text: boolean }): void {
   removeAttr(el, "value");
-  if (tag === "textarea") setText(el, "");
-  if (tag !== "select") return;
-  for (const option of allElements(el)) removeAttr(option, "selected");
-  for (const node of [...el.childNodes]) if (!isElement(node)) detach(node);
+  if (text) setText(el, "");
+  if (el.tagName !== "select") return;
+  const inside = allElements(el);
+  for (const option of inside) removeAttr(option, "selected");
+  for (const list of [el, ...inside.filter((child) => child.tagName === "optgroup")]) {
+    for (const node of [...list.childNodes]) if (!isElement(node)) detach(node);
+  }
+}
+
+function secretCleaner(): (el: Element) => void {
+  const judged = new Map<ParentNode, Map<Element, { text: boolean }>>();
+  const judge = (root: ParentNode): Map<Element, { text: boolean }> => {
+    const markup = parsedMarkup(root);
+    const secrets = new Map<Element, { text: boolean }>();
+    for (const el of elementsOfTree(root)) {
+      const found = secretsOf(el, markup);
+      if (found) secrets.set(el, found);
+    }
+    judged.set(root, secrets);
+    return secrets;
+  };
+  const clean = (el: Element): void => {
+    const root = rootOf(el);
+    const secrets = (judged.get(root) ?? judge(root)).get(el);
+    if (secrets) clearSecret(el, secrets);
+    const kept = getAttr(el, SET_ASIDE_SRCDOC);
+    if (kept === null) return;
+    const inner = parseDocument(kept);
+    sanitizeDocument(inner, clean);
+    setAttr(el, SET_ASIDE_SRCDOC, serializeDocument(inner));
+  };
+  return clean;
 }
 
 export function withoutSecretValues(srcdoc: string): string | null {
-  const markup = parsedMarkup();
   try {
-    return sanitizeUntilStable(srcdoc, (el) => clearSecret(el, markup)).html;
+    return sanitizeUntilStable(srcdoc, secretCleaner()).html;
   } catch (err) {
-    if (err instanceof UnsettledHtmlError) return null;
+    if (err instanceof UnsettledHtmlError || err instanceof RangeError) return null;
     throw err;
   }
 }

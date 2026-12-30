@@ -1,16 +1,15 @@
 import { TOOL_VERSION } from "./archive.ts";
 import { utf8Length } from "./bytes.ts";
-import { allElements, getAttr, removeAttr, serializeDocument, setAttr, type Document } from "./dom.ts";
+import { allElements, getAttr, removeAttr, serializeDocument, setAttr, type Document, type Element } from "./dom.ts";
 import { finishArchive } from "./finish.ts";
 import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
 import { createFontFilter } from "./inline/fonts.ts";
 import { inlineDocument } from "./inline/html.ts";
-import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { setRemoteAside } from "./inline/remote.ts";
 import { matchTopLayer } from "./inline/top-layer.ts";
 import type { Resolver } from "./resources.ts";
 import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
-import { withoutSecretValues } from "./set-aside.ts";
+import { SET_ASIDE_SRCDOC, withoutSecretValues } from "./set-aside.ts";
 import { canonicalUrl } from "./stamp.ts";
 import { dropCredentials } from "./page-url.ts";
 import { sizeWarning, summarizeWarnings } from "./warnings.ts";
@@ -37,6 +36,7 @@ export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Prom
   for (const el of allElements(doc)) {
     const id = getAttr(el, FRAME_ATTRIBUTE);
     if (id !== null) removeAttr(el, FRAME_ATTRIBUTE);
+    cleanUnusedSrcdoc(el, ctx.warn);
     if (el.tagName !== "iframe" && el.tagName !== "frame") continue;
     const child = id ? capture.children.get(id) : undefined;
     if (child && el.tagName === "iframe") {
@@ -54,7 +54,7 @@ export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Prom
     const kept = srcdoc === null ? null : withoutSecretValues(srcdoc);
     const dropped = srcdoc !== null && kept === null;
     if (srcdoc !== null) removeAttr(el, "srcdoc");
-    if (kept !== null) setAttr(el, UNFETCHED_ATTRIBUTE_PREFIX + "srcdoc", kept);
+    if (kept !== null) setAttr(el, SET_ASIDE_SRCDOC, kept);
     if (live) removeAttr(el, "src");
     if (dropped || (child !== null && (live || srcdoc !== null))) {
       const reason = el.tagName === "frame" ? "<frame> is not supported" : live && child !== null ? "not loaded by the page" : "not captured";
@@ -63,6 +63,19 @@ export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Prom
     }
   }
   return doc;
+}
+
+function cleanUnusedSrcdoc(el: Element, warn: BuildContext["warn"]): void {
+  for (const name of el.tagName === "iframe" ? [SET_ASIDE_SRCDOC] : [SET_ASIDE_SRCDOC, "srcdoc"]) {
+    const markup = getAttr(el, name);
+    if (markup === null) continue;
+    const kept = withoutSecretValues(markup);
+    if (kept !== null) setAttr(el, name, kept);
+    else {
+      removeAttr(el, name);
+      warn(`${el.tagName} ${name}: dropped because secret values could not be taken out of it`);
+    }
+  }
 }
 
 export interface AssembleOptions {

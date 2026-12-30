@@ -15,6 +15,7 @@ export interface Markup<N, E extends N> {
   children(node: N): N[];
   text(node: N): string | null;
   tag(node: N): string | null;
+  texts?: Map<N, string>;
 }
 
 export const isCustomTag = (tag: string): boolean => tag.includes("-");
@@ -42,19 +43,22 @@ function labelTexts<N, E extends N>(markup: Markup<N, E>, field: E): (string | n
   const texts = [markup.attribute(field, "aria-label"), markup.attribute(field, "placeholder")];
   for (const label of markup.labels(field)) texts.push(textOutsideFields(markup, label));
   for (const list of markup.labelledBy(field)) {
-    const named = (list ?? "").split(/\s+/).map((id) => (id ? markup.byId(field, id) : null));
+    const named = [...new Set((list ?? "").split(/\s+/))].map((id) => (id ? markup.byId(field, id) : null));
     texts.push(named.map((el) => (el ? textOutsideFields(markup, el) : "")).join(" "));
   }
   return texts;
 }
 
 function textOutsideFields<N, E extends N>(markup: Markup<N, E>, node: N): string {
+  const known = markup.texts?.get(node);
+  if (known !== undefined) return known;
   let text = "";
   for (const child of markup.children(node)) {
     const tag = markup.tag(child);
     if (tag === null) text += markup.text(child) ?? "";
     else if (!UNLABELLING.has(tag)) text += ` ${textOutsideFields(markup, child)} `;
   }
+  markup.texts?.set(node, text);
   return text;
 }
 
