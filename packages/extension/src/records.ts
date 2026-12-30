@@ -3,7 +3,7 @@ import { resultKey, samePage, type Doubt, type SaveRecord, type SaveResult, type
 
 export type Shell = Pick<Chrome, "runtime" | "action" | "storage" | "tabs">;
 
-type Badge = SaveResult["kind"] | "saving" | "none";
+type Badge = SaveResult["kind"] | "saving" | "news" | "none";
 type Settled = SaveResult & { since: number };
 
 interface Entry {
@@ -23,6 +23,7 @@ const BADGE: Record<Badge, { text: string; color?: string }> = {
   saved: { text: "✓", color: "#2f7d32" },
   downloaded: { text: "↓", color: "#8a6d00" },
   failed: { text: "!", color: "#b3261e" },
+  news: { text: "•", color: "#8a6d00" },
   none: { text: "" },
 };
 
@@ -60,7 +61,10 @@ async function closedNews(c: Shell, all: readonly Entry[], incognito: boolean): 
   return found.flat();
 }
 
-const worst = (news: readonly News[]) => (news.find((n) => n.record.kind === "failed") ?? news[0])?.record.kind;
+function worst(news: readonly News[]): Badge | undefined {
+  if (news.some((n) => n.record.kind === "failed")) return "failed";
+  return news.length ? "news" : undefined;
+}
 
 async function drawBadge(c: Shell, tabId: number): Promise<void> {
   const tab = await tabNow(c, tabId);
@@ -113,9 +117,10 @@ export async function statusOf(c: Shell, tabId: number, key: string): Promise<St
 
 export async function markSeen(c: Shell, tabId: number, seen: readonly Seen[]): Promise<void> {
   const told = new Set([tabId]);
+  const incognito = (await tabNow(c, tabId))?.incognito ?? false;
   for (const { key, tabId: id, record } of await records(c)) {
-    if (!seen.some((s) => samePage(s.url, record.url) && record.since <= s.since)) continue;
-    if (id !== tabId && (await tabNow(c, id))) continue;
+    if (record.kind === "saving" || !seen.some((s) => samePage(s.url, record.url) && record.since <= s.since)) continue;
+    if (id !== tabId && ((record.incognito ?? false) !== incognito || (await tabNow(c, id)))) continue;
     await c.storage.session.set({ [seenKey(key)]: record.since });
     told.add(id);
   }

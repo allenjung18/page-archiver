@@ -122,7 +122,7 @@ async function downloadInstead(env: Env, page: Finished, sent: Exclude<Delivery,
   try {
     const downloadId = await env.downloads.download({ url: dataUrl, filename: page.filename, conflictAction: "uniquify", saveAs: false });
     const filename = await downloaded(env, downloadId);
-    return { kind: "downloaded", url, title, filename, downloadId, reason: sent.reason, warnings };
+    return { kind: "downloaded", url, title, filename, downloadId, reason: mayBeSaved ? `${sent.reason}. Look in ${LIBRARY} as well` : sent.reason, warnings };
   } catch (err) {
     return { kind: "failed", url, error: `${sent.reason}; the download failed too: ${(err as Error).message}`, ...(mayBeSaved ? { look: LIBRARY } : {}) };
   }

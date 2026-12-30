@@ -374,7 +374,7 @@ goes to the server that gave it; the server address is a setting in the popup (d
 You can close the popup or go on to another page while a save runs. The button's badge shows
 `…`, then `✓` (saved), `↓` (downloaded instead) or `!` (not saved, or perhaps not), and the popup
 says the rest when you open it again. Once the tab shows another page, or is closed, the popup
-tells only what you may have to act on: a page that was not saved, one that was downloaded instead,
+tells only what you may have to act on, and the badge shows `!` or `•` for it: a page that was not saved, one that was downloaded instead,
 or tags that were not saved. A private window's pages are told in private windows only. A page the
 tab left before it was read is not saved. When a save is cut off after the page was sent, the popup
 says **Perhaps not saved** and where to look, in the library or the download folder, before you

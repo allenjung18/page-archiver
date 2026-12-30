@@ -693,7 +693,8 @@ The popup asks the worker for the page's record (`statusOf`), and is told of oth
 or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
 `page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
 (`markSeen`). `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
-save of the tab, then a failure not yet shown, then the page's own record.
+save of the tab, then a failure not yet shown, then the page's own record, then `•` for
+other news: `✓` and `↓` only ever mean the page in the tab.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 
 ## Limits, as built

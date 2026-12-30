@@ -171,7 +171,7 @@ describe("saveTab", () => {
   it("downloads archive.html when the server is not running", async () => {
     const t = env({ serverUp: false });
     const result = await saveTab(t.env, t.tab, () => []);
-    expect(result).toMatchObject({ kind: "downloaded", downloadId: 17, filename: "/down/as chrome named it.html", reason: expect.stringMatching(/not running/) });
+    expect(result).toMatchObject({ kind: "downloaded", downloadId: 17, filename: "/down/as chrome named it.html", reason: expect.stringMatching(/not running(?!.*Look in)/) });
     expect(t.downloads.map((d) => d.filename)).toEqual(["page-archiver/site-test-article-2026-10-20T08-00-00Z.html"]);
     const prefix = "data:text/html;charset=utf-8;base64,";
     expect(t.downloads[0]!.url.startsWith(prefix)).toBe(true);
@@ -272,7 +272,7 @@ describe("saveTab", () => {
 
   it("downloads the page when the server fails to save it", async () => {
     const t = env({ serverUp: true, refuse: { status: 500, error: "disk full" } });
-    expect(await saveTab(t.env, t.tab, () => [])).toMatchObject({ kind: "downloaded", reason: "HTTP 500: disk full" });
+    expect(await saveTab(t.env, t.tab, () => [])).toMatchObject({ kind: "downloaded", reason: "HTTP 500: disk full. Look in the library as well" });
   });
 
   it.each([

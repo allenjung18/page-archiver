@@ -107,8 +107,8 @@ describe("what the badge shows and a popup is told", () => {
   });
 
   it.each<[string, SaveResult, string[], number, string]>([
-    ["a download", { kind: "downloaded", url: ONE, title: "T", filename: "x.html", downloadId: 1, reason: "r", warnings: [] }, [], 1, "↓"],
-    ["tags that came too late", saved(ONE), ["late"], 1, "✓"],
+    ["a download", { kind: "downloaded", url: ONE, title: "T", filename: "x.html", downloadId: 1, reason: "r", warnings: [] }, [], 1, "•"],
+    ["tags that came too late", saved(ONE), ["late"], 1, "•"],
     ["a plain save", saved(ONE), [], 0, ""],
   ])("after the tab left a page that ended with %s", async (_, end, late, told, badge) => {
     const f = fakeChrome({ 1: ONE });
@@ -138,6 +138,38 @@ describe("what the badge shows and a popup is told", () => {
     expect(f.badges.get(1)).toBe("!");
     await f.see(1, [{ url: TWO, since: Date.now() }]);
     expect(f.badges.get(1)).toBe("✓");
+  });
+
+  it("marks a closed tab's download on every tab without calling those pages downloaded", async () => {
+    const f = fakeChrome({ 1: ONE, 2: TWO });
+    const calls = held();
+    void f.save(1);
+    await settle();
+    delete f.tabs[1];
+    calls[0]!.end({ kind: "downloaded", url: ONE, title: "T", filename: "x.html", downloadId: 1, reason: "r", warnings: [] });
+    await settle();
+    expect(f.badges.get(undefined)).toBe("•");
+    await f.see(2, [{ url: ONE, since: Date.now() }]);
+    expect(f.badges.get(undefined)).toBe("");
+  });
+
+  it("does not take the end of one save as shown when another of that address was", async () => {
+    const f = fakeChrome({ 1: ONE, 2: ONE, 3: ONE }, memoryStore(), [3]);
+    const calls = held();
+    for (const id of [1, 3]) void f.save(id);
+    await settle();
+    delete f.tabs[1];
+    delete f.tabs[3];
+    calls[1]!.end({ kind: "failed", url: ONE, error: "private" });
+    await settle();
+    await f.see(2, [{ url: ONE, since: Date.now() }]);
+    calls[0]!.end({ kind: "failed", url: ONE, error: "boom" });
+    await settle();
+    expect(f.badges.get(undefined)).toBe("!");
+    f.tabs[4] = TWO;
+    expect((await f.status(4)).others).toMatchObject([{ error: "boom" }]);
+    f.tabs[3] = TWO;
+    expect((await f.status(3)).others).toMatchObject([{ error: "private" }]);
   });
 
   it("keeps a user name and a password out of what it records and answers", async () => {
