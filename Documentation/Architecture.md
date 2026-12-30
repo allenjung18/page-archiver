@@ -43,9 +43,10 @@ fills in `meta.json`'s fields. Then it writes the files (9).
 Steps 2 to 7 run inside `whileAnswering` (`answers.ts`), which asks the page for an answer again
 `ASK_AGAIN_MS` (1 s) after each one. When a script keeps the page from answering for
 `PAGE_DEADLINE_MS` (60 s) at a stretch, the capture fails with `STOPPED`, writes nothing and closes the
-browser; a page that is only slow answers in between, so it is never cut off. A frame in the page's own process stops the
+browser; a page that is only slow answers in between, so it is not cut off. A frame in the page's own process stops the
 page too. A page that does not load in time fails with `STOPPED` too when it also gives no answer within
-`FRAME_DEADLINE_MS`. The extras (8) have limits of their own and cost only the copy.
+`FRAME_DEADLINE_MS`. A recorded body that a frame in a process of its own holds back that long is fetched
+again. The extras (8) have limits of their own and cost only the copy.
 
 1. **Launch.** `openBrowser` (`browser.ts`): Chromium at `VIEWPORT` 1280x900, device scale 1,
    `bypassCSP: true` (`contextOptions`) so the serializer runs on pages with a strict CSP. A

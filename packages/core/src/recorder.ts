@@ -1,3 +1,5 @@
+import { FRAME_DEADLINE_MS, inTime } from "./answers.ts";
+
 export const MB = 1024 * 1024;
 export const DEFAULT_RESOURCE_CAP = 25 * MB;
 export const DEFAULT_TOTAL_CAP = 200 * MB;
@@ -83,7 +85,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       }
       let bytes: Buffer;
       try {
-        bytes = await entry.response.body();
+        bytes = await inTime(entry.response.body(), FRAME_DEADLINE_MS);
       } catch (err) {
         return { kind: "unusable", url, reason: `body unavailable: ${(err as Error).message.split("\n")[0]}`, refetch: true };
       }

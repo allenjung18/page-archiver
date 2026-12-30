@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { FRAME_DEADLINE_MS } from "./answers.ts";
 import { createRecorder, type ResponseLike, type ResponseSource } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
 
@@ -124,6 +125,20 @@ describe("recorder", () => {
     const rec = createRecorder(page);
     emit(response("http://a.test/gone", { body: new Error("No resource with given identifier") }));
     expect(await rec.get("http://a.test/gone")).toMatchObject({ kind: "unusable", refetch: true });
+  });
+
+  it("marks a body that never comes as refetchable", async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, emit } = fakePage();
+      const rec = createRecorder(page);
+      emit({ ...response("http://a.test/held"), body: () => new Promise(() => {}) });
+      const got = rec.get("http://a.test/held");
+      await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
+      expect(await got).toMatchObject({ kind: "unusable", refetch: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops recording after stop()", async () => {
