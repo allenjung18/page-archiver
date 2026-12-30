@@ -34,6 +34,7 @@ describe("META_SCHEMA", () => {
     const minimal = { ...meta, canonicalUrl: null, byline: null, site: null, excerpt: null, lang: null, bytes: { archive: 1 }, tags: [] };
     expect(validate(minimal), JSON.stringify(validate.errors)).toBe(true);
     expect(validate({ ...meta, versionOf: "zzzzzzzzzzzz" }), JSON.stringify(validate.errors)).toBe(true);
+    expect(validate({ ...meta, sourceSha256: "b".repeat(64) }), JSON.stringify(validate.errors)).toBe(true);
   });
 
   it("refuses a meta.json that breaks it", () => {
@@ -46,6 +47,7 @@ describe("META_SCHEMA", () => {
       ["bad versionOf", { ...meta, versionOf: "nope" }],
       ["non-http url", { ...meta, url: "file:///etc/passwd" }],
       ["short sha256", { ...meta, sha256: "abc" }],
+      ["short sourceSha256", { ...meta, sourceSha256: "abc" }],
       ["local time", { ...meta, capturedAt: "2026-03-12T10:00:00+01:00" }],
       ["no archive size", { ...meta, bytes: { reader: 3 } }],
       ["empty archive", { ...meta, bytes: { archive: 0 } }],

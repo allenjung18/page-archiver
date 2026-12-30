@@ -51,7 +51,7 @@ export function stamp(doc: Document, info: StampInfo): void {
   h.childNodes.unshift(...metas);
 }
 
-function sha256(text: string): string {
+export function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 

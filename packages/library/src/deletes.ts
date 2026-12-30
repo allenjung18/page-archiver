@@ -171,10 +171,16 @@ function holdsListed(root: string, row: { id: string; dir: string }, files: read
 
 const filesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder).filter((name) => !name.startsWith(".") && !isTempName(name)) : []);
 
+function sameSource(db: Database.Database, root: string, meta: PageMeta, files: readonly string[]): string | null {
+  if (!meta.sourceSha256) return null;
+  const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND id <> ?").all(urlKey(meta.url), meta.id) as Array<{ id: string; dir: string }>;
+  return rows.find((row) => holdsListed(root, row, files) && readMeta(root, row.dir).sourceSha256 === meta.sourceSha256)?.id ?? null;
+}
+
 export function listedTwin(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
   const files = dir === undefined ? [] : filesIn(join(root, dir));
   const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id) as Array<{ id: string; dir: string }>;
-  return rows.find((row) => holdsListed(root, row, files))?.id ?? null;
+  return rows.find((row) => holdsListed(root, row, files))?.id ?? sameSource(db, root, meta, files);
 }
 
 function leftBehind(db: Database.Database, root: string, id: string): string[] {

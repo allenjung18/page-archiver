@@ -15,8 +15,8 @@ export function documentTitle(doc: Document): string {
   return title ? textOf(title) : "";
 }
 
-export function makeReader(html: string, readAt: string, info: ReaderPageInfo, warn: (m: string) => void): Archive["reader"] {
-  const view = extractReader(html, readAt);
+export function makeReader(html: string, readAt: string, info: ReaderPageInfo, warn: (m: string) => void, base = readAt): Archive["reader"] {
+  const view = extractReader(html, readAt, base);
   if (view) return { view, html: renderReader(view, info) };
   warn("no reader copy: no article found in the page");
   return undefined;
@@ -35,6 +35,7 @@ export interface PageFacts extends Pick<Archive, "html" | "sourceUrl" | "finalUr
   canonicalUrl: string | null;
   doc: Document;
   reader?: Archive["reader"] | undefined;
+  sourceSha256?: string | undefined;
   versionOf?: string | undefined;
   tags?: readonly string[] | undefined;
 }
@@ -54,6 +55,7 @@ export function describePage(page: PageFacts): PageMeta {
     ...(page.versionOf ? { versionOf: page.versionOf } : {}),
     bytes: { archive: Buffer.byteLength(page.html) },
     sha256: page.sha256,
+    ...(page.sourceSha256 ? { sourceSha256: page.sourceSha256 } : {}),
     tags: normalizeTags(page.tags ?? []),
     tool: { name: TOOL_NAME, version: TOOL_VERSION },
     warnings: page.warnings,

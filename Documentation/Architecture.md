@@ -484,7 +484,8 @@ end tag and a live `<img>`. `closeToTextReaders` (`sanitize.ts`) keeps only the 
 
 `meta.json` (`PageMeta`, schema `META_SCHEMA`, `packages/core/src/meta.ts`): id (12 characters
 of `[0-9a-z]`, `newPageId`), url, canonicalUrl, title, byline, site, excerpt, lang, capturedAt,
-`versionOf`, bytes per file, sha256, tags (`normalizeTags`), tool, warnings.
+`versionOf`, bytes per file, sha256, tags (`normalizeTags`), tool, warnings. An imported page also has
+`sourceSha256`, the hash of the file it came from; it is optional, and pages without it stay valid.
 
 ## Importing (`packages/core/src/import.ts`)
 
@@ -498,7 +499,7 @@ it gets no warning.
 
 Before the sanitizer removes `<base>`, `resolveByOwnBase` (`file-base.ts`) makes the links and the
 canonical URL absolute by it, without its user name and password; a frame's `srcdoc` has its own
-`<base>` or takes its page's. What the browser loads by itself (an image, a stylesheet) stays as
+`<base>` or takes its page's. The images of the reader copy are resolved by it too. What the browser loads by itself (an image, a stylesheet) stays as
 written, so that opening the file asks for nothing it did not ask for before. A file without a
 `<base>` keeps its relative links. The warning about removed scripts counts `ScriptReport`
 (`sanitize.ts`): `<script>`, handlers and script URLs; a `data:` document is counted apart, and
@@ -602,7 +603,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   is removed unless its process still runs. When the file does not name a folder that is there, as when it was only half written, the folder is looked up by the id at the end of its name (`markedFolder`). A `.saving-` file whose folder's `meta.json` cannot be read or names another
   page is kept, and each reindex reports it, and its folder, unless its process still runs. A folder whose save started during the reindex is not reported either, whether the save is still running, has listed its page or has failed and erased the folder. `pa reindex` opens the library with
   `settleOnOpen: false`, so that no save is settled before the rebuild. A save is indexed in one write transaction that first looks for
-  a listed page with the same URL and `sha256` (`listSaved`, `listedTwin`). Such a page counts as the kept copy only if its folder is in place and holds `archive.html` and every file of the new folder, except hidden and temporary ones: a file `meta.json` gives a size for has that size, and none of the kinds a save writes is empty (`holdsFile`). If none counts, the new folder is listed as a page of its own, so the only screenshot, PDF or MHTML copy of a page is never erased; if there is one, the
+  a listed page with the same URL and `sha256` or `sourceSha256` (`listSaved`, `listedTwin`). Such a page counts as the kept copy only if its folder is in place and holds `archive.html` and every file of the new folder, except hidden and temporary ones: a file `meta.json` gives a size for has that size, and none of the kinds a save writes is empty (`holdsFile`). If none counts, the new folder is listed as a page of its own, so the only screenshot, PDF or MHTML copy of a page is never erased; if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
   error says so if that fails. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
@@ -640,7 +641,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   next open (unless another process is using the index), by an open library that opens the index
   again, before each save or import, or by reindex: `.deleted-*` is erased, once the row of its page is gone
   if that page has no folder; `.deleting-*` is indexed if the index has lost it and then, once that is
-  committed, put back, or erased if the same page (URL and `sha256`) was saved again meanwhile and the kept copy holds all its files, as above. One that cannot be put back,
+  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. One that cannot be put back,
   or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
   the cause is fixed.
 

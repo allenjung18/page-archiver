@@ -15,12 +15,14 @@ export interface PageMeta {
   versionOf?: string;
   bytes: { archive: number; reader?: number; mhtml?: number; png?: number; pdf?: number };
   sha256: string;
+  sourceSha256?: string;
   tags: string[];
   tool: { name: string; version: string };
   warnings: string[];
 }
 
 const ID = "^[0-9a-z]{12}$";
+const SHA256 = "^[0-9a-f]{64}$";
 const nullableString = { type: ["string", "null"] } as const;
 const size = { type: "integer", minimum: 0 } as const;
 
@@ -48,7 +50,8 @@ export const META_SCHEMA = {
       required: ["archive"],
       properties: { archive: { ...size, minimum: 1 }, reader: size, mhtml: size, png: size, pdf: size },
     },
-    sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+    sha256: { type: "string", pattern: SHA256 },
+    sourceSha256: { type: "string", pattern: SHA256 },
     tags: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true },
     tool: {
       type: "object",

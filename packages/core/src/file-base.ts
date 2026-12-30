@@ -3,11 +3,11 @@ import { absoluteLink, makeLinksAbsolute, UNFETCHED_ATTRIBUTE_PREFIX } from "./i
 
 export const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
 
-const NAMING_RELS = new Set(["canonical", "shortlink", "alternate"]);
+const LOADED_REL = /^stylesheet$|icon/;
 
-function isCanonicalOnly(link: Element): boolean {
+function namesThePage(link: Element): boolean {
   const rels = tokens(link, "rel");
-  return rels.includes("canonical") && rels.every((rel) => NAMING_RELS.has(rel));
+  return rels.includes("canonical") && !rels.some((rel) => LOADED_REL.test(rel));
 }
 
 interface Page {
@@ -28,29 +28,30 @@ function ownBase(doc: Document, documentUrl: string, page: Page): string | null 
   return base.href;
 }
 
-function resolveLinks(doc: Document, page: Page, outerBase: string | null): boolean {
+function resolveLinks(doc: Document, page: Page, outerBase: string | null): { base: string | null; resolved: boolean } {
   const base = ownBase(doc, outerBase ?? page.url, page) ?? outerBase;
   let resolved = base !== null;
   for (const el of allElements(doc)) {
     if (base) {
       makeLinksAbsolute(el, base, page.clean);
-      const canonical = el.tagName === "link" && isCanonicalOnly(el) && getAttr(el, "href");
+      const canonical = el.tagName === "link" && namesThePage(el) && getAttr(el, "href");
       if (canonical) setAttr(el, "href", absoluteLink(page.clean(canonical), base));
     }
     for (const name of FRAME_ATTRIBUTES) {
       const source = getAttr(el, name);
       if (source === null) continue;
       const frame = parseDocument(source);
-      if (!resolveLinks(frame, page, base)) continue;
+      if (!resolveLinks(frame, page, base).resolved) continue;
       setAttr(el, name, serializeDocument(frame));
       resolved = true;
     }
     if (el.tagName === "plaintext" && isHtml(el)) renameElement(el, "pre");
   }
-  return resolved;
+  return { base, resolved };
 }
 
-export function resolveByOwnBase(html: string, page: Page): string {
+export function resolveByOwnBase(html: string, page: Page): { html: string; base: string | null } {
   const doc = parseDocument(html);
-  return resolveLinks(doc, page, null) ? serializeDocument(doc) : html;
+  const { base, resolved } = resolveLinks(doc, page, null);
+  return { html: resolved ? serializeDocument(doc) : html, base };
 }

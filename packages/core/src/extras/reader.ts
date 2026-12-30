@@ -77,9 +77,9 @@ const clean = (s: string | null | undefined): string | null => {
   return t ? t : null;
 };
 
-export function extractReader(html: string, url: string): ReaderView | null {
+export function extractReader(html: string, url: string, base = url): ReaderView | null {
   const prepared = prepareForReader(html);
-  const dom = new JSDOM(prepared.html, { url, virtualConsole: new VirtualConsole() });
+  const dom = new JSDOM(prepared.html, { url: base, virtualConsole: new VirtualConsole() });
   try {
     const article = new Readability(dom.window.document).parse();
     if (!article?.content) return null;

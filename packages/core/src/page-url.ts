@@ -14,6 +14,7 @@ const HOST = String.raw`([^\s\\/?#"'<>(),;@&%]+)`;
 const WRITTEN = new RegExp(String.raw`(https?:[\\/]*)[^\s\\/?#"<>]{0,1024}@${HOST}`, "gi");
 const GAP = String.raw`[\t\n\r]*`;
 const LINK = new RegExp(String.raw`^([^\w\\/]*(?:${[..."http"].join(GAP)}${GAP}(?:s${GAP})?:)?[\\/\t\n\r]*)[^\\/?#]*@`, "i");
+const WEB_LINK = /^[^\w\\/]*https?:/i;
 const noScheme = (end: string) => String.raw`[\\/]{2,})[^\s\\/?#"<>${end}]{0,1024}@${HOST}`;
 const SRCSET = new RegExp(String.raw`((?:^|\s)(?:[\d.e+-]+[wxh])?,*${noScheme("")}`, "gi");
 const CSS_STRING = String.raw`(?<!(?<![\w.#-])content\s*:[^;{}(*]{0,200})`;
@@ -47,7 +48,10 @@ export function dropLinkCredentials(value: string, base: string, hosts: Readonly
     const u = new URL(value, base);
     if (/^https?:$/.test(u.protocol) && hasCredentials(u) && hostIn(hosts, u.href)) value = value.replace(LINK, "$1");
   }
-  return dropCredentials(value, hosts);
+  const written = dropCredentials(value, hosts);
+  const read = written.replace(/[\t\n\r]/g, "");
+  const safe = WEB_LINK.test(read) ? dropCredentials(read, hosts) : read;
+  return safe === read ? written : safe;
 }
 
 export function pageUrl(url: string, server?: string): URL {

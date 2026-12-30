@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -64,6 +65,37 @@ describe("versions", () => {
     const page = await lib.importFile(file("older.html", save(older)));
     expect(page).toMatchObject({ version: 1, versions: 2 });
     expect(page.versionOf).toBeNull();
+  });
+});
+
+describe("a file imported a second time", () => {
+  const source = Buffer.concat([Buffer.from(save({ ...ARTICLES[0]!, url: "https://moor.example/gorse" })), Buffer.from([0xe9])]);
+  const changeMeta = (page: PageRecord, change: (meta: PageMeta) => object) => {
+    const path = lib.pathOf(page, META_FILE);
+    writeFileSync(path, JSON.stringify(change(JSON.parse(readFileSync(path, "utf8")) as PageMeta)));
+    lib.reindex();
+  };
+
+  it.each<[string, (meta: PageMeta) => object]>([
+    ["by a build that wrote another archive of it", (meta) => ({ ...meta, sha256: "0".repeat(64) })],
+    ["by a build that kept no hash of the file", (meta) => ({ ...meta, sourceSha256: undefined })],
+  ])("is refused when the first was made %s", async (_, change) => {
+    const path = join(tmp, "gorse.html");
+    writeFileSync(path, source);
+    const first = await lib.importFile(path);
+    expect((JSON.parse(readFileSync(lib.pathOf(first, META_FILE), "utf8")) as PageMeta).sourceSha256).toBe(createHash("sha256").update(source).digest("hex"));
+    changeMeta(first, change);
+    await expect(lib.importFile(path)).rejects.toThrow(`already in the library as ${first.id}`);
+  });
+
+  it("is not what two captures of one page are, which come from no file", async () => {
+    const capture = async (body: string) => {
+      const archive = importHtml(save({ ...ARTICLES[0]!, url: "https://moor.example/gorse", body }));
+      delete archive.meta.sourceSha256;
+      return lib.add(archive);
+    };
+    await capture("The gorse is out.");
+    expect(await capture("The gorse is over.")).toMatchObject({ versions: 2 });
   });
 });
 

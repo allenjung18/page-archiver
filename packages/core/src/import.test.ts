@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { importHtml, readOwnStamp, readSavedHeader, readSingleFileHeader } from "./import.ts";
 import { parseDocument, serializeDocument } from "./dom.ts";
@@ -47,6 +48,7 @@ describe("importHtml", () => {
       capturedAt: "2026-10-19T17:00:00.000Z",
       tags: ["sea"],
       sha256: a.sha256,
+      sourceSha256: createHash("sha256").update(SAVE).digest("hex"),
     });
     expect(a.meta.warnings[0]).toBe("imported from kelp.html (SingleFile)");
     expect(a.html).not.toContain("kelp.html");
@@ -174,8 +176,15 @@ describe("importHtml", () => {
     expect(meta.canonicalUrl).toBe("https://example.com/a/post");
     expect(html).not.toContain("s3cret");
     expect(importHtml('<!doctype html><base href="https://b.test/d/"><title>T</title><link rel="Canonical shortlink" href="post">', { url: "https://a.test/k", reader: false }).meta.canonicalUrl).toBe("https://b.test/d/post");
+    expect(importHtml('<!doctype html><base href="https://b.test/d/"><title>T</title><link rel="canonical nofollow" href="post">', { url: "https://a.test/k", reader: false }).meta.canonicalUrl).toBe("https://b.test/d/post");
     expect(importHtml(`<!doctype html><base href="https://b.test/"><title>T</title>${frame("").replace("srcdoc", "data-page-archiver-unfetched-srcdoc")}`, { url: "https://a.test/k", reader: false }).html).toContain("<a href=&quot;https://b.test/in&quot;>");
     expect(importHtml(`<!doctype html><title>T</title>${frame('<base href="b/">')}`, { url: "https://a.test/k", reader: false }).html).toContain("<a href=&quot;https://a.test/b/in&quot;>");
+  });
+
+  it("makes the images of the reader copy absolute by the file's own <base>, and names the page by its own URL", () => {
+    const { reader, meta } = importHtml(`<!doctype html><base href="https://b.test/d/"><article><img src="i.png">${"<p>Kelp grows in cold water, and it grows fast there.</p>".repeat(20)}</article>`, { url: "https://a.test/k" });
+    expect(reader?.html).toContain('<img src="https://b.test/d/i.png">');
+    expect(meta.title).toBe("https://a.test/k");
   });
 
   it("changes nothing else in a file with a <base>", () => {
@@ -192,6 +201,7 @@ describe("importHtml", () => {
     ["a link", '<base href="https://a.test/d/"><a href="https:bob:s3cret@a.test/x">x</a>'],
     ["the canonical link", '<base href="https://a.test/d/"><link rel="canonical" href="https:bob:s3cret@a.test/x">'],
     ["the <base>", '<base href="https:bob:s3cret@a.test/"><a href="x">x</a>'],
+    ["a link with a tab in its scheme, resolved by a <base>", '<base href="https://a.test/d/"><a href="https&#9;:bob:s3cret@a.test/x">x</a>'],
   ])("keeps no password written without slashes in %s", (_where, markup) => {
     const a = importHtml(`<!doctype html><title>T</title>${markup}`, { url: "https://a.test/k", reader: false });
     expect(a.html + JSON.stringify(a.meta)).not.toContain("s3cret");
@@ -242,12 +252,19 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
   it.each([
     ["edited", (html: string) => html.replace("long enough", "short enough")],
     ["cut short", (html: string) => html.slice(0, -40)],
+    ["cut short in its own stamp", (html: string) => html.slice(0, html.indexOf('<meta name="page-archiver:tool-version"'))],
     ["edited, imported and edited again", (html: string) => importHtml(html.replace("long enough", "short enough"), { reader: false }).html.replace("short enough", "long")],
   ])("warns once that a file %s since it was made does not match its hash", (_what, change) => {
     const a = importHtml(change(ours()), { reader: false });
     const note = "the file does not match its own hash: it was edited or cut short after it was saved";
-    expect(a.meta.warnings).toEqual(["x.png: fetch failed (HTTP 404); set aside", note]);
+    expect(a.meta.warnings.at(-1)).toBe(note);
+    expect(a.meta.warnings.filter((w) => w === note)).toHaveLength(1);
     expect(readOwnStamp(a.html)?.warnings).toEqual(a.meta.warnings);
+  });
+
+  it("does not call a SingleFile save without a </head> cut short", () => {
+    const html = "<!doctype html><!--\n Page saved with SingleFile\n url: https://a.test/\n saved date: 2026-03-12T10:00:00Z\n--><title>T</title><p>x";
+    expect(importHtml(html, { reader: false }).meta.warnings).toEqual(["imported from a saved file (SingleFile)"]);
   });
 
   it("warns of an edit to an archive that SingleFile saved first", () => {

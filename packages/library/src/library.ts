@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ARCHIVE_FILE, capture, importHtml, normalizeTags, readSavedHeader, writeCapture, type Archive, type CaptureOptions } from "@page-archiver/core";
@@ -89,6 +90,11 @@ function settleUnlessBusy(db: Database.Database, root: string): void {
   }
 }
 
+function readSource(file: string): { html: string; savedAt: Date; source: string; sourceSha256: string } {
+  const bytes = readFileSync(file);
+  return { html: bytes.toString("utf8"), savedAt: statSync(file).mtime, source: basename(file), sourceSha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
   if (options.mustExist && !isLibrary(root)) throw new Error(`no library in ${root}: check the path, or save or import a page to start one there`);
   mkdirSync(root, { recursive: true });
@@ -161,14 +167,14 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
 
   const add = (archive: Archive): Promise<PageRecord> => store(archive);
 
-  async function importText(html: string, opts: ImportHtmlOptions = {}): Promise<{ archive: Archive; page: PageRecord }> {
+  async function importText(html: string, opts: ImportHtmlOptions & { sourceSha256?: string } = {}): Promise<{ archive: Archive; page: PageRecord }> {
     settlePending();
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
     const { had, from } = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
     const own = normalizeTags(opts.tags ?? []);
-    const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, ...(from ? { versionOf: from } : {}) });
+    const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
     const twin = run((db) => listedTwin(db, root, archive.meta));
     if (twin) refuseSaved(twin, own);
     return { archive, page: await store(archive, { had, own, from, fromLatest: false }) };
@@ -189,8 +195,8 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       return { archive, page: await store(archive, { had, own, from, fromLatest: true }) };
     },
     async importFile(file, opts = {}) {
-      const html = readFileSync(file, "utf8");
-      return (await importText(html, { ...opts, savedAt: statSync(file).mtime, source: basename(file) })).page;
+      const { html, ...source } = readSource(file);
+      return (await importText(html, { ...opts, ...source })).page;
     },
     importHtml: importText,
     list: (filters) => run((db) => listPages(db, filters)),

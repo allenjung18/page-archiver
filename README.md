@@ -51,7 +51,7 @@ pa save https://example.com/article -d article/ --tag reading
 | `archive.mhtml` | Chromium's own MHTML snapshot of the live page, taken with the values of secret fields out of its markup (below); Chromium opens it directly |
 | `shot.png` | a full-page screenshot at 1280 wide |
 | `shot.pdf` | the page printed to PDF (headless only; `--headed` skips it with a warning) |
-| `meta.json` | id, url, canonicalUrl, title, byline, site, excerpt, lang, capturedAt, bytes per file, the archive's sha256, tags, tool and warnings; its JSON Schema is `META_SCHEMA` in `packages/core/src/meta.ts` |
+| `meta.json` | id, url, canonicalUrl, title, byline, site, excerpt, lang, capturedAt, bytes per file, the archive's sha256, for an imported page the sha256 of the file it came from (`sourceSha256`), tags, tool and warnings; its JSON Schema is `META_SCHEMA` in `packages/core/src/meta.ts` |
 
 `--no-reader`, `--no-mhtml`, `--no-shot` (PNG and PDF) and `--no-pdf` leave an extra out.
 An extra that fails is a warning in `meta.json`, never a failed save; `meta.json` is written
@@ -270,8 +270,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   A file page-archiver made that was edited or cut short since is imported with a warning, except a reader copy.
   Importing the same file twice is refused; its `--tag` tags are
   added to the page already there. If that page's `archive.html` was emptied or cut short since, the
-  file is added as a page of its own. A file imported by an earlier build can be added again, as a new
-  version, when this one writes its links or warnings in another way.
+  file is added as a page of its own. A file imported by a build that did not yet keep the file's own
+  sha256 can be added again, as a new version, when this one writes its links or warnings in another way.
 - `save -o` writes a temporary file beside the target and renames it into place once it is whole, so
   a save that fails leaves the earlier file as it was, and the folder must be one you can write to (a
   pipe or a device is written straight). A symlink stays, and the file it points to

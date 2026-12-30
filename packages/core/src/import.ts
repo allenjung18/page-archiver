@@ -8,7 +8,7 @@ import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeUntilStable, UnsettledHtmlError, type ScriptReport } from "./sanitize.ts";
-import { canonicalUrl, readStamp, verifyStamp } from "./stamp.ts";
+import { canonicalUrl, readStamp, sha256 as hashOf, verifyStamp } from "./stamp.ts";
 
 export interface SingleFileHeader {
   url: string | null;
@@ -59,7 +59,7 @@ export function readOwnStamp(html: string): SavedHeader | null {
 export function readSavedHeader(html: string): SavedHeader | null {
   const own = readOwnStamp(html);
   if (own && verifyStamp(html)) return own;
-  const edited = "tool-version" in readStamp(html.slice(0, STAMP_REACH));
+  const edited = "tool-version" in readStamp(html.slice(0, STAMP_REACH)) || (own !== null && !html.includes("</head>"));
   const sf = readSingleFileHeader(html);
   if (sf) return { ...sf, tool: "singlefile", edited, warnings: [] };
   return own && { ...own, edited };
@@ -73,6 +73,7 @@ export interface ImportOptions {
   id?: string | undefined;
   versionOf?: string | undefined;
   source?: string | undefined;
+  sourceSha256?: string | undefined;
 }
 
 const CSS_VALUE = /(url|image-set)\(/i;
@@ -91,9 +92,9 @@ function importNotes(header: SavedHeader | null, kept: readonly string[], remove
   return { stamped: [`imported from a saved file${origin}`, ...notes], warnings: [`imported from ${source}${origin}`, ...notes] };
 }
 
-function readerCopy(html: string, info: ReaderPageInfo, warnings: string[]): Archive["reader"] {
+function readerCopy(html: string, info: ReaderPageInfo, base: string | null, warnings: string[]): Archive["reader"] {
   try {
-    return makeReader(html, info.url, info, (m) => warnings.push(m));
+    return makeReader(html, info.url, info, (m) => warnings.push(m), base ?? info.url);
   } catch (err) {
     if (!(err instanceof UnsettledHtmlError)) throw err;
     warnings.push(`no reader copy: ${err.message}`);
@@ -130,16 +131,17 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     );
     return page;
   };
-  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolveByOwnBase(html, { url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) }));
+  const { html: resolved, base } = resolveByOwnBase(html, { url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) });
+  const { doc: settled, removed, scripts } = sanitizeUntilStable(resolved);
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
   const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], scripts, opts.source);
   const { doc, html: archiveHtml, sha256 } = finishArchive(cleaned, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: stamped });
 
-  const reader = opts.reader === false ? undefined : readerCopy(archiveHtml, { url: parsed.href, capturedAt }, warnings);
+  const reader = opts.reader === false ? undefined : readerCopy(archiveHtml, { url: parsed.href, capturedAt }, base, warnings);
   const page = { html: archiveHtml, sourceUrl: parsed.href, finalUrl: parsed.href, capturedAt, sha256, warnings };
-  const { id = newPageId(), versionOf, tags } = opts;
-  const meta = describePage({ ...page, id, canonicalUrl: canonical, title: documentTitle(doc), doc, reader, versionOf, tags });
+  const { id = newPageId(), sourceSha256 = hashOf(html), versionOf, tags } = opts;
+  const meta = describePage({ ...page, id, canonicalUrl: canonical, title: documentTitle(doc), doc, reader, sourceSha256, versionOf, tags });
   const archive: Archive = {
     ...page,
     title: meta.title,
