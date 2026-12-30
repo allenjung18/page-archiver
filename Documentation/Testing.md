@@ -36,6 +36,16 @@ cases of `sanitize.test.ts` cannot fail on their own: parse5 lower-cases attribu
 `api.test.ts`), because the server library answers `127.1:<port>` itself on some ports and leaves it
 to the app's own `Host` check on the others.
 
+The library's tests are split by what they exercise (`packages/library/src/`): `library.test.ts`
+(the folder, tags, opening a library that must exist), `search.test.ts` (search and facets),
+`reindex.test.ts` (reindex, the index file, another process's write lock), `versions.test.ts`
+(versions, save, `importHtml`), `deletes.test.ts` (remove, also over a broken or replaced index),
+`killed-delete.test.ts` (deletes that were cut off), `way-out.test.ts` (the repair a refused delete or
+a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, and their marks),
+`listed-after-cut-off.test.ts` (the tags and version of a page listed after its save was cut off),
+`saves.test.ts` (a save that cannot be written, and one page saved twice) and `db.test.ts`. What
+they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.
+
 `killed-save.test.ts` (`packages/library/src/`) kills real saves. It starts `test/killed-save/child.ts`, a
 process of its own that imports a page through `openLibrary` and stops itself before or after a named
 write, move or erase on the disk (`Stop`), sends it SIGKILL there, checks what is on the disk, and opens
@@ -95,6 +105,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   An entry with `withoutCsp` is opened a second time with no CSP, as a file opened from disk is,
   and must still make zero requests. `LIVE_BROKEN` (`live.ts`) names the images a fixture is
   built not to load; any other broken image on the live page fails it.
+- **`secret-pictures.spec.ts`**: the screenshot and the PDF of pages with secret fields, and of pages
+  that stop answering or change while the picture is made.
+- **`mhtml.spec.ts`**: the MHTML copy, which holds no value of a secret field.
 - **`openOffline` (`offline.ts`), the offline assertion** shared by every layer: the archive is
   served at `ARCHIVE_URL` (a `.localhost` host, so a secure context, as a file opened from disk
   is) in an offline context, a route aborts every
@@ -121,10 +134,12 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   `~/Archive/pages`. Four `pa save` of one URL at once each save one version, 1 to 4 (one
   failure of this is unexplained: Review.md, item 55); two captures given the same millisecond
   are both saved, and importing either file again is refused.
-- **`reader-ui.spec.ts`**: `pa serve` over a test library (search, filters, Original/Reader,
-  tags, versions, delete, re-capture, late and failed replies, days in three time zones, and re-capture of a page that now answers 500 or cannot be reached,
-  against a loopback page the test controls), the archive route's CSP header byte for byte, and a planted script
-  that must not run. Always `--no-open` with `PA_NO_OPEN=1`.
+- **The reader UI**, `pa serve` over a test library (the shared helpers are in `reader.ts`), always
+  `--no-open` with `PA_NO_OPEN=1`: `reader-ui.spec.ts` (search, filters, Original/Reader, versions, days
+  in three time zones, links in a saved copy, the archive route's CSP header byte for byte, and a planted
+  script that must not run), `reader-actions.spec.ts` (tags, delete, re-capture, and re-capture of a page
+  that now answers 500 or cannot be reached, against a loopback page the test controls) and
+  `reader-errors.spec.ts` (late and failed replies, and pages that are gone).
 - **`extension.spec.ts`**: the built extension in a throwaway profile (`extension.ts`): the
   popup saves a fixture into a test library through `pa serve`, and with no server the download
   fallback's `archive.html` passes the offline assertion; a page whose text only the tab holds
