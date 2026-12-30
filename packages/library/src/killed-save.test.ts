@@ -135,6 +135,7 @@ describe("a save killed", () => {
     expect(captures()).toEqual(both.slice(2 - listed));
     expect(lib.search("zanzibarite")).toHaveLength(listed - 1);
     expect(hidden()).toEqual([]);
+    if (left.meta) expect(names(/\/\.page-archiver-/)).toEqual([]);
 
     const retry = lib.importHtml(HTML, { tags: ["new"] });
     if (listed === 2) await expect(retry).rejects.toThrow(AlreadySavedError);

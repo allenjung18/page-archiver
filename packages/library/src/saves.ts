@@ -1,4 +1,4 @@
-import { existsSync, renameSync } from "node:fs";
+import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
@@ -124,6 +124,10 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   return { twin, tagged: twin !== null && tagged === twin };
 }
 
+function clearWork(folder: string): void {
+  for (const name of readdirSync(folder)) if (name.startsWith(".page-archiver-")) rmSync(join(folder, name), { recursive: true, force: true });
+}
+
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
   const dir = markedFolder(root, name, id);
   const running = isRunning(pid);
@@ -131,6 +135,7 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
     const meta = readToSettle(dir, () => readMeta(root, dir));
     refuseIfAnother(db, root, dir, id, meta);
     readToSettle(dir, () => readCaptureFolder(root, dir));
+    if (!running) clearWork(join(root, dir));
     listSaved(db, root, dir, meta, name, running ? "running" : "gone");
   } else if (running) return;
   eraseMark(root, name);

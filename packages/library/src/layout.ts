@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { archiveText, readerText } from "./text.ts";
 
@@ -99,22 +99,26 @@ export function readMeta(root: string, dir: string): PageMeta {
   return checkMeta(JSON.parse(readFileSync(metaPath, "utf8")));
 }
 
-function folderOfListed(dir: string): string | null {
+function listsPages(root: string): boolean {
+  const listed = (dir: string): boolean => {
+    try {
+      return captureFolder(readMeta(root, dir)) === dir;
+    } catch {
+      return false;
+    }
+  };
   try {
-    return captureFolder(readMeta(dir, "")).replaceAll("/", sep);
+    return existsSync(join(root, DB_FILE)) || listCaptureFolders(root).some(listed);
   } catch {
-    return null;
+    return false;
   }
 }
 
 export function libraryAround(folder: string): string | null {
   let dir = resolve(folder);
   while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
-  dir = realpathSync(dir);
-  const listed = folderOfListed(dir);
-  if (listed && dir.endsWith(sep + listed)) return dir.slice(0, -listed.length - 1) || sep;
-  for (let at = dir; ; at = dirname(at)) {
-    if (existsSync(join(at, DB_FILE))) return at;
+  for (let at = realpathSync(dir); ; at = dirname(at)) {
+    if (listsPages(at)) return at;
     if (dirname(at) === at) return null;
   }
 }

@@ -111,10 +111,10 @@ describe("libraryAround", () => {
       expect(libraryAround(root)).toBeNull();
     }));
 
-  it("knows a library's page by its folder when the library's index is gone, and a capture saved elsewhere is none", () =>
+  it("knows a library by its pages' folders when its index is gone, and a capture saved elsewhere is none", () =>
     inTemp((root) => {
       put(join(root, "lib", listed));
-      expect(libraryAround(join(root, "lib", listed))).toBe(join(root, "lib"));
+      for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, "lib", folder))).toBe(join(root, "lib"));
       put(join(root, dirname(listed), "kelp"));
       expect(libraryAround(join(root, dirname(listed), "kelp"))).toBeNull();
     }));
