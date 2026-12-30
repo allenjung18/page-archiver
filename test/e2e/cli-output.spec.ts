@@ -59,6 +59,7 @@ test("text from a page sends no control sequence to the terminal, and --json kee
     expect(failed, args[0]).toMatchObject({ code: 1, stderr: expect.stringContaining(reason) });
     expect(failed.stderr, args[0]).not.toMatch(CONTROL);
   }
+  expect((await pa("import", "Kelp\nimported Moss.html")).stderr.trimEnd().split("\n")).toHaveLength(1);
 });
 
 test("a list with no match says so, and only an empty library is said to have no pages", async () => {

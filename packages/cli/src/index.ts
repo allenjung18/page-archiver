@@ -174,7 +174,7 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
             console.log(printable(`imported ${file} as ${page.id} (version ${page.version} of ${page.versions}) ${relative(lib.root, lib.pathOf(page, "")) || "."}`));
           } catch (err) {
             failed++;
-            console.error(printableLines(`pa: ${file}: ${(err as Error).message}`));
+            console.error(printable(`pa: ${file}: ${(err as Error).message}`));
           }
         }
         return failed ? 1 : 0;
