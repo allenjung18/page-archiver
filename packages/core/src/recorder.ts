@@ -16,7 +16,9 @@ export interface ResponseLike {
 
 export interface ResponseSource {
   on(event: "response", fn: (r: ResponseLike) => void): unknown;
+  on(event: "requestfailed", fn: (r: object) => void): unknown;
   off(event: "response", fn: (r: ResponseLike) => void): unknown;
+  off(event: "requestfailed", fn: (r: object) => void): unknown;
 }
 
 export type Lookup =
@@ -55,6 +57,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
   const totalCap = opts.totalCap ?? DEFAULT_TOTAL_CAP;
   const entries = new Map<string, Entry>();
   const aliases = new Map<string, string>();
+  const failed = new WeakSet<object>();
   let total = 0;
 
   const onResponse = (response: ResponseLike) => {
@@ -73,7 +76,9 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       aliases.set(resourceKey(r.url()), key);
     }
   };
+  const onFailed = (request: object) => void failed.add(request);
   page.on("response", onResponse);
+  page.on("requestfailed", onFailed);
 
   return {
     async get(url) {
@@ -83,7 +88,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       if (!entry) return { kind: "miss", url };
       if (!ok(entry.status)) return { kind: "unusable", url, reason: `HTTP ${entry.status}`, refetch: false };
       if (entry.length !== null && entry.length > resourceCap) {
-        return { kind: "unusable", url, reason: `over the ${mb(resourceCap)} per-resource cap (${mb(entry.length)})`, refetch: false };
+        return { kind: "unusable", url, reason: overResourceCap(resourceCap, entry.length), refetch: false };
       }
       let bytes: Buffer;
       try {
@@ -91,8 +96,9 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       } catch (err) {
         return { kind: "unusable", url, reason: `body unavailable: ${(err as Error).message.split("\n")[0]}`, refetch: true };
       }
+      if (failed.has(entry.response.request())) return { kind: "unusable", url, reason: "body unavailable: the response broke off", refetch: true };
       if (bytes.byteLength > resourceCap) {
-        return { kind: "unusable", url, reason: `over the ${mb(resourceCap)} per-resource cap (${mb(bytes.byteLength)})`, refetch: false };
+        return { kind: "unusable", url, reason: overResourceCap(resourceCap, bytes.byteLength), refetch: false };
       }
       if (total + bytes.byteLength > totalCap) {
         return { kind: "unusable", url, reason: `over the ${mb(totalCap)} total cap`, refetch: false };
@@ -111,7 +117,10 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       return entries.has(aliases.get(key) ?? key);
     },
     bytesRead: () => total,
-    stop: () => void page.off("response", onResponse),
+    stop() {
+      page.off("response", onResponse);
+      page.off("requestfailed", onFailed);
+    },
   };
 }
 
@@ -131,6 +140,10 @@ function bodyOf(response: ResponseLike): Promise<Buffer> {
 
 function ok(status: number): boolean {
   return status >= 200 && status < 300;
+}
+
+export function overResourceCap(cap: number, size: number): string {
+  return `over the ${mb(cap)} per-resource cap (${mb(size)})`;
 }
 
 function mb(n: number): string {

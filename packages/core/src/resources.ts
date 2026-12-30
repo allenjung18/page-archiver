@@ -1,4 +1,4 @@
-import { MB, type Recorder } from "./recorder.ts";
+import { DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MB, overResourceCap, type Recorder } from "./recorder.ts";
 
 export interface Resource {
   url: string;
@@ -25,14 +25,19 @@ export function createResolver(opts: ResolverOptions): Resolver {
   const cache = new Map<string, Promise<Resource | null>>();
   const warnings: string[] = [];
   const stats = { recorded: 0, fetched: 0, failed: 0, reused: 0 };
-  const resourceCap = opts.resourceCap ?? 25 * MB;
-  const totalCap = opts.totalCap ?? 200 * MB;
+  const resourceCap = opts.resourceCap ?? DEFAULT_RESOURCE_CAP;
+  const totalCap = opts.totalCap ?? DEFAULT_TOTAL_CAP;
   let total = 0;
+
+  function setAside(url: string, reason: string): null {
+    stats.failed++;
+    warnings.push(`${url}: ${reason}; set aside`);
+    return null;
+  }
 
   function admit(url: string, bytes: Uint8Array): boolean {
     if (total + bytes.byteLength > totalCap) {
-      stats.failed++;
-      warnings.push(`${url}: over the ${totalCap / MB} MB total cap; set aside`);
+      setAside(url, `over the ${totalCap / MB} MB total cap`);
       return false;
     }
     total += bytes.byteLength;
@@ -46,27 +51,17 @@ export function createResolver(opts: ResolverOptions): Resolver {
       stats.recorded++;
       return { url, mime: found.mime, bytes: found.bytes };
     }
-    if (found.kind === "unusable" && !found.refetch) {
-      stats.failed++;
-      warnings.push(`${url}: ${found.reason}; set aside`);
-      return null;
-    }
-    if (!opts.fallback) {
-      stats.failed++;
-      warnings.push(`${url}: not recorded; set aside`);
-      return null;
-    }
+    if (found.kind === "unusable" && !found.refetch) return setAside(url, found.reason);
+    if (!opts.fallback) return setAside(url, "not recorded");
     try {
       const res = await opts.fallback(url);
       if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-      if (res.bytes.byteLength > resourceCap) throw new Error(`over the per-resource cap`);
+      if (res.bytes.byteLength > resourceCap) return setAside(url, overResourceCap(resourceCap, res.bytes.byteLength));
       if (!admit(url, res.bytes)) return null;
       stats.fetched++;
       return { url, mime: res.mime, bytes: res.bytes };
     } catch (err) {
-      stats.failed++;
-      warnings.push(`${url}: fetch failed (${(err as Error).message.split("\n")[0]}); set aside`);
-      return null;
+      return setAside(url, `fetch failed (${(err as Error).message.split("\n")[0]})`);
     }
   }
 
