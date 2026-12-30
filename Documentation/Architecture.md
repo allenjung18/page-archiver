@@ -188,8 +188,10 @@ element that was not in that place as the clone was made, or one tree ends befor
   marked `ADOPTED_ATTRIBUTE` at the end of their root (`adoptedStyles`); a disabled sheet stays
   off, one whose `<link>` has a `disabled` attribute too (`sheetDisabled`).
 - **Top layer** (`top-layer.ts`): an open popover or modal dialog (`topLayerState`) gets
-  `TOP_LAYER_ATTRIBUTE`, its computed `position` and the highest `z-index` (`holdTopLayer`); a
-  backdrop that paints becomes a `<page-archiver-backdrop>` right after it. What the browser's
+  `TOP_LAYER_ATTRIBUTE`, its computed `position` and the highest `z-index`, a lower one if
+  another covers its middle (`holdTopLayer`, `isCovered`). One placed `absolute` was placed on
+  the page, so its offsets are written anew from a positioned ancestor (`placeInAncestor`). A
+  backdrop that paints becomes a `<page-archiver-backdrop>` at the end of its parent. What the browser's
   own sheet does for the open state is a `<style>` in the first cascade layer of the root
   (`topLayerSheet`), so any rule of the page wins over it. In core, `matchTopLayer`
   (`inline/top-layer.ts`) lets `:popover-open` and `:modal` in the page's rules match the mark;

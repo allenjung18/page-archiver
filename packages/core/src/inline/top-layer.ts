@@ -23,6 +23,9 @@ export function matchTopLayer(doc: Document): void {
       root.walkRules((rule) => {
         rule.selector = alsoMarked(rule.selector);
       });
+      root.walkAtRules("scope", (rule) => {
+        rule.params = alsoMarked(rule.params);
+      });
       setStyleText(el, root.toString());
     } catch {
       continue;

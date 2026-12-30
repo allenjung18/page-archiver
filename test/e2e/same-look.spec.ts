@@ -26,7 +26,26 @@ const pages: Array<[what: string, body: string]> = [
       `x.showPopover()`,
     ),
   ],
-  ["a modal dialog with the browser's own style", html("", `<dialog id="x">High water</dialog>`, `x.showModal()`)],
+  [
+    "a popover placed on the page from inside a box that is placed too",
+    html(
+      `<style>#box { position: relative; margin: 50px 0 0 300px; border: 5px solid } #x { position: absolute; inset: auto; left: 320px; top: 80px; margin: 7px; width: 25% }</style>`,
+      `<div id="box"><p>Low water</p><div id="x" popover>High water</div></div>`,
+      `x.showPopover()`,
+    ),
+  ],
+  [
+    "a modal dialog with the browser's own style",
+    html(`<style>dialog + p { color: red }</style>`, `<dialog id="x">High water</dialog><p>Low water</p>`, `x.showModal()`),
+  ],
+  [
+    "a modal dialog opened over a later one, its backdrop below the heading",
+    html(
+      `<style>dialog { width: 300px } #y { width: 500px; height: 200px } #x::backdrop { top: 60px; background: rgba(0, 0, 0, 0.5) }</style>`,
+      `<dialog id="x">High water</dialog><dialog id="y">Low water</dialog>`,
+      `y.showModal(); x.showModal()`,
+    ),
+  ],
   [
     "a modal dialog that places itself, with a backdrop",
     html(

@@ -115,7 +115,9 @@ What the serializer freezes from the live page, not the HTML source:
   else, with a backdrop if they had one. No script reopens them: a mark, an inline style and an
   element for the backdrop do it, and rules for `:popover-open` and `:modal` apply to the mark
   too. One inside an element with a `z-index` or a `transform` of its own can still end up behind
-  other content or in another place, and so can a popover placed by anchor positioning.
+  other content or in another place, and so can a popover placed by anchor positioning. Of three or
+  more open over each other, only the top one is sure to keep its place. The backdrop is the last
+  child of the element around it, which a rule for `:last-child` there can notice.
 - **State**: typed values, checked boxes, selected options, open `<details>`, and the
   scroll position of scrolled boxes, restored without script through
   `scroll-initial-target` where the browser supports it. What a person typed in an `<input>` or
