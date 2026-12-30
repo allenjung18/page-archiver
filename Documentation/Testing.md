@@ -107,7 +107,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   built not to load; any other broken image on the live page fails it.
 - **`secret-pictures.spec.ts`**: the screenshot and the PDF of pages with secret fields, and of pages
   that stop answering or change while the picture is made.
-- **`mhtml.spec.ts`**: the MHTML copy, which holds no value of a secret field.
+- **`mhtml.spec.ts`**: the MHTML copy, which holds no value of a secret field, as `archive.html` does not.
 - **`openOffline` (`offline.ts`), the offline assertion** shared by every layer: the archive is
   served at `ARCHIVE_URL` (a `.localhost` host, so a secure context, as a file opened from disk
   is) in an offline context, a route aborts every

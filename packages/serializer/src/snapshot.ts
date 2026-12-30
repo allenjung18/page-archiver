@@ -114,6 +114,7 @@ function freezeTree(liveRoot: Node, cloneRoot: Node, w: Walk): void {
       }
       case "input":
       case "textarea":
+      case "select":
       case "option":
       case "details":
         freezeFormState(le, ce);

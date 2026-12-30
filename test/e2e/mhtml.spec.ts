@@ -7,36 +7,38 @@ import { STALLED, UNCLEARED, withSecretsCleared } from "../../packages/core/src/
 
 const mhtmlText = (mhtml: string) => parseMhtml(mhtml).parts.map((part) => part.body.toString("utf8")).join("\n");
 
-async function captureHtml(browser: Browser, html: string, pictures = false): Promise<{ text: string | undefined; warnings: string[] }> {
+async function captureHtml(browser: Browser, html: string, pictures = false): Promise<{ html: string; text: string | undefined; warnings: string[] }> {
   const server = createServer((_req, res) => void res.writeHead(200, { "content-type": "text/html" }).end(html));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    const { mhtml, warnings } = await capture(url, { browser, extras: { reader: false, mhtml: true, png: pictures, pdf: pictures } });
-    return { text: mhtml && mhtmlText(mhtml), warnings };
+    const { html: archive, mhtml, warnings } = await capture(url, { browser, extras: { reader: false, mhtml: true, png: pictures, pdf: pictures } });
+    return { html: archive, text: mhtml && mhtmlText(mhtml), warnings };
   } finally {
     server.close();
   }
 }
 
-test("the MHTML copy holds no value of a secret field", async ({ browser }) => {
-  const { text, warnings } = await captureHtml(
+test("neither the archive nor the MHTML copy holds a value of a secret field", async ({ browser }) => {
+  const { html, text, warnings } = await captureHtml(
     browser,
     `<p>Settings</p><input name="city" value="kept-city"><textarea name="notes">kept-notes</textarea>
     <input name="pin" value="gone-pin"><input id="number" value="4111 1111 1111 1111"><input id="shortened" value="4111-1111-1111-1111">
     <input id="mirrored" type="password"><textarea id="area" name="passcode">gone-markup</textarea>
-    <textarea name="cvc" value="gone-attribute"></textarea><input type="file" value="gone-file"><form><input name="getAttribute"></form>
-    <iframe srcdoc='<p>kept-frame</p><input name="pin" value="gone-frame">'></iframe><div id="host"></div>
+    <textarea name="cvc" value="gone-attribute"></textarea><select name="pin" value="gone-list"><option>1</option></select><input type="file" value="gone-file"><form><input name="getAttribute"></form>
+    <iframe srcdoc='<p>kept-frame</p><input name="pin" value="gone-frame"><textarea name="pin" value="gone-frame-area"></textarea><select name="pin" value="gone-frame-list"></select>'></iframe><div id="host"></div>
     <script>
       mirrored.value = "gone-typed"; mirrored.setAttribute("value", mirrored.value);
       area.value = "gone-area"; area.textContent = area.value;
       shortened.value = "ends in 1111";
-      host.attachShadow({ mode: "open" }).innerHTML = '<p>kept-shadow</p><input name="pin" value="gone-shadow">';
+      host.attachShadow({ mode: "open" }).innerHTML = '<p>kept-shadow</p><input name="pin" value="gone-shadow"><textarea name="pin" value="gone-shadow-area"></textarea><select name="pin" value="gone-shadow-list"></select>';
     </script>`,
   );
   expect(warnings).toEqual([]);
-  for (const kept of ["kept-city", "kept-notes", "kept-frame", "kept-shadow"]) expect(text).toContain(kept);
-  expect(text).not.toMatch(/gone-|4111/);
+  for (const [copy, content] of [["archive", html], ["MHTML", text]] as const) {
+    for (const kept of ["kept-city", "kept-notes", "kept-frame", "kept-shadow"]) expect.soft(content, copy).toContain(kept);
+    expect.soft(content?.match(/gone-[\w-]*|4111/g) ?? [], copy).toEqual([]);
+  }
 });
 
 test("the MHTML copy holds the page as it was before its pictures", async ({ browser }) => {

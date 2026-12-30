@@ -88,8 +88,14 @@ export function freezeFormState(live: Element, clone: Element): void {
       else clone.setAttribute("value", input.value);
       break;
     }
-    case "textarea":
-      clone.textContent = hidesValue(live) ? "" : (live as HTMLTextAreaElement).value;
+    case "textarea": {
+      const hidden = hidesValue(live);
+      clone.textContent = hidden ? "" : (live as HTMLTextAreaElement).value;
+      if (hidden || hidesValue(live, clone.getAttribute("value") ?? "")) clone.removeAttribute("value");
+      break;
+    }
+    case "select":
+      if (hidesValue(live)) clone.removeAttribute("value");
       break;
     case "option":
       toggle(clone, "selected", !inSecretSelect(live) && (live as HTMLOptionElement).selected);

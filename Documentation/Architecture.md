@@ -170,7 +170,9 @@ anything, walking the live tree and the clone in step (`snapshot.ts`).
 - **State** (`state.ts`): `freezeFormState` writes typed values, checked boxes, chosen options
   and open `<details>` into attributes (never the value of a field `hidesValue` matches: a
   password or file input, one whose `autocomplete`, `name`, `id` or label marks a secret
-  (`holdsSecret`), or one whose typed value is a card number (`isCardNumber`); the
+  (`holdsSecret`), or one whose typed value is a card number (`isCardNumber`); a `value`
+  attribute a script wrote on such a `<textarea>` or `<select>`, or a card number in that of any
+  `<textarea>`, is dropped; the
   `value` a page gives a checkbox, a radio button or a button is kept);
   `planScroll` keeps a scrolled box's position.
 
