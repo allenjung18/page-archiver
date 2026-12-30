@@ -3,7 +3,7 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { setIndexedTags, type Index } from "./db.ts";
 import { firstLine, LibraryError } from "./errors.ts";
-import { isCaptureDir, notAFolder, readMeta, RELISTED } from "./layout.ts";
+import { isCaptureDir, notAFolder, readMeta, RELISTED, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
 import { eraseQuietly, listMarked, writeAtomic, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -33,6 +33,7 @@ export function changeTags(run: Index["run"], root: string, idOrPrefix: string, 
   let saved = false;
   const change = (db: Database.Database): PageRecord => {
     const page = findPage(db, idOrPrefix);
+    heldMeta(root, page);
     mark ??= markName("tagging", page.id, Date.now());
     writeFlushed(join(root, mark), "");
     const tags = writeTags(root, page, add, drop);
@@ -59,8 +60,9 @@ function tagsHeld(root: string, page: { id: string; dir: string }): string[] | n
   }
 }
 
-export function settleTags(db: Database.Database, root: string): void {
-  if (!listMarked(root, "tagging").length) return;
+export function settleTags(db: Database.Database, root: string): Skipped[] {
+  const marks = listMarked(root, "tagging");
+  if (!marks.length) return [];
   const settle = db.transaction(() =>
     listMarked(root, "tagging").filter(({ id }) => {
       const page = db.prepare("SELECT id, dir FROM pages WHERE id = ?").get(id) as { id: string; dir: string } | undefined;
@@ -70,5 +72,10 @@ export function settleTags(db: Database.Database, root: string): void {
       return tags !== null;
     }),
   );
-  for (const { name } of settle.immediate()) eraseQuietly(root, name);
+  try {
+    for (const { name } of settle.immediate()) eraseQuietly(root, name);
+    return [];
+  } catch (err) {
+    return marks.map(({ name }) => ({ dir: name, reason: `a tag change that is not indexed yet: ${firstLine(err)}` }));
+  }
 }

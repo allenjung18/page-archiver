@@ -206,13 +206,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
         const deletes = settleDeletes(db, root);
         const scanned = rebuildIndex(db, root).skipped;
         const saves = settleSaves(db, root);
-        settleTags(db, root);
+        const tags = settleTags(db, root);
         const writing = beingWritten(root);
         const skipped = scanned
           .filter((found) => !writing.has(found.dir) && !isGoneOrListed(db, root, found))
           .map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
         const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
-        return { indexed, skipped: [...deletes, ...saves, ...skipped] };
+        return { indexed, skipped: [...deletes, ...saves, ...tags, ...skipped] };
       }),
     close: () => index.close(),
   };

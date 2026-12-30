@@ -116,11 +116,13 @@ describe("tags", () => {
     const page = lib.search("zanzibarite")[0]!;
     const inode = () => statSync(lib.pathOf(page, META_FILE)).ino;
     const old = inode();
-    const flushed: Array<{ file: number; listed: number }> = [];
-    const sync = vi.spyOn(fs, "fsyncSync").mockImplementation((fd) => void flushed.push({ file: fs.fstatSync(fd).ino, listed: inode() }));
+    const marked = () => readdirSync(lib.root).filter((name) => name.startsWith(".tagging-")).map((name) => statSync(join(lib.root, name)).ino);
+    const flushed: Array<{ file: number; marked: number[]; listed: number }> = [];
+    const sync = vi.spyOn(fs, "fsyncSync").mockImplementation((fd) => void flushed.push({ file: fs.fstatSync(fd).ino, marked: marked(), listed: inode() }));
     lib.tag(page.id, ["kelp"]);
     sync.mockRestore();
-    expect(flushed).toEqual([{ file: expect.any(Number), listed: old }, { file: inode(), listed: old }]);
+    const mark = flushed[0]!.file;
+    expect(flushed).toEqual([{ file: mark, marked: [mark], listed: old }, { file: inode(), marked: [mark], listed: old }]);
   });
 
   it("refuses a page whose folder holds another page, and changes nothing", () => {
@@ -220,6 +222,31 @@ describe("tags", () => {
     reopen();
     expect(lib.get(page.id).tags).toEqual(["late"]);
     expect(leftoversIn(lib)).toEqual([]);
+  });
+
+  it("still reports a reindex that finds the index locked when it comes to those tags", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const mark = `.tagging-${page.id}-1`;
+    reopen({ busyTimeoutMs: 20 });
+    writeFileSync(join(lib.root, mark), "");
+    const count = lib.list().length;
+    lib.db.prepare("DELETE FROM pages WHERE id = ?").run(page.id);
+    const begin = lib.db.transaction.bind(lib.db);
+    let other: ReturnType<typeof holdWriteLock> | null = null;
+    vi.spyOn(lib.db, "transaction").mockImplementation(((job: () => unknown) => {
+      if (!lib.db.inTransaction && lib.db.prepare("SELECT 1 FROM pages WHERE id = ?").get(page.id)) other ??= holdWriteLock();
+      return begin(job);
+    }) as typeof lib.db.transaction);
+    try {
+      expect(lib.reindex()).toEqual({ indexed: count, skipped: [{ dir: mark, reason: "a tag change that is not indexed yet: database is locked" }] });
+    } finally {
+      other!.close();
+    }
+  });
+
+  it("refuses a page the index gives an id with a path in it before it names a file after it", () => {
+    lib.db.prepare("UPDATE pages SET id = 'aaaa/gone' WHERE id = ?").run(lib.search("zanzibarite")[0]!.id);
+    expect(() => lib.tag("aaaa", ["kelp"])).toThrow(failure("tag-refused", "not tagged"));
   });
 
   it("names no file of a page the index places outside the library's own folders", () => {
