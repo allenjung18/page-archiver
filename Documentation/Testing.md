@@ -141,6 +141,9 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   another host, or left for `about:blank`.
 - **`overwrite.spec.ts`**: a page that now answers 404 does not replace its earlier save with `-o` or
   `-d`, nor does one that moves to or from an error while it is read; `-d` into a library, or over files that are not a capture, exits 1 and changes nothing.
+- **`capture-truth.spec.ts`**: a page that reloads or moves on before or during its copies loses them, with a
+  warning each, and one that only changes its address keeps them; an image whose response breaks off is
+  fetched again or set aside with a warning; a page that scrolls smoothly is read at its top.
 - **`looping.spec.ts`**: a page whose script loops for ever, at six moments of a capture, ends it with
   one plain error, no folder and no open page; one that only loads too slowly keeps its load error; one that starts to loop as its picture is made loses only
   the picture.

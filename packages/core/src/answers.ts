@@ -13,9 +13,9 @@ interface Answering {
 
 const silent = new WeakSet<object>();
 
-export function inTime<T>(work: Promise<T>, deadlineMs: number): Promise<T> {
+export function inTime<T>(work: Promise<T>, deadlineMs: number, why = `no answer within ${deadlineMs / 1000} s`): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`no answer within ${deadlineMs / 1000} s`)), deadlineMs)));
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(why)), deadlineMs)));
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 

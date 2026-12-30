@@ -19,6 +19,7 @@ import { pageUrl, refuseEnd } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
 import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, type Recorder } from "./recorder.ts";
 import { createResolver, type Resolver } from "./resources.ts";
+import { holdPage, type SamePage } from "./same-page.ts";
 import { settle, trackNetwork, type SettleOptions } from "./settle.ts";
 
 export interface Extras {
@@ -158,13 +159,15 @@ async function openAndSettle(page: Page, url: string, bundle: string, opts: Capt
   return { page, recorder, status: response?.status() ?? 0, warnings };
 }
 
-async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, opts: CaptureOptions, output: Output): Promise<FrameCapture> {
+async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, opts: CaptureOptions, output: Output): Promise<{ tree: FrameCapture; samePage: SamePage }> {
   const script = `(() => { ${bundle}\n;
     const answered = () => { try { return performance.getEntriesByType("navigation")[0].responseStatus; } catch { return 0; } };
     return [PageArchiverSerializer.snapshot({}), answered()];
   })()`;
   let shown = 0;
+  let samePage: SamePage | undefined;
   const read = async (f: Frame) => {
+    if (f === page.mainFrame()) samePage = holdPage(page);
     const [snap, answered] = await f.evaluate<[Snapshot, number]>(script);
     if (f === page.mainFrame()) shown = answered;
     return snap;
@@ -176,7 +179,7 @@ async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, 
   refuseEnd(tree.url, opts.server);
   output.answered(shown || status);
   if (shown >= 400 && shown !== status) warnings.push(`the page moved to one that answered HTTP ${shown}`);
-  return tree;
+  return { tree, samePage: samePage! };
 }
 
 async function buildArchive({ recorder, warnings }: Loaded, requests: PageRequests, tree: FrameCapture, { id, sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Built> {
@@ -194,14 +197,14 @@ async function buildArchive({ recorder, warnings }: Loaded, requests: PageReques
   return { ...assembled, resolved: resolver.stats };
 }
 
-async function makeExtras(page: Page, bundle: string, html: string, snap: Snapshot, { sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Copies> {
+async function makeExtras(page: Page, samePage: SamePage, bundle: string, html: string, snap: Snapshot, { sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Copies> {
   const extras = resolveExtras(opts);
   const copies: Copies = { warnings: [] };
   const warn = (m: string) => copies.warnings.push(m);
-  const mhtml = extras.mhtml ? await attempt("MHTML copy", warn, () => withSecretsCleared(page, bundle, () => captureMhtml(page))) : undefined;
+  const mhtml = extras.mhtml ? await attempt("MHTML copy", warn, () => samePage(() => withSecretsCleared(page, bundle, () => captureMhtml(page)))) : undefined;
   const printable = extras.pdf && !opts.headed;
-  const png = extras.png ? await attempt("screenshot", warn, () => withSecretsHidden(page, bundle, () => screenshotPng(page))) : undefined;
-  const pdf = printable ? await attempt("PDF", warn, () => withSecretsHidden(page, bundle, () => printPdf(page), "print")) : undefined;
+  const png = extras.png ? await attempt("screenshot", warn, () => samePage(() => withSecretsHidden(page, bundle, () => screenshotPng(page)))) : undefined;
+  const pdf = printable ? await attempt("PDF", warn, () => samePage(() => withSecretsHidden(page, bundle, () => printPdf(page), "print"))) : undefined;
   refuseEnd(page.url(), opts.server);
   if (extras.pdf && opts.headed) warn("no PDF: Chromium prints PDFs only when headless");
   if (extras.reader) {
@@ -218,8 +221,9 @@ async function makeExtras(page: Page, bundle: string, html: string, snap: Snapsh
   return copies;
 }
 
-async function refuseMoved(page: Page, copies: Copies, warnings: string[], output: Output): Promise<void> {
-  if (copies.mhtml === undefined && !copies.png && !copies.pdf) return;
+async function refuseMoved(page: Page, copies: Copies, warnings: string[], output: Output, opts: CaptureOptions): Promise<void> {
+  const { mhtml, png, pdf } = resolveExtras(opts);
+  if (!mhtml && !png && !pdf) return;
   const read = page.evaluate(() => (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming).responseStatus);
   const status = await inTime(read, FRAME_DEADLINE_MS).catch(() => 0);
   if (status < 400) return;
@@ -275,12 +279,12 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     const readPage = async () => {
       const loaded = await openAndSettle(page, sourceUrl, bundle, opts);
       const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
-      const tree = await takeSnapshot(loaded, bundle, opts, output);
-      return { taken, tree, built: await buildArchive(loaded, requests, tree, taken, opts) };
+      const { tree, samePage } = await takeSnapshot(loaded, bundle, opts, output);
+      return { taken, tree, samePage, built: await buildArchive(loaded, requests, tree, taken, opts) };
     };
-    const { taken, tree, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
-    const copies = await makeExtras(page, bundle, built.html, tree.snap, taken, opts);
-    await refuseMoved(page, copies, built.warnings, output);
+    const { taken, tree, samePage, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
+    const copies = await makeExtras(page, samePage, bundle, built.html, tree.snap, taken, opts);
+    await refuseMoved(page, copies, built.warnings, output, opts);
     const meta = describeCapture(built, tree.snap, copies, taken, opts);
 
     const { warnings, ...extras } = copies;

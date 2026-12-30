@@ -55,7 +55,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    as it arrives and reads bodies lazily, when the archive asks. A body over
    `DEFAULT_RESOURCE_CAP` (25 MB), or past `DEFAULT_TOTAL_CAP` (200 MB) for the page, is not
    used. A body is waited for `SNAPSHOT_DEADLINE_MS` (60 s), or until the child frame that asked for it
-   has been silent for `FRAME_DEADLINE_MS`; then it is fetched again. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
+   has been silent for `FRAME_DEADLINE_MS`; then it is fetched again. So is one whose request failed after its
+   response began (`requestfailed`), since Chromium gives an empty body for it. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
 3. **Load and settle.** `page.goto(…, { waitUntil: "load" })` (60 s default, `timeoutMs`), then
    `settle` (`settle.ts`): wait for the network to be idle (`IDLE_QUIET_MS` 500 ms with nothing
    in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
@@ -67,11 +68,12 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    passed over at once in this step and the next two until it does answer (one that goes silent while its buttons or its videos are
    worked on is given up after the same time, `inFrame`, clicks nothing more and, for its buttons, is a warning); the MHTML copy, the
    screenshot and the PDF (step 8) each wait for it again and are dropped. Then a scroll to the bottom in
-   viewport steps (at most `MAX_SCROLL_STEPS`, 60), idle again, back to the top,
+   viewport steps (at most `MAX_SCROLL_STEPS`, 60), idle again, back to the top (each scroll
+   `instant`, or a page with `scroll-behavior: smooth` would be read on its way up),
    `document.fonts.ready` (at most `FONTS_CAP_MS`, 5 s: a web font that starts loading after
    `load` and never answers would otherwise hold the capture open), and every image decoded
    (5 s cap). An idle cap that runs out, a selector that never came, fonts not ready in time, or
-   a scroll that hit the step limit is a warning.
+   a scroll that hit the step limit short of the page's end is a warning.
 4. **Poster frames.** `capturePosterFrames` (`posters.ts`) screenshots each visible `<video>`
    in every frame, open shadow roots included (at most `MAX_POSTER_FRAMES`, 20; each frame's
    loading videos get `VIDEO_READY_MS`, 3 s, to show a picture, and a child frame that has not answered by
@@ -145,7 +147,10 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    not filled since; a field whose markup holds a value at the check drops the MHTML copy with
    `UNCLEARED`. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
-   images are already inlined). An extra that fails is a warning (`attempt`).
+   images are already inlined). An extra that fails is a warning (`attempt`). `holdPage`
+   (`same-page.ts`) marks the page's JavaScript context as its snapshot is taken and asks for the mark after the
+   MHTML copy, the screenshot and the PDF: a page that navigated or reloaded has lost it, and the
+   copy is dropped. A page that only changes its address (`history.pushState`) keeps it.
 9. **Write.** `openOutput` (`output.ts`) looks at an `outDir` before the browser starts, refuses an
    HTTP error over an earlier save once `takeSnapshot` has read the status of the page it took (the first
    answer can be a check that then moves on to the page), and again after the copies of step 8 when the
