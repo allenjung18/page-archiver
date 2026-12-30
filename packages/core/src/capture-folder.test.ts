@@ -135,9 +135,31 @@ describe("two saves into one folder at once", () => {
     expect(() => lookIn(dir)).toThrow(/another save is writing to .*move .*\.page-archiver-saving out of it/);
     expect(contents()).toEqual(before);
   });
+
+  it("blame the other save, not the files, when it begins to move them while the folder is read", async () => {
+    await writeCapture(dir, page("Kelp", "pdf"));
+    const readdir = vi.mocked(readdirSync) as unknown as Mock<(path: string, options?: object) => unknown>;
+    const real = readdir.getMockImplementation()!;
+    readdir.mockImplementationOnce(() => {
+      claimedBy(process.pid, "meta.json");
+      return [];
+    });
+    expect(() => lookIn(dir)).toThrow(/another save is writing to/);
+    readdir.mockImplementation(real);
+  });
 });
 
 describe("what a save that was cut off left", () => {
+  it("in a folder that was new is replaced when its unlisted meta.json names it", async () => {
+    await writeCapture(dir, page("Kelp"));
+    const name = claimedBy(DEAD);
+    renameSync(join(dir, "meta.json"), join(dir, CLAIM, "meta.json.tmp"));
+    const next = page("Urchin");
+    await writeCapture(dir, next);
+    expect(contents()).toMatchObject(filesOf(next));
+    expect(next.warnings[0]).toContain(`${join(dir, name)} was left`);
+  });
+
   it("is kept and named by the next save, with what that one takes away", async () => {
     await writeCapture(dir, page("Kelp", "old"));
     const old = contents();
@@ -151,12 +173,12 @@ describe("what a save that was cut off left", () => {
   });
 
   it("is named by every later save, and the folder of a save that runs is not", async () => {
-    for (const name of ["photos", ".page-archiver-AbC123", `.page-archiver-${process.pid}-AbC123`]) mkdirSync(join(dir, name));
+    for (const name of ["photos", ".page-archiver-AbC123", ".page-archiver-0-AbC123", `.page-archiver-${process.pid}-AbC123`]) mkdirSync(join(dir, name));
     writeFileSync(join(dir, ".page-archiver-1-ab.tmp"), "");
     cpSync(join(dir, ".page-archiver-AbC123"), join(dir, `.page-archiver-${DEAD}-AbC123`), { recursive: true });
     for (const next of [page("Kelp"), page("Urchin")]) {
       await writeCapture(dir, next);
-      expect(next.warnings.map((w) => w.split(" was left")[0]).sort()).toEqual([join(dir, `.page-archiver-${DEAD}-AbC123`), join(dir, ".page-archiver-AbC123")].sort());
+      expect(next.warnings.map((w) => w.split(" was left")[0]).sort()).toEqual([`.page-archiver-${DEAD}-AbC123`, ".page-archiver-AbC123", ".page-archiver-0-AbC123"].map((name) => join(dir, name)).sort());
     }
   });
 });

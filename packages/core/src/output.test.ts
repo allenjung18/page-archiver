@@ -57,7 +57,10 @@ describe("an archive written to one file", () => {
     expect(readFileSync(file, "utf8")).toBe("earlier");
   });
 
-  it("goes where a link to a missing file points, through a linked folder and back up", async () => {
+  it("goes where a link to a missing file points, by its full path or through a linked folder and back up", async () => {
+    symlinkSync(join(dir, "full.html"), join(dir, "link.html"));
+    await save(join(dir, "link.html"));
+    expect(readFileSync(join(dir, "full.html"), "utf8")).toBe(next.html);
     mkdirSync(join(dir, "far", "deep"), { recursive: true });
     symlinkSync(join("far", "deep"), join(dir, "sub"));
     symlinkSync("sub/../new.html", file);
@@ -75,12 +78,16 @@ describe("an archive written to one file", () => {
     }
   });
 
-  it("goes into standard output that is sent to a file", () => {
-    const script = `import { writeWhole } from ${JSON.stringify(new URL("./output.ts", import.meta.url).href)}; await writeWhole("/dev/stdout", "whole");`;
-    const out = openSync(file, "w");
+  it("goes into standard output that is sent to a file, even an HTTP error after what that file holds", () => {
+    const script = `import { openOutput } from ${JSON.stringify(new URL("./output.ts", import.meta.url).href)};
+      const output = openOutput({ outFile: "/dev/stdout" });
+      output.answered(404);
+      await output.write({ html: "whole" });`;
+    writeFileSync(file, "earlier ");
+    const out = openSync(file, "a");
     const { status, stderr } = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", script], { stdio: ["ignore", out, "pipe"], encoding: "utf8" });
     closeSync(out);
-    expect({ status, stderr, text: readFileSync(file, "utf8") }).toEqual({ status: 0, stderr: "", text: "whole" });
+    expect({ status, stderr, text: readFileSync(file, "utf8") }).toEqual({ status: 0, stderr: "", text: expect.stringContaining("whole") as string });
   });
 
   it("goes into a device as it is", async () => {
@@ -122,6 +129,8 @@ describe("an answer with an HTTP error", () => {
 
   it("does not take the place of a capture that a cut-off save set aside", async () => {
     const earlier = join(dir, ".page-archiver-AbC123", "earlier");
+    mkdirSync(earlier, { recursive: true });
+    expect(() => openOutput({ outDir: dir }).answered(404)).not.toThrow();
     await writeCapture(earlier, page("Kelp"));
     expect(() => openOutput({ outDir: dir }).answered(404)).toThrow(`${earlier} holds an earlier save`);
   });
