@@ -18,6 +18,7 @@ function response(url: string, o: FakeOpts = {}): ResponseLike {
     (prev, u) => ({ url: () => u, redirectedFrom: () => prev }),
     null,
   );
+  const request = { redirectedFrom: () => chain as never };
   const headers: Record<string, string> = { "content-type": o.type ?? "image/png" };
   if (o.length !== undefined) headers["content-length"] = String(o.length);
   return {
@@ -28,7 +29,7 @@ function response(url: string, o: FakeOpts = {}): ResponseLike {
       if (body instanceof Error) throw body;
       return body;
     },
-    request: () => ({ redirectedFrom: () => chain as never }),
+    request: () => request,
   };
 }
 
@@ -38,7 +39,7 @@ function fakePage() {
     on: (e, fn) => em.on(e, fn as never),
     off: (e, fn) => em.off(e, fn as never),
   };
-  return { page, emit: (r: ResponseLike) => em.emit("response", r) };
+  return { page, emit: (r: ResponseLike) => em.emit("response", r), fail: (r: ResponseLike) => em.emit("requestfailed", r.request()) };
 }
 
 describe("recorder", () => {
@@ -125,6 +126,26 @@ describe("recorder", () => {
     const rec = createRecorder(page);
     emit(response("http://a.test/gone", { body: new Error("No resource with given identifier") }));
     expect(await rec.get("http://a.test/gone")).toMatchObject({ kind: "unusable", refetch: true });
+  });
+
+  it("neither counts a response that broke off as fetched nor asks for its body", async () => {
+    const { page, emit, fail } = fakePage();
+    const rec = createRecorder(page);
+    const body = vi.fn(async () => Buffer.alloc(0));
+    const cut = { ...response("http://a.test/cut.woff2"), body };
+    emit(cut);
+    fail(cut);
+    expect(rec.has("http://a.test/cut.woff2")).toBe(false);
+    expect(await rec.get("http://a.test/cut.woff2")).toMatchObject({ kind: "unusable", refetch: true });
+    expect(body).not.toHaveBeenCalled();
+  });
+
+  it("does not hand out the body of a response that breaks off while it is read", async () => {
+    const { page, emit, fail } = fakePage();
+    const rec = createRecorder(page);
+    const cut: ResponseLike = { ...response("http://a.test/cut"), body: async () => (fail(cut), Buffer.alloc(0)) };
+    emit(cut);
+    expect(await rec.get("http://a.test/cut")).toMatchObject({ kind: "unusable", refetch: true });
   });
 
   describe("reading a body that is not there yet", () => {

@@ -77,6 +77,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     }
   };
   const onFailed = (request: object) => void failed.add(request);
+  const brokeOff = (entry: Entry) => failed.has(entry.response.request());
   page.on("response", onResponse);
   page.on("requestfailed", onFailed);
 
@@ -90,13 +91,15 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       if (entry.length !== null && entry.length > resourceCap) {
         return { kind: "unusable", url, reason: overResourceCap(resourceCap, entry.length), refetch: false };
       }
+      const cut: Lookup = { kind: "unusable", url, reason: "body unavailable: the response broke off", refetch: true };
+      if (brokeOff(entry)) return cut;
       let bytes: Buffer;
       try {
         bytes = await inTime(bodyOf(entry.response), SNAPSHOT_DEADLINE_MS);
       } catch (err) {
         return { kind: "unusable", url, reason: `body unavailable: ${(err as Error).message.split("\n")[0]}`, refetch: true };
       }
-      if (failed.has(entry.response.request())) return { kind: "unusable", url, reason: "body unavailable: the response broke off", refetch: true };
+      if (brokeOff(entry)) return cut;
       if (bytes.byteLength > resourceCap) {
         return { kind: "unusable", url, reason: overResourceCap(resourceCap, bytes.byteLength), refetch: false };
       }
@@ -110,7 +113,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     has(url) {
       const key = resourceKey(url);
       const entry = entries.get(aliases.get(key) ?? key);
-      return !!entry && ok(entry.status);
+      return !!entry && ok(entry.status) && !brokeOff(entry);
     },
     saw(url) {
       const key = resourceKey(url);

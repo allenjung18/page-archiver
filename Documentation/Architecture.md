@@ -56,7 +56,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    `DEFAULT_RESOURCE_CAP` (25 MB), or past `DEFAULT_TOTAL_CAP` (200 MB) for the page, is not
    used. A body is waited for `SNAPSHOT_DEADLINE_MS` (60 s), or until the child frame that asked for it
    has been silent for `FRAME_DEADLINE_MS`; then it is fetched again. So is one whose request failed after its
-   response began (`requestfailed`), since Chromium gives an empty body for it. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
+   response began (`requestfailed`): asking for its body would make the browser request it once more, past `refusal`. A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
 3. **Load and settle.** `page.goto(…, { waitUntil: "load" })` (60 s default, `timeoutMs`), then
    `settle` (`settle.ts`): wait for the network to be idle (`IDLE_QUIET_MS` 500 ms with nothing
    in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
