@@ -1128,6 +1128,49 @@ describe("the same page imported twice at once", () => {
     expect(lib.get(saved.id).tags).toEqual(["own"]);
   });
 
+  it("keeps its folder and its tags for the next open when the index stays busy", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const reader = new Database(join(root, DB_FILE));
+    const rows = reader.prepare("SELECT id FROM pages").iterate();
+    lib.close();
+    lib = openLibrary(root, {
+      busyTimeoutMs: 50,
+      capture: async (url, opts) => {
+        rows.next();
+        return importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf });
+      },
+    });
+    try {
+      await expect(lib.save(URL_, { tags: ["own"] })).rejects.toThrow("but not indexed (database is locked): pa reindex adds it");
+    } finally {
+      rows.return!();
+      reader.close();
+    }
+    reopen();
+    expect(lib.list({ tags: ["own"], allVersions: true }).map(({ id }) => id)).toEqual([saved.id]);
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+    expect(hidden()).toEqual([]);
+  });
+
+  it("says its tags were not added when the page it tagged is gone and the other copy cannot be tagged", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const twin = twinOf(saved);
+    indexEntry(lib.db, readCaptureFolder(root, twin.dir));
+    const tagsOf = ({ dir }: PageRecord) => (JSON.parse(readFileSync(join(root, dir, META_FILE), "utf8")) as { tags: string[] }).tags;
+    lib.close();
+    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    whenLookingForACopy(() => {
+      if (existsSync(join(root, saved.dir)) && tagsOf(saved).includes("own")) rmSync(join(root, saved.dir), { recursive: true });
+    });
+    chmodSync(join(root, twin.dir), 0o555);
+    try {
+      await expect(lib.save(URL_, { tags: ["own"] })).rejects.toThrow(`already in the library as ${twin.id}; tagging it failed`);
+    } finally {
+      chmodSync(join(root, twin.dir), 0o755);
+    }
+    expect(tagsOf(twin)).toEqual([]);
+  });
+
   it("lists the tags the page has by then", async () => {
     whenLookingForACopy(() => {
       const meta = join(root, listCaptureFolders(root)[0]!, META_FILE);

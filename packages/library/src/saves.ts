@@ -67,11 +67,13 @@ export function writeTags(root: string, page: { id: string; dir: string }, add: 
   return tags;
 }
 
+const isBusy = (err: unknown): boolean => (err as { code?: string }).code?.startsWith("SQLITE_BUSY") ?? false;
+
 export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): { twin: string | null; tagged: boolean } {
   const dropped = `.deleted-${meta.id}-${Date.now()}`;
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
-  let passedOn = false;
-  let tagged = false;
+  let passedOn: string | null = null;
+  let tagged: string | null = null;
   let untaggable = false;
   const list = db.transaction(() => {
     const twin = listedTwin(db, root, meta);
@@ -89,7 +91,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       const own = normalizeTags(changesSince(readMeta(root, dir), carried).own);
       const page = findPage(db, twin);
       if (own.some((t) => !page.tags.includes(t))) {
-        passedOn = true;
+        passedOn = twin;
         setIndexedTags(db, twin, writeTags(root, page, own));
         return null;
       }
@@ -99,13 +101,13 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     return twin;
   });
   const run = (): string | null => {
-    passedOn = false;
+    passedOn = null;
     try {
       const twin = list.immediate();
-      if (passedOn) tagged = true;
+      if (passedOn) tagged = passedOn;
       return twin;
     } catch (err) {
-      if (saver !== "here" || !passedOn) throw err;
+      if (saver !== "here" || !passedOn || isBusy(err)) throw err;
       untaggable = true;
       return null;
     }
@@ -115,9 +117,9 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   try {
     eraseMarked(root, dropped);
   } catch {
-    return { twin, tagged };
+    return { twin, tagged: twin !== null && tagged === twin };
   }
-  return { twin, tagged };
+  return { twin, tagged: twin !== null && tagged === twin };
 }
 
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
@@ -153,7 +155,7 @@ export function settleSaves(db: Database.Database, root: string): Skipped[] {
       settleSave(db, root, name, id, pid);
       return [];
     } catch (err) {
-      if ((err as { code?: string }).code?.startsWith("SQLITE_BUSY")) busy = err;
+      if (isBusy(err)) busy = err;
       if (!existsSync(join(root, name)) || isRunning(pid)) return [];
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
