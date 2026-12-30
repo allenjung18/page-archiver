@@ -663,15 +663,30 @@ server (`serverUrl`) by any loopback name unless the page is the server's own; t
 sets a refused resource aside with a warning ending `; set aside`. core's `assemble` builds the archive, with
 `node:crypto` replaced by a plain SHA-256 (`shims/node-crypto.ts`, `sha256.ts`). `saveTab` checks
 the tab's address before the snapshot (`pageUrl`) and the snapshot's own after it (`refuseEnd`),
-since the tab may have moved. `deliver`
+since the tab may have moved, and refuses a snapshot of another page than the address it was
+given (`samePage`, `protocol.ts`: a fragment does not count, unless it is a `#/` or `#!` route). `deliver`
 (`server.ts`) posts it to `pa serve` at the address in the popup (`DEFAULT_SERVER`), pairing by
-reading the token from the UI page (`tokenFromPage`) and waiting at most `ANSWER_TIMEOUT_MS`
-(120 s); when the server is not there or fails, the archive is downloaded instead (`downloadName`),
-but a 400 with a reason is a refusal of the page's own address: `saveTab` reports it and downloads nothing. One
-save per tab runs at a time (`install`, `background.ts`); one not finished in `SAVE_TIMEOUT_MS`
-(5 minutes) is reported as failed (under the tab's URL, so the popup shows it) and aborted: it
-neither posts nor downloads after that, though a post already sent may still land. The tab can
-then be saved again.
+reading the token from the UI page (`tokenFromPage`) before every post, storing it nowhere and
+following no redirect, and waiting at most `ANSWER_TIMEOUT_MS`
+(120 s); when the server is not there or fails, the archive is downloaded instead (`downloadName`)
+and counts as downloaded once `chrome.downloads` says it is complete,
+but a 400 with a reason is a refusal of the page's own address: `saveTab` reports it and downloads nothing. An
+answer lost after the post was sent is `unsure`, and the popup says the library may have the page.
+
+`install` (`background.ts`) runs one save per page of a tab: a second request for the same page
+joins it and adds its tags, and those that come after the page was sent are named in the result
+(`lostTags`). Another page opened in the tab is saved beside it. A save not finished in
+`SAVE_TIMEOUT_MS` (5 minutes) is reported as failed and aborted: it neither posts nor downloads
+after that, though a post already sent may still land, which the report says. The page can then be
+saved again.
+
+Chrome stops an idle service worker after 30 s, so a running save calls an extension API every
+`KEEP_ALIVE_MS`. Each save has a record in `chrome.storage.session` (`records.ts`), written
+when it starts, before its post and when it ends. A worker that starts and finds a save still
+marked as running reports it as cut off (`recover`). A port held open in the saved page starts the worker
+again when it was stopped; if that page is gone too, the next event of the extension does.
+The popup asks the worker for the page's record (`statusOf`), and is told once of other pages of the tab,
+or of closed tabs, that were not saved.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 
 ## Limits, as built

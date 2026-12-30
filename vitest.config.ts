@@ -10,6 +10,7 @@ export default defineConfig({
       "@page-archiver/core": src("core"),
       "@page-archiver/library": src("library"),
       "@page-archiver/serializer": src("serializer"),
+      "@page-archiver/server": src("server"),
     },
   },
   test: {

@@ -167,7 +167,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   fallback's `archive.html` passes the offline assertion; a page whose text only the tab holds
   (`sessionStorage`) is saved with that text, so the extension's own capture, not the server's
   fetch, is what is archived; a page whose elements are named like properties the save reads is saved,
-  its frames included; a page whose URL holds a password and one of the library server are
+  its frames included; a save cut off by stopping the service worker is reported on the badge and in
+  the popup; a page whose URL holds a password and one of the library server are
   neither saved nor downloaded.
 
 Run one spec: `npx playwright test test/e2e/offline.spec.ts -g media` after `npm run build`.

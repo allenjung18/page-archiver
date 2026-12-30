@@ -1,4 +1,4 @@
-import { SERVER_KEY, TOKEN_KEY } from "./protocol.ts";
+import { SERVER_KEY } from "./protocol.ts";
 import type { StorageArea } from "./chrome.ts";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:47320/";
@@ -15,7 +15,8 @@ export type Delivery =
   | { kind: "saved"; pageId: string; libraryUrl: string; warnings: string[] }
   | { kind: "unreachable"; reason: string }
   | { kind: "page refused"; reason: string }
-  | { kind: "refused"; reason: string };
+  | { kind: "refused"; reason: string }
+  | { kind: "unsure"; reason: string };
 
 export async function serverUrl(store: StorageArea): Promise<string> {
   const v = (await store.get(SERVER_KEY))[SERVER_KEY];
@@ -38,29 +39,23 @@ export function tokenFromPage(html: string): string | null {
 
 export const ANSWER_TIMEOUT_MS = 120_000;
 
-class Unreachable extends Error {
-  readonly timedOut: boolean;
-  constructor(message: string, timedOut: boolean) {
-    super(message);
-    this.timedOut = timedOut;
-  }
+export const MAY_HAVE_SAVED = "it may have saved the page as well";
+
+function call(fetchFn: Fetch, url: string, init: RequestInit): Promise<Response> {
+  return fetchFn(url, { ...init, credentials: "omit", cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
 }
 
-async function call(fetchFn: Fetch, url: string, init: RequestInit): Promise<Response> {
+const timedOut = (err: unknown) => (err as Error).name === "TimeoutError";
+const NO_ANSWER = `the library server did not answer in ${ANSWER_TIMEOUT_MS / 1000} s`;
+
+async function pair(fetchFn: Fetch, server: string): Promise<{ token: string } | Delivery> {
   try {
-    return await fetchFn(url, { ...init, credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
+    const res = await call(fetchFn, server, { method: "GET" });
+    const token = res.ok ? tokenFromPage(await res.text()) : null;
+    return token ? { token } : { kind: "refused", reason: `could not pair with ${server}: its page gave no token (HTTP ${res.status})` };
   } catch (err) {
-    const timedOut = (err as Error).name === "TimeoutError";
-    throw new Unreachable(`${url}: ${(err as Error).message}`, timedOut);
+    return { kind: "unreachable", reason: `${timedOut(err) ? NO_ANSWER : "the library server is not running"} (${server}: ${(err as Error).message})` };
   }
-}
-
-async function pair(fetchFn: Fetch, server: string, store: StorageArea): Promise<string> {
-  const res = await call(fetchFn, server, { method: "GET" });
-  const token = res.ok ? tokenFromPage(await res.text()) : null;
-  if (!token) throw new Error(`could not pair with ${server}: its page gave no token (HTTP ${res.status})`);
-  await store.set({ [TOKEN_KEY]: token });
-  return token;
 }
 
 async function errorOf(res: Response): Promise<string | null> {
@@ -73,36 +68,29 @@ async function errorOf(res: Response): Promise<string | null> {
   return null;
 }
 
-export async function deliver(fetchFn: Fetch, store: StorageArea, upload: CaptureUpload): Promise<Delivery> {
+async function refusalOf(res: Response): Promise<Delivery> {
+  const error = await errorOf(res);
+  if (res.status === 400 && error) return { kind: "page refused", reason: error };
+  if (res.status >= 500 && !error) return { kind: "unsure", reason: `the library server answered HTTP ${res.status}, and ${MAY_HAVE_SAVED}` };
+  return { kind: "refused", reason: `HTTP ${res.status}${error ? `: ${error}` : ""}` };
+}
+
+export async function deliver(fetchFn: Fetch, store: StorageArea, upload: CaptureUpload, beforePost?: () => Promise<void>): Promise<Delivery> {
   const server = await serverUrl(store);
+  const paired = await pair(fetchFn, server);
+  if (!("token" in paired)) return paired;
+  await beforePost?.();
   try {
-    const stored = (await store.get(TOKEN_KEY))[TOKEN_KEY];
-    let token = typeof stored === "string" && stored ? stored : await pair(fetchFn, server, store);
-    const post = (t: string) =>
-      call(fetchFn, new URL("api/save", server).href, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` },
-        body: JSON.stringify(upload),
-      });
-    let res = await post(token);
-    if (res.status === 401) {
-      token = await pair(fetchFn, server, store);
-      res = await post(token);
-    }
-    if (!res.ok) {
-      const error = await errorOf(res);
-      if (res.status === 400 && error) return { kind: "page refused", reason: error };
-      return { kind: "refused", reason: `HTTP ${res.status}${error ? `: ${error}` : ""}` };
-    }
+    const res = await call(fetchFn, new URL("api/save", server).href, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${paired.token}` },
+      body: JSON.stringify(upload),
+    });
+    if (!res.ok) return await refusalOf(res);
     const body = (await res.json()) as { page: { id: string }; warnings?: string[] };
     return { kind: "saved", pageId: body.page.id, libraryUrl: server, warnings: body.warnings ?? [] };
   } catch (err) {
-    if (err instanceof Unreachable) {
-      const reason = err.timedOut
-        ? `the library server did not answer in ${ANSWER_TIMEOUT_MS / 1000} s, so it may have saved the page as well (${err.message})`
-        : `the library server is not running (${err.message})`;
-      return { kind: "unreachable", reason };
-    }
-    return { kind: "refused", reason: (err as Error).message };
+    const what = timedOut(err) ? NO_ANSWER : "the library server's answer was lost";
+    return { kind: "unsure", reason: `${what}, so ${MAY_HAVE_SAVED} (${(err as Error).message})` };
   }
 }

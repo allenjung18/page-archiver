@@ -6,7 +6,7 @@ export function memoryStore(initial: Record<string, unknown> = {}): StorageArea 
     data,
     async get(keys) {
       const out: Record<string, unknown> = {};
-      for (const k of typeof keys === "string" ? [keys] : keys) if (k in data) out[k] = data[k];
+      for (const k of keys === null ? Object.keys(data) : typeof keys === "string" ? [keys] : keys) if (k in data) out[k] = data[k];
       return out;
     },
     async set(items) {

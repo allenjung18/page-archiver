@@ -20,12 +20,20 @@ export interface Scripting {
 }
 
 export interface StorageArea {
-  get(keys: string | string[]): Promise<Record<string, unknown>>;
+  get(keys: string | string[] | null): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
   remove(keys: string | string[]): Promise<void>;
 }
 
+export interface DownloadItem {
+  id: number;
+  state: "in_progress" | "interrupted" | "complete";
+  filename: string;
+  error?: string;
+}
+
 export interface Downloads {
+  search(query: { id: number }): Promise<DownloadItem[]>;
   download(options: { url: string; filename: string; conflictAction?: "uniquify" | "overwrite" | "prompt"; saveAs?: boolean }): Promise<number>;
 }
 
@@ -39,10 +47,19 @@ export interface MessageSender {
   tab?: Tab;
 }
 
+export interface Port {
+  name: string;
+  disconnect(): void;
+  onDisconnect: Event<() => void>;
+}
+
 export interface Chrome {
   runtime: {
     id: string;
     onInstalled: Event<() => void>;
+    onConnect: Event<(port: Port) => void>;
+    connect(info: { name: string }): Port;
+    getPlatformInfo(): Promise<unknown>;
     onMessage: Event<(message: unknown, sender: MessageSender, sendResponse: (response: unknown) => void) => boolean | undefined>;
     sendMessage(message: unknown): Promise<unknown>;
   };

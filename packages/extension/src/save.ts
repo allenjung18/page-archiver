@@ -1,8 +1,8 @@
 import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, pageUrl, refuseEnd } from "@page-archiver/core/portable";
-import type { Chrome, InjectionResult } from "./chrome.ts";
+import type { Chrome, InjectionResult, Tab } from "./chrome.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
-import type { ContentApi, FrameReport, MarkedFrame, SaveResult } from "./protocol.ts";
-import { deliver, serverUrl, type Fetch } from "./server.ts";
+import { samePage, type ContentApi, type FrameReport, type MarkedFrame, type SaveResult } from "./protocol.ts";
+import { deliver, MAY_HAVE_SAVED, serverUrl, type Delivery, type Fetch } from "./server.ts";
 import { buildTree } from "./tree.ts";
 
 export const CONTENT_FILES = ["serializer.iife.js", "content.js"];
@@ -12,6 +12,7 @@ export type Env = Pick<Chrome, "tabs" | "scripting" | "storage" | "downloads"> &
   now?: () => Date;
   frameWaitMs?: number;
   signal?: AbortSignal;
+  doubt?: (text: string) => Promise<void>;
 };
 
 type Api = { __pageArchiver?: ContentApi };
@@ -61,12 +62,12 @@ export async function snapshotTab(env: Env, tabId: number) {
   const target = { tabId, allFrames: true };
   await env.scripting.executeScript({ target, files: CONTENT_FILES });
   const nonce = crypto.randomUUID();
-  const marks: InjectionResult<MarkedFrame[]>[] = await env.scripting.executeScript({
-    target,
-    func: (n: string) => (globalThis as Api).__pageArchiver?.mark(n) ?? [],
-    args: [nonce],
-  });
   try {
+    const marks: InjectionResult<MarkedFrame[]>[] = await env.scripting.executeScript({
+      target,
+      func: (n: string) => (globalThis as Api).__pageArchiver?.mark(n) ?? [],
+      args: [nonce],
+    });
     const marked = marks.flatMap((r) => r.result ?? []);
     const deadline = Date.now() + (env.frameWaitMs ?? 2000);
     for (;;) {
@@ -82,20 +83,55 @@ export async function snapshotTab(env: Env, tabId: number) {
     });
     return buildTree({ reports: snaps.map((r) => ({ frameId: r.frameId, report: r.result })), marked, maxDepth: MAX_FRAME_DEPTH });
   } finally {
-    await env.scripting.executeScript({ target, func: () => (globalThis as Api).__pageArchiver?.unmark() }).catch(() => undefined);
+    await env.scripting.executeScript({ target, func: (n: string) => (globalThis as Api).__pageArchiver?.unmark(n), args: [nonce] }).catch(() => undefined);
   }
 }
 
-export async function saveTab(env: Env, tabId: number, tags: readonly string[]): Promise<SaveResult> {
-  const tab = await env.tabs.get(tabId);
+async function downloadFault(env: Env, id: number): Promise<string | null> {
+  for (;;) {
+    const [item] = await env.downloads.search({ id });
+    if (!item) return "Chrome no longer lists it";
+    if (item.state === "complete") return null;
+    if (item.state === "interrupted") return item.error ?? "Chrome gave no reason";
+    env.signal?.throwIfAborted();
+    await sleep(200);
+  }
+}
+
+interface Finished {
+  url: string;
+  title: string;
+  html: string;
+  filename: string;
+  warnings: string[];
+}
+
+async function downloadInstead(env: Env, page: Finished, sent: Exclude<Delivery, { kind: "saved" }>): Promise<SaveResult> {
+  const { url, title, filename, warnings } = page;
+  const dataUrl = `data:text/html;charset=utf-8;base64,${base64(new TextEncoder().encode(page.html))}`;
+  env.signal?.throwIfAborted();
+  await env.doubt?.(`${sent.reason}; the download had started and may still finish`);
+  let fault: string | null;
+  try {
+    const downloadId = await env.downloads.download({ url: dataUrl, filename, conflictAction: "uniquify", saveAs: false });
+    fault = await downloadFault(env, downloadId);
+    if (fault === null) return { kind: "downloaded", url, title, filename, downloadId, reason: sent.reason, warnings };
+  } catch (err) {
+    fault = (err as Error).message;
+  }
+  return { kind: "failed", url, error: `${sent.reason}; the download failed too: ${fault}`, ...(sent.kind === "unsure" ? { unsure: true } : {}) };
+}
+
+export async function saveTab(env: Env, tab: Tab & { id: number }, tags: () => string[]): Promise<SaveResult> {
   const url = tab.url ?? "";
   if (!/^https?:\/\//i.test(url)) return { kind: "failed", url, error: "only http and https pages can be saved" };
   try {
     const server = await serverUrl(env.storage.local);
     pageUrl(url, server);
     const capturedAt = (env.now ?? (() => new Date()))();
-    const { tree, loaded, warnings } = await snapshotTab(env, tabId);
+    const { tree, loaded, warnings } = await snapshotTab(env, tab.id);
     refuseEnd(tree.url, server);
+    if (!samePage(tree.url, url)) return { kind: "failed", url, error: `the tab moved on to ${tree.url} before the page was read; save it again` };
     const resolver = createResolver({
       recorder: { get: async (u: string) => ({ kind: "miss" as const, url: u }) },
       fallback: (u) => fetchResource(env.fetch, u, { pageUrl: url, server }),
@@ -105,16 +141,13 @@ export async function saveTab(env: Env, tabId: number, tags: readonly string[]):
     const archive = await assemble({ tree, sourceUrl: url, capturedAt, resolver, fetched: (u) => loaded.has(u), warnings });
     const title = tree.snap.title.trim() || tab.title || url;
 
-    env.signal?.throwIfAborted();
-    const sent = await deliver(env.fetch, env.storage.local, { url, html: archive.html, tags: [...tags] });
+    const sent = await deliver(env.fetch, env.storage.local, { url, html: archive.html, tags: tags() }, async () => {
+      env.signal?.throwIfAborted();
+      await env.doubt?.(`the page was already on its way to the library server, so ${MAY_HAVE_SAVED}`);
+    });
     if (sent.kind === "saved") return { kind: "saved", url, title, pageId: sent.pageId, libraryUrl: sent.libraryUrl, warnings: sent.warnings };
     if (sent.kind === "page refused") return { kind: "failed", url, error: sent.reason };
-
-    const filename = downloadName(url, title, capturedAt);
-    const dataUrl = `data:text/html;charset=utf-8;base64,${base64(new TextEncoder().encode(archive.html))}`;
-    env.signal?.throwIfAborted();
-    const downloadId = await env.downloads.download({ url: dataUrl, filename, conflictAction: "uniquify", saveAs: false });
-    return { kind: "downloaded", url, title, filename, downloadId, reason: sent.reason, warnings: archive.warnings };
+    return await downloadInstead(env, { url, title, html: archive.html, filename: downloadName(url, title, capturedAt), warnings: archive.warnings }, sent);
   } catch (err) {
     return { kind: "failed", url, error: (err as Error).message.split("\n")[0] ?? String(err) };
   }

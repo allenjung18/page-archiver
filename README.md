@@ -367,12 +367,20 @@ and fonts from the extension's service worker (with your cookies for the page's 
 and never from your machine or local network unless the page itself is there), builds the same
 self-contained archive `pa save` does, and posts it to the server, which sanitizes it again and
 adds it to the library. The popup then says **Saved** and **Open in library** opens the reader.
-The first save pairs with the server by reading the write token from its page; the server
-address is a setting in the popup (default `http://127.0.0.1:47320/`).
+Each save pairs with the server by reading the write token from its page, so a token only ever
+goes to the server that gave it; the server address is a setting in the popup (default
+`http://127.0.0.1:47320/`). Tags are split at commas, so a tag may hold spaces.
+
+You can close the popup or go on to another page while a save runs. The button's badge shows
+`…`, then `✓` (saved), `↓` (downloaded instead) or `!` (not saved, or perhaps not), and the popup
+says the rest when you open it again. A page the tab left before it was read is not saved. When a save
+is cut off after the page was sent, the popup says **Perhaps not saved**: look in the library
+before you save it again.
 
 When the server is not running, the extension downloads the archive instead, as
 `page-archiver/<host>-<title>-<time>.html` in the download folder; `pa import` adds it to the
-library later. A page whose URL holds a user name or password, or one of the library server
+library later. The file does not hold the tags you gave, and the popup names them; a download that
+Chrome could not finish is reported as not saved. A page whose URL holds a user name or password, or one of the library server
 itself, is neither saved nor downloaded, whether the server runs or not: the popup says why. The
 same goes for a page whose address the server refuses. The extension never sends a page anywhere but the server address you set.
 

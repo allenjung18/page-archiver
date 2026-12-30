@@ -29,7 +29,10 @@ describe("the content script", () => {
     expect(marked[0]!.src).toBe("/inner.html");
     expect(f.getAttribute(FRAME_ATTRIBUTE)).toBe(marked[0]!.id);
     expect(posted).toEqual([{ [MESSAGE_KEY]: marked[0]!.id, nonce: "n1" }]);
-    api.unmark();
+    const second = api.mark("n2");
+    api.unmark("n1");
+    expect(f.getAttribute(FRAME_ATTRIBUTE), "a save that ends late leaves the next one's marks").toBe(second[0]!.id);
+    api.unmark("n2");
     expect(f.hasAttribute(FRAME_ATTRIBUTE)).toBe(false);
   });
 

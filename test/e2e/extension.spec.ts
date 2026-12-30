@@ -7,6 +7,7 @@ import { startServer } from "@page-archiver/server";
 import { diffScreenshots } from "./compare.ts";
 import { fixtureUrl } from "./env.ts";
 import { launchWithExtension } from "./extension.ts";
+import { resultKey } from "../../packages/extension/src/protocol.ts";
 import { screenshotLive, settle } from "./live.ts";
 import { openOffline } from "./offline.ts";
 
@@ -44,7 +45,7 @@ test("the popup saves a fixture page into the library through the server, with i
     const pages = server.library.list();
     expect(pages).toHaveLength(1);
     const saved = pages[0]!;
-    expect(saved).toMatchObject({ url, tags: ["fixtures", "extension"], version: 1 });
+    expect(saved).toMatchObject({ url, tags: ["fixtures", "extension fixtures"], version: 1 });
     const html = readFileSync(server.library.pathOf(saved), "utf8");
     expect(html, "no script survives").not.toMatch(/<script/i);
     expect(verifyStamp(html), "the stamp matches the file").toBe(true);
@@ -190,7 +191,7 @@ for (const fixture of Object.keys(CHECKS)) {
       await expect(popup.locator("#status")).toHaveText(/^Downloaded \S+\.html instead: the library server is not running/, { timeout: 60_000 });
       const result = await ext.worker.evaluate(
         async (key) => (await (globalThis as unknown as { chrome: { storage: { session: { get(k: string): Promise<Record<string, unknown>> } } } }).chrome.storage.session.get(key))[key],
-        `result:${tabId}`,
+        resultKey(tabId, url),
       ) as { kind: string; downloadId: number; filename: string; warnings: string[] };
       expect(result.kind).toBe("downloaded");
       const file = await ext.downloaded(result.downloadId);
@@ -216,6 +217,41 @@ for (const fixture of Object.keys(CHECKS)) {
     }
   });
 }
+
+test("a save Chrome cuts off by stopping the extension is reported on the badge and in the popup", async () => {
+  test.setTimeout(120_000);
+  const origin = createHttpServer((req, res) => {
+    if (req.url !== "/") return;
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end('<!doctype html><title>Slow</title><p>Text</p><img src="/never.png" loading="lazy" style="margin-top:9000px">');
+  });
+  await new Promise<void>((resolve) => origin.listen(0, "127.0.0.1", resolve));
+  const ext = await launchWithExtension();
+  try {
+    const page = await ext.context.newPage();
+    await page.goto(`http://127.0.0.1:${(origin.address() as { port: number }).port}/`);
+    const tabId = await ext.tabId(page);
+    const popup = await ext.openPopup(tabId);
+    const watcher = await ext.context.newPage();
+    await watcher.goto(`chrome-extension://${ext.extensionId}/manifest.json`);
+    const badge = () => watcher.evaluate((id) => (globalThis as unknown as { chrome: { action: { getBadgeText(d: { tabId: number }): Promise<string> } } }).chrome.action.getBadgeText({ tabId: id }), tabId);
+    const asked = new Promise<void>((resolve) => origin.on("request", (req) => req.url === "/never.png" && resolve()));
+    await popup.locator("#save").click();
+    await asked;
+    expect(await badge()).toBe("…");
+    await popup.close();
+    const devtools = await ext.context.newCDPSession(watcher);
+    await devtools.send("ServiceWorker.enable");
+    await devtools.send("ServiceWorker.stopAllWorkers");
+    await expect.poll(badge, "with no popup open to wake it").toBe("!");
+    const again = await ext.openPopup(tabId);
+    await expect(again.locator("#status")).toHaveText("Not saved: Chrome stopped the extension during the save");
+  } finally {
+    await ext.close();
+    origin.close();
+    origin.closeAllConnections();
+  }
+});
 
 test("a page the server may not keep is not saved, and nothing is downloaded, with the server running or not", async () => {
   test.setTimeout(120_000);

@@ -28,7 +28,7 @@ function randomId(): string {
 
 export function createContentApi(win: Window): ContentApi {
   const received = new Map<string, string>();
-  let marked: Element[] = [];
+  const marked = new Map<string, Array<[Element, string]>>();
 
   win.addEventListener(
     "message",
@@ -44,12 +44,14 @@ export function createContentApi(win: Window): ContentApi {
   return {
     mark(nonce) {
       const out: MarkedFrame[] = [];
+      const mine: Array<[Element, string]> = [];
+      marked.set(nonce, mine);
       for (const el of frameElements(win.document)) {
         const child = el.contentWindow;
         if (!child) continue;
         const id = randomId();
         el.setAttribute(FRAME_ATTRIBUTE, id);
-        marked.push(el);
+        mine.push([el, id]);
         child.postMessage({ [MESSAGE_KEY]: id, nonce }, "*");
         out.push({ id, src: el.getAttribute("src") ?? "" });
       }
@@ -65,9 +67,9 @@ export function createContentApi(win: Window): ContentApi {
       const loaded = win.performance.getEntriesByType("resource").map((e) => e.name);
       return { snap, id: received.get(nonce) ?? null, loaded };
     },
-    unmark() {
-      for (const el of marked) el.removeAttribute(FRAME_ATTRIBUTE);
-      marked = [];
+    unmark(nonce) {
+      for (const [el, id] of marked.get(nonce) ?? []) if (el.getAttribute(FRAME_ATTRIBUTE) === id) el.removeAttribute(FRAME_ATTRIBUTE);
+      marked.delete(nonce);
     },
   };
 }
