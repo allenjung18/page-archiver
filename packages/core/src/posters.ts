@@ -23,7 +23,7 @@ async function posterFrame(frame: Frame, i: number, wanted: () => boolean, warn:
     const box = await video.boundingBox();
     if (!box || box.width < 2 || box.height < 2) return false;
     const shows = await video.evaluate((v: HTMLVideoElement) => v.readyState >= 2 || Boolean(v.poster));
-    if (!shows || !wanted()) return false;
+    if (!shows) return false;
     const restore = await video.evaluateHandle((v: HTMLVideoElement) => {
       const read = <K extends keyof Element>(e: Element, name: K) => Reflect.get(v, name, e) as Element[K];
       const saved: [Element, number, number][] = [];
@@ -41,6 +41,7 @@ async function posterFrame(frame: Frame, i: number, wanted: () => boolean, warn:
     });
     let png: Buffer;
     try {
+      if (!wanted()) return false;
       png = await video.screenshot({ timeout: 5_000 });
     } finally {
       await restore.evaluate((put) => put()).catch(() => undefined);

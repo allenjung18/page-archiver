@@ -30,7 +30,7 @@ it("passes over a frame that stops answering while its videos load, but waits fo
   expect(seen).toEqual(["main", "last"]);
 });
 
-it.each(["isVisible", "screenshot"])("does nothing more in a frame that stopped answering at %s", async (stuckAt) => {
+it.each(["isVisible", "evaluateHandle", "screenshot"])("does nothing more in a frame that stopped answering at %s", async (stuckAt) => {
   vi.useFakeTimers();
   const seen: string[] = [];
   let silent = false;
@@ -45,7 +45,7 @@ it.each(["isVisible", "screenshot"])("does nothing more in a frame that stopped 
     isVisible: step("isVisible", true),
     boundingBox: async () => ({ width: 9, height: 9 }),
     evaluate: async (_: unknown, marks?: unknown) => (marks ? seen.push("marked") : true),
-    evaluateHandle: async () => ({ evaluate: async () => undefined, dispose: async () => undefined }),
+    evaluateHandle: step("evaluateHandle", { evaluate: async () => undefined, dispose: async () => undefined }),
     screenshot: step("screenshot", Buffer.from("png")),
   };
   const stuck = {
@@ -57,9 +57,8 @@ it.each(["isVisible", "screenshot"])("does nothing more in a frame that stopped 
   const done = capturePosterFrames({ frames: () => [stuck, last], mainFrame: () => null } as unknown as Page, () => undefined);
   await vi.advanceTimersByTimeAsync(3 * FRAME_DEADLINE_MS);
   expect(await done).toBe(0);
-  const before = [...seen];
-  expect(before.slice(-2)).toEqual([stuckAt, "last"]);
+  expect(seen.splice(0).slice(-2)).toEqual([stuckAt, "last"]);
   wake();
   await vi.advanceTimersByTimeAsync(0);
-  expect(seen).toEqual(before);
+  expect(seen.filter((name) => name !== "evaluateHandle")).toEqual([]);
 });
