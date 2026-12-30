@@ -453,14 +453,15 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
 - **Versions** (`versions.ts`): captures of one URL (`urlKey`: the fragment ignored) are its
   versions, numbered from the captures' URLs and times, and by id within one millisecond, every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
-- **Errors with a next step** (`LibraryError`, `library.ts`): a save, tag change or delete that
+- **Errors with a next step** (`LibraryError`, `errors.ts`): a save, tag change or delete that
   stopped halfway, or that the library refuses over the state of a folder, mostly throws one with a
   `kind`; any other error, such as a busy index or a folder it may not write in, gets the fixed 500. Its
   message is what the command line prints. The server prints the error, folder included, and answers
   with a status and a fixed text for the `kind` (`TO_DO`, `api.ts`): 409 when the library refused and
   changed nothing, 500 when something was left half done. A page saved already stays a 409, with the
   text for its tags when they could not be changed or listed.
-- **Writes** (`openLibrary`, `library.ts`): `add` writes the folder first (`writeCapture`), then
+- **Writes** (`openLibrary`, `library.ts`; listing and settling saves in `saves.ts`, deletes in `deletes.ts`,
+  finding and erasing the `.saving-*`, `.deleting-*` and `.deleted-*` names in `marks.ts`): `add` writes the folder first (`writeCapture`), then
   indexes it (a folder it cannot finish is erased again; an index write that fails says `saved to <dir>, but not indexed (...): pa reindex
   adds it`, or `not saved: <dir> is gone, ...` if another process erased the folder meanwhile). An import
   first looks for the page in the index, so a page saved already is refused with no new folder written (the tags given with it are added to that page, as below). While `add` runs, a file `.saving-<id>-<pid>` in the library's root names the folder, and for a save or an import

@@ -1,0 +1,228 @@
+import { existsSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { ARCHIVE_FILE, type PageMeta } from "@page-archiver/core";
+import type Database from "better-sqlite3";
+import { indexEntry, removeIndexed, type Index } from "./db.ts";
+import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
+import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { beingWritten, eraseMarked, listMarked } from "./marks.ts";
+import { findPage, type PageRecord } from "./search.ts";
+import { urlKey } from "./versions.ts";
+
+function foldersOf(root: string, page: { id: string; dir: string }): string[] {
+  const unreadable: Array<{ dir: string; err: unknown }> = [];
+  const holdsPage = (dir: string): boolean => {
+    try {
+      return readMeta(root, dir).id === page.id;
+    } catch (err) {
+      unreadable.push({ dir, err });
+      return false;
+    }
+  };
+  const inPlace = isCaptureDir(page.dir) && statSync(join(root, page.dir), { throwIfNoEntry: false }) !== undefined;
+  if (inPlace && holdsPage(page.dir)) return [page.dir];
+  const writing = beingWritten(root);
+  const found = listCaptureFolders(root).filter(holdsPage);
+  const suspect = unreadable.find(({ dir }) => !found.length || dir === page.dir || dir.endsWith(`-${page.id}`));
+  if (suspect && [writing, beingWritten(root)].some((dirs) => dirs.has(suspect.dir))) {
+    throw new LibraryError("delete-saving", `${suspect.dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
+  }
+  if (suspect) throw new LibraryError("delete-unreadable", `${uncheckable(suspect.dir, suspect.err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
+  return found;
+}
+
+const listedDir = (db: Database.Database, id: string): string | null => {
+  const row = db.prepare("SELECT dir FROM pages WHERE id = ?").get(id) as { dir: string } | undefined;
+  return row && isCaptureDir(row.dir) ? row.dir : null;
+};
+
+function markUnlessListed(db: Database.Database, root: string, name: string, id: string): string | null {
+  const marked = name.replace("deleting", "deleted");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (listedDir(db, id)) return null;
+    renameSync(join(root, name), join(root, marked));
+    return marked;
+  } finally {
+    if (db.inTransaction) db.exec("ROLLBACK");
+  }
+}
+
+function markDeleted(run: Index["run"], root: string, name: string, id: string): string | null {
+  try {
+    return run((db) => markUnlessListed(db, root, name, id));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new LibraryError("delete-unfinished", `the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back, or erases them if the page is saved again already`, { cause: err });
+  }
+}
+
+function freePlace(root: string, home: string): string {
+  let place = home;
+  for (let n = 2; existsSync(join(root, place)); n++) place = `${dirname(home)}/moved-${n}-${basename(home)}`;
+  return place;
+}
+
+function moveHome(db: Database.Database, root: string, name: string, meta: PageMeta): string {
+  const home = captureFolder(meta);
+  const others = [listedDir(db, meta.id), home].filter((dir) => dir !== null && dir !== name) as string[];
+  if (others.some((dir) => holdsListed(root, { id: meta.id, dir }))) return MOVE_OUT;
+  const place = freePlace(root, home);
+  const month = dirname(place);
+  return existsSync(join(root, month)) ? `move it to ${place}` : `make the folder ${month} and move it to ${place}`;
+}
+
+const hasArchive = (root: string, dir: string): boolean => existsSync(join(root, dir, ARCHIVE_FILE));
+
+export const keepWhole = (root: string, dir: string, other: string): string => (hasArchive(root, dir) && !hasArchive(root, other) ? `move ${other} out of the library` : MOVE_OUT);
+
+function metaOrNull(root: string, dir: string): PageMeta | null {
+  try {
+    return readMeta(root, dir);
+  } catch {
+    return null;
+  }
+}
+
+function refuseIfTaken(db: Database.Database, root: string, dir: string, name: string, id: string): void {
+  if (!existsSync(join(root, dir))) return;
+  const meta = metaOrNull(root, dir);
+  const advice = meta && meta.id !== id ? moveHome(db, root, dir, meta) : keepWhole(root, dir, name);
+  throw new Error(`${dir} is in the way; ${advice}, ${REINDEX_AGAIN}`);
+}
+
+export function refuseIfAnother(db: Database.Database, root: string, name: string, id: string, meta = metaOrNull(root, name)): void {
+  if (meta && meta.id !== id) throw new Error(`${name} holds page ${meta.id}; ${moveHome(db, root, name, meta)}, ${REINDEX_AGAIN}`);
+}
+
+function listAgain(db: Database.Database, root: string, name: string, id: string): void {
+  if (listedDir(db, id)) return;
+  refuseIfAnother(db, root, name, id);
+  const entry = readToSettle(name, () => readCaptureFolder(root, name));
+  if (listedTwin(db, root, entry.meta)) return renameSync(join(root, name), join(root, name.replace("deleting", "deleted")));
+  const dir = captureFolder(entry.meta);
+  refuseIfTaken(db, root, dir, name, id);
+  indexEntry(db, { ...entry, dir });
+}
+
+function putBack(db: Database.Database, root: string, name: string, id: string): void {
+  const dir = listedDir(db, id);
+  if (!dir) return;
+  refuseIfAnother(db, root, name, id);
+  refuseIfTaken(db, root, dir, name, id);
+  mkdirSync(dirname(join(root, dir)), { recursive: true });
+  renameSync(join(root, name), join(root, dir));
+}
+
+function unlistMissing(db: Database.Database, root: string, id: string): void {
+  const dir = listedDir(db, id);
+  if (dir && !existsSync(join(root, dir))) removeIndexed(db, id);
+}
+
+export function settleDeletes(db: Database.Database, root: string): Skipped[] {
+  if (![...listMarked(root, "deleting"), ...listMarked(root, "deleted")].length) return [];
+  const failed: Skipped[] = [];
+  const attempt = (name: string, run: () => void) => {
+    try {
+      run();
+    } catch (err) {
+      failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
+    }
+  };
+  const list = db.transaction(() => {
+    for (const { name, id } of listMarked(root, "deleting")) attempt(name, () => listAgain(db, root, name, id));
+  });
+  const move = db.transaction(() => {
+    for (const { name, id } of listMarked(root, "deleting")) attempt(name, () => putBack(db, root, name, id));
+    const deleted = listMarked(root, "deleted");
+    for (const { id } of deleted) unlistMissing(db, root, id);
+    return deleted;
+  });
+  list.immediate();
+  for (const { name } of move.immediate()) attempt(name, () => eraseMarked(root, name));
+  return failed;
+}
+
+function holdsListed(root: string, row: { id: string; dir: string }): boolean {
+  try {
+    return isCaptureDir(row.dir) && readMeta(root, row.dir).id === row.id && existsSync(join(root, row.dir, ARCHIVE_FILE));
+  } catch {
+    return false;
+  }
+}
+
+export function listedTwin(db: Database.Database, root: string, meta: PageMeta): string | null {
+  const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id) as Array<{ id: string; dir: string }>;
+  return rows.find((row) => holdsListed(root, row))?.id ?? null;
+}
+
+function leftBehind(db: Database.Database, root: string, id: string): string[] {
+  return listMarked(root, "deleting").flatMap(({ name, id: named }) => {
+    let meta: PageMeta;
+    try {
+      meta = readMeta(root, name);
+    } catch (err) {
+      if (named !== id) return [];
+      throw new LibraryError("delete-unreadable", `${uncheckable(name, err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: err });
+    }
+    if (named !== id && meta.id !== id) return [];
+    if (named !== meta.id) throw new LibraryError("delete-mislabelled", `${name} holds page ${meta.id}: not deleted; ${moveHome(db, root, name, meta)}, delete the page again, then run pa reindex`);
+    return [name];
+  });
+}
+
+function unlistPage(db: Database.Database, root: string, id: string, onUndo: (dir: string) => void): { page: PageRecord; trash: string | null } {
+  const trash = `.deleting-${id}-${Date.now()}`;
+  let movedFrom: string | null = null;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const page = findPage(db, id);
+    const holders = [...foldersOf(root, page), ...leftBehind(db, root, id)];
+    if (holders.length > 1) throw new LibraryError("delete-many", `more than one folder holds page ${id} (${holders.join(", ")}): not deleted; move all but one out of the library, ${DELETE_AGAIN}`);
+    const [holder] = holders;
+    if (holder) {
+      renameSync(join(root, holder), join(root, trash));
+      movedFrom = holder;
+    }
+    removeIndexed(db, id);
+    db.exec("COMMIT");
+    return { page, trash: movedFrom && trash };
+  } catch (err) {
+    try {
+      if (movedFrom && existsSync(join(root, trash))) {
+        renameSync(join(root, trash), join(root, movedFrom));
+        onUndo(movedFrom);
+      }
+    } catch (undo) {
+      throw new LibraryError("delete-undone", `${firstLine(err)}; the files of ${id} are still in ${trash} (${firstLine(undo)}): pa reindex puts them back`, { cause: err });
+    } finally {
+      if (db.inTransaction) db.exec("ROLLBACK");
+    }
+    throw err;
+  }
+}
+
+function listUndone(db: Database.Database, root: string, dir: string): void {
+  try {
+    indexEntry(db, readCaptureFolder(root, dir));
+  } catch (err) {
+    throw new LibraryError("delete-undone", `not deleted: the files are back in ${dir}, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
+  }
+}
+
+export function removePage(run: Index["run"], root: string, id: string): PageRecord {
+  let undone: string | null = null;
+  const { page, trash } = run((db) => {
+    if (undone && existsSync(join(root, undone))) listUndone(db, root, undone);
+    return unlistPage(db, root, id, (dir) => (undone = dir));
+  });
+  if (!trash) return page;
+  const marked = markDeleted(run, root, trash, id);
+  if (!marked) return run((db) => listedDir(db, id)) ? removePage(run, root, id) : page;
+  try {
+    eraseMarked(root, marked);
+  } catch (err) {
+    throw new LibraryError("delete-unerased", `${id} left the library, but its files are still in ${marked} (${firstLine(err)}): pa reindex erases them`, { cause: err });
+  }
+  return page;
+}

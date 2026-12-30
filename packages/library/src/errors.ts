@@ -1,0 +1,47 @@
+export class AlreadySavedError extends Error {
+  readonly id: string;
+  constructor(id: string, untagged?: unknown) {
+    super(`already in the library as ${id}${untagged === undefined ? "" : `; tagging it failed: ${firstLine(untagged)}`}`, { cause: untagged });
+    this.id = id;
+  }
+}
+
+export type LibraryErrorKind =
+  | "saved-unlisted"
+  | "save-gone"
+  | "save-unerased"
+  | "tags-unlisted"
+  | "tag-refused"
+  | "tag-unreadable"
+  | "delete-unreadable"
+  | "delete-saving"
+  | "delete-many"
+  | "delete-mislabelled"
+  | "delete-undone"
+  | "delete-unfinished"
+  | "delete-unerased";
+
+export class LibraryError extends Error {
+  readonly kind: LibraryErrorKind;
+  constructor(kind: LibraryErrorKind, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.kind = kind;
+  }
+}
+
+export const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
+
+export const DELETE_AGAIN = "then delete the page again";
+export const REINDEX_AGAIN = "then run pa reindex again";
+export const MOVE_OUT = "move it out of the library";
+export const REPAIR = `repair it or ${MOVE_OUT}`;
+
+export const uncheckable = (dir: string, err: unknown): string => `${dir} cannot be checked (${firstLine(err)})`;
+
+export function readToSettle<T>(dir: string, read: () => T): T {
+  try {
+    return read();
+  } catch (err) {
+    throw new Error(`${uncheckable(dir, err)}; ${REPAIR}, ${REINDEX_AGAIN}`, { cause: err });
+  }
+}
