@@ -66,7 +66,7 @@ function isPageFolder(root: string, dir: string): boolean {
 
 function isKeptBy(root: string, file: string): boolean {
   const parts = relative(root, file).split(sep);
-  return parts.length === 1 ? isIndexFile(parts[0]!) : parts.length > 3 && isPageFolder(root, parts.slice(0, 3).join("/"));
+  return parts.length === 1 ? isIndexFile(parts[0]!) : isPageFolder(root, parts.slice(0, 3).join("/"));
 }
 
 export function libraryKeeping(file: string): string | null {

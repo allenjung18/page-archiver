@@ -19,6 +19,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  chmodSync(root, 0o700);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -100,6 +101,8 @@ describe("libraryKeeping", () => {
     ["a link to a file that is not in the page's folder yet", () => (symlinkSync(join(listed, "new.html"), join(root, "out.html")), join(root, "out.html"))],
     ["a link to a page's folder", () => (symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["an index that is a link", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), join(root, DB_FILE))],
+    ["an index that is a link, through a link to it", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), symlinkSync(DB_FILE, join(root, "out.html")), join(root, "out.html"))],
+    ["a folder that may be a page's, when the library's folder cannot be listed", () => (chmodSync(root, 0o300), join(root, "2026/01/wrack/new.html"))],
     ["a page's folder that is a link", () => (mkdirSync(join(root, "away")), rmSync(page(), { recursive: true }), symlinkSync(join(root, "away"), page()), put(page()), join(page(), "new.html"))],
   ])("names the library that keeps %s", (_, make) => {
     makeIndex();
@@ -118,6 +121,17 @@ describe("libraryKeeping", () => {
     put(page());
     mkdirSync(join(root, dirname(listed), "my-photographer"));
     expect(libraryKeeping(make())).toBeNull();
+  });
+
+  it("refuses a link that leads back to itself", () => {
+    symlinkSync("out.html", join(root, "out.html"));
+    expect(() => libraryKeeping(join(root, "out.html"))).toThrow(/ELOOP/);
+  });
+
+  it("lets a file be written into a capture of the user's own in a library's folder", () => {
+    makeIndex();
+    put(join(root, "my/own/kelp"));
+    expect(libraryKeeping(join(root, "my/own/kelp/archive.html"))).toBeNull();
   });
 
   it("lets a file be written into a capture that no library lists", () => {
