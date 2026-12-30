@@ -79,7 +79,7 @@ function holdsFile(root: string, dir: string, name: string, bytes: Partial<PageM
   const file = statSync(join(root, dir, name), { throwIfNoEntry: false });
   if (!file?.isFile()) return false;
   const kind = SIZE_OF[name];
-  return kind === undefined || (bytes?.[kind] === undefined ? file.size > 0 : file.size === bytes[kind]);
+  return kind === undefined || (file.size > 0 && file.size === (bytes?.[kind] ?? file.size));
 }
 
 function hasArchive(root: string, dir: string): boolean {

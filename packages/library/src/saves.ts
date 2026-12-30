@@ -7,7 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, readToSettle } from "./errors.ts";
 import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
-import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeAtomic, writeCarried, type Carried } from "./marks.ts";
+import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeAtomic, writeCarried, type Carried, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
@@ -25,8 +25,9 @@ function tagsNow(db: Database.Database, root: string, id: string): readonly stri
 
 const isSameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((t, i) => t === b[i]);
 
-function changesSince(meta: PageMeta, { next, ...carried }: Carried): { own: string[]; lost: string[] } {
-  const { had, own, lost } = next && isSameList(meta.tags, next.had) ? next : carried;
+const reached = (meta: PageMeta, { next, ...carried }: Carried): Carried => (next && isSameList(meta.tags, next.had) ? { ...carried, ...next } : carried);
+
+function changesSince(meta: PageMeta, { had, own, lost }: TagChange): Pick<TagChange, "own" | "lost"> {
   const gone = [...had, ...own, ...lost].filter((t) => !meta.tags.includes(t));
   const since = meta.tags.filter((t) => !had.includes(t));
   return { own: [...since, ...own].filter((t) => !gone.includes(t)), lost: gone };
@@ -44,19 +45,20 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const latest = fromLatest && saver !== "gone" ? previousVersion(db, meta.url, LATEST, meta.id) : null;
   const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
   const now = source ? tagsNow(db, root, source.id) : [];
-  const { own, lost } = changesSince(meta, carried);
+  const base = reached(meta, carried);
+  const { own, lost } = changesSince(meta, base);
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
   if (prev) meta.versionOf = prev.id;
   else delete meta.versionOf;
   const next = { had: tags, own, lost };
-  writeCarried(root, mark, { ...carried, next });
+  writeCarried(root, mark, { ...base, next });
   writeAtomic(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }));
   writeCarried(root, mark, { ...next, from, fromLatest });
 }
 
-const isBusy = (err: unknown): boolean => (err as { code?: string }).code?.startsWith("SQLITE_BUSY") ?? false;
-
 type Listing = { twin: string; tagged: boolean } | { twin: null; page: PageRecord };
+
+const isBusy = (err: unknown): boolean => (err as { code?: string }).code?.startsWith("SQLITE_BUSY") ?? false;
 
 export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): Listing {
   const dropped = markName("deleted", meta.id, Date.now());
@@ -79,7 +81,8 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     }
     const carried = !untaggable && existsSync(join(root, dir, META_FILE)) ? readCarried(root, mark) : null;
     if (carried) {
-      const own = normalizeTags(changesSince(readMeta(root, dir), carried).own);
+      const held = readMeta(root, dir);
+      const own = normalizeTags(changesSince(held, reached(held, carried)).own);
       const listed = findPage(db, twin);
       const written = tagsNow(db, root, twin);
       if (own.some((t) => !listed.tags.includes(t) || !written.includes(t))) {

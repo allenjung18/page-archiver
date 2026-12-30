@@ -1,7 +1,7 @@
 import fs, { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ARCHIVE_FILE, importHtml, META_FILE, newPageId, PNG_FILE } from "@page-archiver/core";
+import { ARCHIVE_FILE, importHtml, META_FILE, MHTML_FILE, newPageId, PDF_FILE, PNG_FILE, READER_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { rebuildIndex } from "./db.ts";
 import { DB_FILE, listCaptureFolders } from "./layout.ts";
@@ -29,7 +29,7 @@ const whenLookingForACopy = (use: () => void) => whenLookingForACopyIn(lib, use)
 
 describe("a save of a page the library holds, listed after it was cut off", () => {
   const dated = (day: string, body: string) => page(body).replace("2026-05-01", day);
-  const metaIn = (saved: { dir: string }) => JSON.parse(readFileSync(join(root, saved.dir, META_FILE), "utf8")) as { id: string; tags: string[]; versionOf?: string };
+  const metaIn = (saved: { dir: string }) => JSON.parse(readFileSync(join(root, saved.dir, META_FILE), "utf8")) as { id: string; tags: string[]; versionOf?: string; bytes: object };
   const settles: Array<[string, () => void]> = [
     ["the next open", () => reopen()],
     ["a reindex", () => void lib.reindex()],
@@ -365,7 +365,10 @@ describe("a save of a page the library holds, listed after it was cut off", () =
 
   it.each([
     ["lacks its screenshot", () => {}],
-    ["has an empty screenshot", () => writeFileSync(join(root, v1.dir, PNG_FILE), "")],
+    ["has an empty screenshot, as its meta.json says", () => {
+      writeFileSync(join(root, v1.dir, PNG_FILE), "");
+      writeFileSync(join(root, v1.dir, META_FILE), JSON.stringify({ ...metaIn(v1), bytes: { ...metaIn(v1).bytes, png: 0 } }));
+    }],
     ["has a folder of that name", () => mkdirSync(join(root, v1.dir, PNG_FILE))],
   ])("is listed, and keeps its files, when the page it is a copy of %s", async (_, change) => {
     const v2 = await recapture(["new"], "2026-05-01", undefined, page());
@@ -374,6 +377,41 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     reopen();
     expect(lib.list({ allVersions: true }).map(({ id }) => id).sort()).toEqual([v1.id, v2.id].sort());
     expect(readFileSync(join(root, v2.dir, PNG_FILE), "utf8")).toBe("a picture");
+  });
+
+  it.each([PNG_FILE, PDF_FILE, MHTML_FILE, READER_FILE])("is listed, and keeps its files, when %s of the page it is a copy of is empty", async (name) => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    writeFileSync(join(root, v2.dir, name), "whole");
+    writeFileSync(join(root, v1.dir, name), "");
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id }) => id).sort()).toEqual([v1.id, v2.id].sort());
+    expect(readFileSync(join(root, v2.dir, name), "utf8")).toBe("whole");
+  });
+
+  it("gives the page it is a copy of none of the tags it took from the one before it when it was cut off as it was listed", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    const began = JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object;
+    const next = { had: ["sea", "late", "new"], own: ["new"], lost: [] };
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...began, next }));
+    writeFileSync(join(root, v2.dir, META_FILE), JSON.stringify({ ...metaIn(v2), tags: next.had }));
+    reopen();
+    expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "new"] }]);
+  });
+
+  it("does not bring back a tag removed since when it was cut off twice as it was listed", async () => {
+    const v2 = await recapture();
+    lib.tag(v1.id, ["late"]);
+    const began = JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object;
+    const next = { had: ["sea", "late", "new"], own: ["new"], lost: [] };
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...began, next }));
+    writeFileSync(join(root, v2.dir, META_FILE), JSON.stringify({ ...metaIn(v2), tags: next.had }));
+    lib.tag(v1.id, [], ["late"]);
+    chmodSync(join(root, v2.dir), 0o500);
+    reopen();
+    chmodSync(join(root, v2.dir), 0o700);
+    expect(metaIn(v2).tags).toEqual(next.had);
+    reopen();
+    expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
   });
 
   it("is dropped as a copy when the page's folder lacks only its unfinished files, and an empty note is in both", async () => {
