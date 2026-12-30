@@ -4,7 +4,6 @@ import tseslint from "typescript-eslint";
 
 const overLimit = {
   functions: {
-    "packages/core/src/import.ts": 83,
     "packages/core/src/inline/css.ts": 114,
     "packages/library/src/library.ts": 147,
     "packages/server/src/api.ts": 142,
