@@ -148,9 +148,9 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       throw err;
     }
     archive.file = archive.files.archive;
-    let twin: string | null;
+    let listed: ReturnType<typeof listSaved>;
     try {
-      twin = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
+      listed = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
     } catch (err) {
       if (!existsSync(abs)) {
         eraseMark(root, mark);
@@ -159,7 +159,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     eraseMark(root, mark);
-    if (twin) refuseSaved(twin, carried ? carried.own : archive.meta.tags);
+    if (listed.twin) refuseSaved(listed.twin, listed.tagged ? [] : carried ? carried.own : archive.meta.tags);
     return find(archive.meta.id);
   }
 

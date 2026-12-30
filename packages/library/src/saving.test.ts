@@ -526,8 +526,12 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(hidden()).toEqual([]);
   });
 
-  it("keeps its folder and its tags while the page it is a copy of cannot be tagged", async () => {
+  it.each([
+    ["gone", null],
+    ["still running", process.ppid],
+  ])("keeps its folder and its tags while the page it is a copy of cannot be tagged: its process is %s", async (_, pid) => {
     const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    if (pid) for (const name of hidden()) renameSync(join(root, name), join(root, name.replace(/-\d+(?=$|\.json$)/, `-${pid}`)));
     chmodSync(join(root, v1.dir), 0o555);
     try {
       reopen();
@@ -1100,6 +1104,28 @@ describe("the same page imported twice at once", () => {
       chmodSync(join(root, saved.dir), 0o755);
     }
     expect(listCaptureFolders(root)).toEqual([saved.dir]);
+  });
+
+  it.each(["ABORT", "ROLLBACK"])("is refused as a copy of a page whose tags cannot be indexed, and says so: %s", async (how) => {
+    const { page: saved } = await lib.importHtml(page());
+    lib.db.exec(`CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(${how}, 'no room'); END`);
+    lib.close();
+    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    await expect(lib.save(URL_, { tags: ["own"] })).rejects.toThrow(
+      `already in the library as ${saved.id}; tagging it failed: tags saved, but not indexed (no room): pa reindex lists them`,
+    );
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+    expect(hidden()).toEqual([]);
+  });
+
+  it("tags the page it is a copy of once", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    lib.db.exec("CREATE TRIGGER once BEFORE UPDATE OF tags ON pages WHEN old.tags LIKE '%own%' BEGIN SELECT RAISE(ABORT, 'tagged twice'); END");
+    lib.close();
+    lib = openLibrary(root, { capture: async (url, opts) => importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    const refused = await lib.save(URL_, { tags: ["own"] }).catch((err: unknown) => err);
+    expect(refused).toMatchObject({ id: saved.id, message: `already in the library as ${saved.id}` });
+    expect(lib.get(saved.id).tags).toEqual(["own"]);
   });
 
   it("lists the tags the page has by then", async () => {

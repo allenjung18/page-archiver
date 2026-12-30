@@ -67,13 +67,13 @@ export function writeTags(root: string, page: { id: string; dir: string }, add: 
   return tags;
 }
 
-export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): string | null {
+export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): { twin: string | null; tagged: boolean } {
   const dropped = `.deleted-${meta.id}-${Date.now()}`;
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
   let passedOn = false;
+  let tagged = false;
   let untaggable = false;
   const list = db.transaction(() => {
-    passedOn = false;
     const twin = listedTwin(db, root, meta);
     if (!twin) {
       carryOver(db, root, dir, mark, saver);
@@ -90,12 +90,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       const page = findPage(db, twin);
       if (own.some((t) => !page.tags.includes(t))) {
         passedOn = true;
-        try {
-          setIndexedTags(db, twin, writeTags(root, page, own));
-        } catch (err) {
-          if (saver !== "here") throw err;
-          untaggable = true;
-        }
+        setIndexedTags(db, twin, writeTags(root, page, own));
         return null;
       }
     }
@@ -103,14 +98,26 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     if (existsSync(join(root, dir))) renameSync(join(root, dir), join(root, dropped));
     return twin;
   });
-  let twin = list.immediate();
-  while (passedOn) twin = list.immediate();
+  const run = (): string | null => {
+    passedOn = false;
+    try {
+      const twin = list.immediate();
+      if (passedOn) tagged = true;
+      return twin;
+    } catch (err) {
+      if (saver !== "here" || !passedOn) throw err;
+      untaggable = true;
+      return null;
+    }
+  };
+  let twin = run();
+  while (passedOn) twin = run();
   try {
     eraseMarked(root, dropped);
   } catch {
-    return twin;
+    return { twin, tagged };
   }
-  return twin;
+  return { twin, tagged };
 }
 
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {

@@ -88,11 +88,12 @@ function reopen(): void {
 const names = (pattern: RegExp) => readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => pattern.test(name));
 const folders = () => names(/^\d{4}\/\d{2}\/[^/]+$/);
 const hidden = () => names(/^\.(saving|delet)[^/]*$/);
-const tagsOnDisk = ({ dir }: PageRecord) => (JSON.parse(readFileSync(join(root, dir, META_FILE), "utf8")) as { tags: string[] }).tags;
-const rows = (): number => {
+const read = (name: string): unknown => JSON.parse(readFileSync(join(root, name), "utf8"));
+const tagsOnDisk = ({ dir }: PageRecord) => (read(join(dir, META_FILE)) as { tags: string[] }).tags;
+const tagsIndexed = (): string[][] => {
   const db = new Database(join(root, DB_FILE));
   try {
-    return db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
+    return (db.prepare("SELECT tags FROM pages").pluck().all() as string[]).map((tags) => JSON.parse(tags) as string[]);
   } finally {
     db.close();
   }
@@ -100,23 +101,37 @@ const rows = (): number => {
 const captures = () => lib.list({ allVersions: true });
 
 describe("a save killed", () => {
-  it.each<[string, Stop, { folders: number; metas: number; rows: number; marks: number }, number]>([
-    ["when only half its mark is written", TAGS_MARK_WRITTEN, { folders: 1, metas: 1, rows: 1, marks: 1 }, 1],
-    ["before its folder is made", MARK_WRITTEN, { folders: 1, metas: 1, rows: 1, marks: 2 }, 1],
-    ["before its meta.json is in place", { when: "before", call: "move", path: META }, { folders: 2, metas: 1, rows: 1, marks: 2 }, 1],
-    ["when its files are in place", FILES_IN_PLACE, { folders: 2, metas: 2, rows: 1, marks: 2 }, 2],
-    ["when its tags are in its meta.json and not in its mark", META_REWRITTEN, { folders: 2, metas: 2, rows: 1, marks: 2 }, 2],
-    ["when its tags are in its mark, before its index row", { ...TAGS_MARK_WRITTEN, nth: 2 }, { folders: 2, metas: 2, rows: 1, marks: 2 }, 2],
-    ["when its index row is committed", LISTED, { folders: 2, metas: 2, rows: 2, marks: 2 }, 2],
-    ["when half its mark is erased", TAGS_MARK_ERASED, { folders: 2, metas: 2, rows: 2, marks: 1 }, 2],
-  ])("%s is listed once or not at all, and once after a retry, with its tags", async (_, stop, left, listed) => {
+  const SEA = ["sea"];
+  const GIVEN = ["sea", "new"];
+  const CARRIED = ["sea", "late", "new"];
+  it.each<[string, Stop, { meta: string[] | null; mark: string[] | null; folders: number; rows: number; marks: number }]>([
+    ["when only half its mark is written", TAGS_MARK_WRITTEN, { meta: null, mark: SEA, folders: 1, rows: 1, marks: 1 }],
+    ["before its folder is made", MARK_WRITTEN, { meta: null, mark: SEA, folders: 1, rows: 1, marks: 2 }],
+    ["before its meta.json is in place", { when: "before", call: "move", path: META }, { meta: null, mark: SEA, folders: 2, rows: 1, marks: 2 }],
+    ["when its files are in place", FILES_IN_PLACE, { meta: GIVEN, mark: SEA, folders: 2, rows: 1, marks: 2 }],
+    ["when its tags are in its meta.json and not in its mark", META_REWRITTEN, { meta: CARRIED, mark: SEA, folders: 2, rows: 1, marks: 2 }],
+    ["when its tags are in its mark, before its index row", TAGS_MARK_WRITTEN, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 1, marks: 2 }],
+    ["when its index row is committed", LISTED, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 2, marks: 2 }],
+    ["when half its mark is erased", TAGS_MARK_ERASED, { meta: CARRIED, mark: null, folders: 2, rows: 2, marks: 1 }],
+  ])("%s is listed once or not at all, and once after a retry, with its tags", async (_, stop, left) => {
     const { page: first } = await lib.importHtml(page("2026-05-01", "Kelp, earlier."), { tags: ["sea"] });
-    await saveKilledAt(stop);
-    expect({ folders: folders().length, metas: names(/\/meta\.json$/).length, rows: rows(), marks: hidden().length }).toEqual(left);
+    const tagFirst = async () => lib.tag(first.id, ["late"]);
+    await saveKilledAt(stop, left.meta ? tagFirst : undefined);
+    const [saving] = names(/\/meta\.json$/).filter((name) => !name.startsWith(first.dir));
+    const [mark] = hidden().filter((name) => name.endsWith(".json"));
+    expect({
+      meta: saving ? (read(saving) as { tags: string[] }).tags : null,
+      mark: mark ? (read(mark) as { had: string[] }).had : null,
+      folders: folders().length,
+      rows: tagsIndexed().length,
+      marks: hidden().length,
+    }).toEqual(left);
+    if (!left.meta) await tagFirst();
 
     reopen();
-    const saved = { tags: ["sea", "new"], version: 2, versionOf: first.id };
-    const both = [expect.objectContaining(saved), expect.objectContaining({ id: first.id, tags: ["sea"] })];
+    const listed = left.meta ? 2 : 1;
+    const saved = { tags: CARRIED, version: 2, versionOf: first.id };
+    const both = [expect.objectContaining(saved), expect.objectContaining({ id: first.id, tags: ["sea", "late"] })];
     expect(captures()).toEqual(both.slice(2 - listed));
     expect(lib.search("zanzibarite")).toHaveLength(listed - 1);
     expect(hidden()).toEqual([]);
@@ -125,7 +140,7 @@ describe("a save killed", () => {
     if (listed === 2) await expect(retry).rejects.toThrow(AlreadySavedError);
     else await retry;
     expect(captures()).toEqual(both);
-    expect(tagsOnDisk(captures()[0]!)).toEqual(saved.tags);
+    expect(tagsOnDisk(captures()[0]!)).toEqual(CARRIED);
     expect(names(/\/meta\.json$/)).toHaveLength(2);
     expect(lib.reindex().indexed).toBe(2);
     expect(captures()).toEqual(both);
@@ -133,17 +148,21 @@ describe("a save killed", () => {
 });
 
 describe("a save killed while it is refused as a copy of a page saved meanwhile", () => {
-  it.each<[string, Stop]>([
-    ["when its files are in place", FILES_IN_PLACE],
-    ["when its tags are in that page's meta.json and not in the index", META_REWRITTEN],
-    ["when its folder is dropped", { when: "after", call: "move", path: "/\\.deleted-[^/]*$" }],
-    ["when its mark is erased", MARKS_ERASED],
-  ])("%s leaves that page listed once, with the tags of both", async (_, stop) => {
-    await saveKilledAt(stop, () => lib.importHtml(HTML, { tags: ["theirs"] }));
+  const THEIRS = ["theirs"];
+  const BOTH = ["theirs", "new"];
+  it.each<[string, Stop, { meta: string[]; index: string[]; folders: number; marks: number }]>([
+    ["when its files are in place", FILES_IN_PLACE, { meta: THEIRS, index: THEIRS, folders: 2, marks: 2 }],
+    ["when its tags are in that page's meta.json and not in the index", META_REWRITTEN, { meta: BOTH, index: THEIRS, folders: 2, marks: 2 }],
+    ["when its folder is dropped", { when: "after", call: "move", path: "/\\.deleted-[^/]*$" }, { meta: BOTH, index: BOTH, folders: 1, marks: 3 }],
+    ["when its mark is erased", MARKS_ERASED, { meta: BOTH, index: BOTH, folders: 1, marks: 0 }],
+  ])("%s leaves that page listed once, with the tags of both", async (_, stop, left) => {
+    let theirs: PageRecord | undefined;
+    await saveKilledAt(stop, async () => (theirs = (await lib.importHtml(HTML, { tags: THEIRS })).page));
+    expect({ meta: tagsOnDisk(theirs!), index: tagsIndexed()[0], folders: folders().length, marks: hidden().length }).toEqual(left);
     reopen();
-    expect(captures()).toEqual([expect.objectContaining({ tags: ["theirs", "new"], versions: 1 })]);
-    expect(tagsOnDisk(captures()[0]!)).toEqual(["theirs", "new"]);
-    expect(folders()).toEqual([captures()[0]!.dir]);
+    expect(captures()).toEqual([expect.objectContaining({ id: theirs!.id, tags: BOTH, versions: 1 })]);
+    expect(tagsOnDisk(theirs!)).toEqual(BOTH);
+    expect(folders()).toEqual([theirs!.dir]);
     expect(hidden()).toEqual([]);
   }, 30_000);
 });
@@ -153,7 +172,7 @@ describe("a save killed beside another page captured in the same millisecond", (
     const other = importHtml(page("2026-06-01", "Kelp, too."), { id: "zzzzzzzzzzzz", tags: ["theirs"] });
     await saveKilledAt(TAGS_MARK_WRITTEN, () => lib.add(other));
     const [cutOff] = names(/\/meta\.json$/).filter((name) => !name.includes(other.meta.id));
-    expect(JSON.parse(readFileSync(join(root, cutOff!), "utf8"))).toMatchObject({ tags: ["theirs", "new"] });
+    expect(read(cutOff!)).toMatchObject({ tags: ["theirs", "new"] });
     reopen();
     expect(captures().map(({ id, tags }) => [id === other.meta.id, tags])).toEqual([[true, ["theirs"]], [false, ["new"]]]);
     expect(hidden()).toEqual([]);
