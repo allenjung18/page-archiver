@@ -263,7 +263,7 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 - `import` brings in pages saved by SingleFile: the URL and date from SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,
   and a reader copy made. Relative links are made absolute by the file's own `<base>`, if it has one.
-  A file page-archiver made that was edited or cut short since is imported with a warning.
+  A file page-archiver made that was edited or cut short since is imported with a warning, except a reader copy.
   Importing the same file twice is refused; its `--tag` tags are
   added to the page already there. A file imported by an earlier build can be added again, as a new
   version, when this one writes its links or warnings in another way.

@@ -1,7 +1,14 @@
-import { allElements, elementsOfTree, getAttr, isHtml, parseDocument, renameElement, serializeDocument, setAttr, tokens, type Document } from "./dom.ts";
+import { allElements, elementsOfTree, getAttr, isHtml, parseDocument, renameElement, serializeDocument, setAttr, tokens, type Document, type Element } from "./dom.ts";
 import { absoluteLink, makeLinksAbsolute, UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 
 export const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
+
+const NAMING_RELS = new Set(["canonical", "shortlink", "alternate"]);
+
+function isCanonicalOnly(link: Element): boolean {
+  const rels = tokens(link, "rel");
+  return rels.includes("canonical") && rels.every((rel) => NAMING_RELS.has(rel));
+}
 
 interface Page {
   url: string;
@@ -27,7 +34,7 @@ function resolveLinks(doc: Document, page: Page, outerBase: string | null): bool
   for (const el of allElements(doc)) {
     if (base) {
       makeLinksAbsolute(el, base, page.clean);
-      const canonical = el.tagName === "link" && tokens(el, "rel").join() === "canonical" && getAttr(el, "href");
+      const canonical = el.tagName === "link" && isCanonicalOnly(el) && getAttr(el, "href");
       if (canonical) setAttr(el, "href", absoluteLink(page.clean(canonical), base));
     }
     for (const name of FRAME_ATTRIBUTES) {

@@ -173,12 +173,16 @@ describe("importHtml", () => {
     for (const kept of ['<a href="https://example.com/a/next.html">', '<a href="#top">', '<form action="https://example.com/go">', '<img src="i.png">', "<a href=&quot;https://example.com/a/in&quot;>", "<a href=&quot;https://example.com/a/b/in&quot;>"]) expect(html).toContain(kept);
     expect(meta.canonicalUrl).toBe("https://example.com/a/post");
     expect(html).not.toContain("s3cret");
+    expect(importHtml('<!doctype html><base href="https://b.test/d/"><title>T</title><link rel="Canonical shortlink" href="post">', { url: "https://a.test/k", reader: false }).meta.canonicalUrl).toBe("https://b.test/d/post");
+    expect(importHtml(`<!doctype html><base href="https://b.test/"><title>T</title>${frame("").replace("srcdoc", "data-page-archiver-unfetched-srcdoc")}`, { url: "https://a.test/k", reader: false }).html).toContain("<a href=&quot;https://b.test/in&quot;>");
     expect(importHtml(`<!doctype html><title>T</title>${frame('<base href="b/">')}`, { url: "https://a.test/k", reader: false }).html).toContain("<a href=&quot;https://a.test/b/in&quot;>");
   });
 
   it("changes nothing else in a file with a <base>", () => {
     const at = (markup: string) => importHtml(`<!doctype html><base href="https://example.com/a/"><title>T</title>${markup}`, { url: "https://a.test/k", reader: false }).html;
     expect(at('<link rel="canonical stylesheet" href="s.css">')).toContain('href="s.css"');
+    expect(at('<link rel="canonical icon" href="s.png">')).toContain('href="s.png"');
+    expect(at('<link rel="alternate" href="feed.xml">')).toContain('href="feed.xml"');
     expect(at('<link rel="canonical">')).toContain('<link rel="canonical">');
     expect(at("<plaintext>hi")).toContain("<pre>hi</pre></body></html>");
     expect(at('<svg><a xlink:href="x" href="y">t</a></svg>')).toContain('<a xlink:href="https://example.com/a/x" href="https://example.com/a/y">');
@@ -250,6 +254,10 @@ describe("importHtml of an archive page-archiver made (the Chrome extension's)",
     const first = importHtml(SAVE, { reader: false }).html;
     expect(importHtml(first, { reader: false }).meta.warnings).toEqual(readOwnStamp(first)?.warnings);
     expect(importHtml(first.replace("</body>", "<p>Added.</p></body>"), { reader: false }).meta.warnings).toContain("the file does not match its own hash: it was edited or cut short after it was saved");
+  });
+
+  it("says when it found no article for a reader copy", () => {
+    expect(importHtml("<!doctype html><title>T</title>", { url: "https://a.test/k" }).meta.warnings).toContain("no reader copy: no article found in the page");
   });
 
   it("does not call its own reader copy edited, which has no hash", () => {
