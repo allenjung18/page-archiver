@@ -397,7 +397,8 @@ comment (`readSingleFileHeader`) or, for a file page-archiver made itself, from 
   time: a SingleFile header's or a stamp's is replaced by the file's own, and `captureFolder` and
   `meta.json`'s check refuse one, since the scan reads four-digit year folders only. A folder without `meta.json` is an unfinished capture and is passed over
   (`scanLibrary`, `listCaptureFolders`, `readCaptureFolder`).
-- **Index** (`db.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
+- **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema,
+  rebuild and row writes in `schema.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
   title, byline, site and text. It is never the record: `rebuildIndex` builds it
   from the folders in place, in one transaction, and `ensureIndex` does so on open when it is
   missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. An index carries
