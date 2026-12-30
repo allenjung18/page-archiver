@@ -106,8 +106,10 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   An entry with `withoutCsp` is opened a second time with no CSP, as a file opened from disk is,
   and must still make zero requests. `LIVE_BROKEN` (`live.ts`) names the images a fixture is
   built not to load; any other broken image on the live page fails it.
-- **`secret-pictures.spec.ts`**: the screenshot and the PDF of pages with secret fields, and of pages
+- **`secret-pictures.spec.ts`**: the screenshot, the PDF and the video stills of pages with secret fields, and of pages
   that stop answering or change while the picture is made.
+- **`page-requests.spec.ts`**: a resource of another site is fetched with the browser's user agent and
+  no cookie, not even one that site set a redirect earlier, and not at all once the capture is over.
 - **`mhtml.spec.ts`**: the MHTML copy, which holds no value of a secret field, as `archive.html` does not.
 - **`openOffline` (`offline.ts`), the offline assertion** shared by every layer: the archive is
   served at `ARCHIVE_URL` (a `.localhost` host, so a secure context, as a file opened from disk

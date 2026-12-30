@@ -2,8 +2,8 @@ import { getDomain } from "tldts";
 
 export type HostClass = "loopback" | "private network" | "link-local" | "unspecified";
 
-const CARRIES_IPV4 = new Set(["0:0:0:0:0:0", "0:0:0:0:0:ffff", "64:ff9b:0:0:0:0"]);
-const LOCAL_NAME = /^[^.[]+$|\.(local|internal|lan|home\.arpa)$/;
+const CARRIES_IPV4 = new Set(["0:0:0:0:0:0", "0:0:0:0:0:ffff", "0:0:0:0:ffff:0", "64:ff9b:0:0:0:0"]);
+const LOCAL_NAME = /^[^.[]+$|\.(local|internal|lan)$|(^|\.)home\.arpa$/;
 
 export function hostClass(hostname: string): HostClass | null {
   const name = hostname.replace(/\.$/, "").toLowerCase();
@@ -18,6 +18,7 @@ export function hostClass(hostname: string): HostClass | null {
   const carrier = g.slice(0, 6).map((x) => x.toString(16)).join(":");
   if (CARRIES_IPV4.has(carrier)) return ipv4Class(g[6]! >> 8, g[6]! & 0xff);
   if (g[0] === 0x2002) return ipv4Class(g[1]! >> 8, g[1]! & 0xff);
+  if (carrier.startsWith("64:ff9b:1:")) return "private network";
   if ((g[0]! & 0xfe00) === 0xfc00 || (g[0]! & 0xffc0) === 0xfec0) return "private network";
   if ((g[0]! & 0xffc0) === 0xfe80) return "link-local";
   return null;

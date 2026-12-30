@@ -94,7 +94,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    a miss (or an unusable recording that can be fetched again) is fetched by `fetchForPage` (the
    `fallback` in `buildArchive`) with one of the two clients of `pageRequests` (`page-requests.ts`):
    `page.context().request`, which sends the reader's cookies, only for the page's own site, and
-   one with the browser's user agent and none of those cookies for any other. `credentialsFor`
+   one with the browser's user agent and no cookies for any other (a new client for each request, closed with the capture). `credentialsFor`
    (`hosts.ts`, the extension's rule, below) chooses again at each redirect. That fetch runs from Node, outside the browser's private-network checks, so every
    hop is checked first by `refusal` (`hosts.ts`, the same rules as the extension's, below). The
    page's own host is the one in the browser's address for the top frame (`FrameCapture.url`),
@@ -598,8 +598,8 @@ otherwise name a resource on the reader's machine or network and have it inlined
 (core's `hosts.ts`, shared with `pa save`'s fallback) refuses, before the fetch and again after a redirect, a loopback, private-network, link-local
 or unspecified address (`hostClass`: 127/8, `localhost`, ::1, 10/8, 172.16/12, 192.168/16,
 fc00::/7, fec0::/10, 169.254/16, fe80::/10, 0/8, ::, the IPv6 forms that carry such an IPv4
-address (::/96, ::ffff:0:0/96, 64:ff9b::/96, 2002::/16), and local names: one with no dot, or
-ending in `.local`, `.internal`, `.lan` or `.home.arpa`) unless it is the page's own
+address (::/96, ::ffff:0:0/96, ::ffff:0:0:0/96, 64:ff9b::/96, 2002::/16), all of 64:ff9b:1::/48, and local names: one with no dot, or
+ending in `.local`, `.internal`, `.lan` or `home.arpa`) unless it is the page's own
 host, any port (a page served locally keeps its assets on another port), and the library
 server (`serverUrl`) by any loopback name unless the page is the server's own; the resolver
 sets a refused resource aside with a warning ending `; set aside`. core's `assemble` builds the archive, with

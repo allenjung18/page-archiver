@@ -7,21 +7,23 @@ export interface PageRequests {
   withoutCookies: Get;
 }
 
-async function userAgentOf(page: Page): Promise<string> {
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    return (await cdp.send("Browser.getVersion")).userAgent;
-  } finally {
-    await cdp.detach().catch(() => undefined);
-  }
-}
-
-export function pageRequests(page: Page): PageRequests & { close(): Promise<void> } {
-  let plain: Promise<APIRequestContext> | undefined;
-  const open = async () => request.newContext({ userAgent: await userAgentOf(page) });
+export async function pageRequests(page: Page): Promise<PageRequests & { close(): Promise<void> }> {
+  const userAgent = await page.evaluate(() => navigator.userAgent);
+  const opened: Promise<APIRequestContext>[] = [];
+  let closed = false;
   return {
     withCookies: page.context().request,
-    withoutCookies: { get: async (url, options) => (await (plain ??= open())).get(url, options) },
-    close: async () => (await plain?.catch(() => undefined))?.dispose(),
+    withoutCookies: {
+      get: async (url, options) => {
+        if (closed) throw new Error("the capture is over");
+        const client = request.newContext({ userAgent });
+        opened.push(client);
+        return (await client).get(url, options);
+      },
+    },
+    close: async () => {
+      closed = true;
+      await Promise.all(opened.map(async (client) => (await client).dispose().catch(() => undefined)));
+    },
   };
 }

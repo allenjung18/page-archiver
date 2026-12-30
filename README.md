@@ -95,7 +95,9 @@ Video and audio files are not archived: they are often hundreds of megabytes, st
 pieces, or both. Each `<video>` keeps a still of the frame it was showing as its poster (or the
 page's own poster), at its own aspect ratio, and every media element keeps its source URL in
 `data-page-archiver-src`, so the archive shows where the video was without trying to load it.
-A save from the Chrome extension keeps the page's own poster only.
+A save from the Chrome extension keeps the page's own poster only. No video of the page gets a
+still, and each is reported, when a secret field (see **State** below) could not be hidden or a
+frame that may hold one does not answer.
 
 What the serializer freezes from the live page, not the HTML source:
 
@@ -128,7 +130,7 @@ What the serializer freezes from the live page, not the HTML source:
   password shown as plain text by a "show password" button in a field with none of these
   hints cannot be told from an ordinary one, and a lowercase compound such as `pincode`
   is not split. The `value` a page gives a checkbox, a radio button or a
-  button is the page's own and is kept. The screenshot and the PDF show the same fields as
+  button is the page's own and is kept. The screenshot, the PDF and the stills of videos show the same fields as
   dots, the way a password field looks: they are restyled while each picture is made and
   never emptied, so the page keeps what was typed. The dots win over any rule of the page,
   whatever it depends on (the width of the paper, a layer, a container). A date field, and a

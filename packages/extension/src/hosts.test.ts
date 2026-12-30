@@ -37,12 +37,16 @@ describe("hostClass", () => {
     ["http://metadata.google.internal/", "private network"],
     ["http://printer.lan/", "private network"],
     ["http://hub.home.arpa/", "private network"],
+    ["http://home.arpa/", "private network"],
+    ["http://[64:ff9b:1::7f00:1]/", "private network"],
+    ["http://[64:ff9b:1:abcd::808:808]/", "private network"],
+    ["http://[::ffff:0:127.0.0.1]/", "loopback"],
     ["http://[::]/", "unspecified"],
   ])("%s is %s", (url, kind) => {
     expect(hostClass(host(url))).toBe(kind);
   });
 
-  it.each(["http://8.8.8.8/", "http://11.0.0.1/", "http://172.15.0.1/", "http://172.32.0.1/", "http://192.169.0.1/", "http://169.255.0.1/", "http://[2001:db8::1]/", "http://[::ffff:8.8.8.8]/", "http://[::8.8.8.8]/", "http://[64:ff9b::8.8.8.8]/", "http://[64:ff9b:1::7f00:1]/", "http://[2002:808:808::7f00:1]/", "http://[2001:db8::7f00:1]/", "http://[ff02::1]/", "https://example.com/", "https://localhost.example.com/", "https://local.example.com/", "https://mylocal.example/", "https://shop.vlan/", "https://home.arpa.example/", "data:,x"])(
+  it.each(["http://8.8.8.8/", "http://11.0.0.1/", "http://172.15.0.1/", "http://172.32.0.1/", "http://192.169.0.1/", "http://169.255.0.1/", "http://[2001:db8::1]/", "http://[::ffff:8.8.8.8]/", "http://[::8.8.8.8]/", "http://[64:ff9b::8.8.8.8]/", "http://[2002:808:808::7f00:1]/", "http://[2001:db8::7f00:1]/", "http://[ff02::1]/", "https://example.com/", "https://localhost.example.com/", "https://local.example.com/", "https://mylocal.example/", "https://shop.vlan/", "https://home.arpa.example/", "https://a.local.example.com/", "https://myhome.arpa/", "http://[64:ff9b:2::7f00:1]/", "http://[::ffff:0:8.8.8.8]/", "data:,x"])(
     "%s is public",
     (url) => {
       expect(hostClass(host(url))).toBeNull();

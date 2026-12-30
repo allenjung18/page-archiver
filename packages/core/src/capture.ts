@@ -169,8 +169,7 @@ async function takeSnapshot({ page, warnings }: Loaded, bundle: string, opts: Ca
   return tree;
 }
 
-async function buildArchive({ page, recorder, warnings }: Loaded, tree: FrameCapture, { id, sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Built> {
-  const requests = pageRequests(page);
+async function buildArchive({ recorder, warnings }: Loaded, requests: PageRequests, tree: FrameCapture, { id, sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Built> {
   const resolver = createResolver({
     recorder,
     resourceCap: opts.resourceCap ?? DEFAULT_RESOURCE_CAP,
@@ -180,7 +179,7 @@ async function buildArchive({ page, recorder, warnings }: Loaded, tree: FrameCap
 
   const fetched = (u: string) => recorder.has(u);
   const requested = (u: string) => recorder.saw(u);
-  const assembled = await assemble({ tree, sourceUrl, capturedAt, captureId: id, resolver, fetched, requested, warnings }).finally(() => requests.close());
+  const assembled = await assemble({ tree, sourceUrl, capturedAt, captureId: id, resolver, fetched, requested, warnings });
   recorder.stop();
   return { ...assembled, resolved: resolver.stats };
 }
@@ -249,13 +248,16 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
   const now = opts.now ?? (() => new Date());
 
   const session = await openBrowser(opts);
+  let closeRequests: (() => Promise<void>) | undefined;
   try {
     const page = await session.context.newPage();
+    const requests = await pageRequests(page);
+    closeRequests = requests.close;
     const readPage = async () => {
       const loaded = await openAndSettle(page, sourceUrl, bundle, opts);
       const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
       const tree = await takeSnapshot(loaded, bundle, opts);
-      return { taken, tree, built: await buildArchive(loaded, tree, taken, opts) };
+      return { taken, tree, built: await buildArchive(loaded, requests, tree, taken, opts) };
     };
     const { taken, tree, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
     const copies = await makeExtras(page, bundle, built.html, tree.snap, taken, opts);
@@ -285,6 +287,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     }
     return archive;
   } finally {
+    await closeRequests?.().catch(() => undefined);
     await session.close();
   }
 }
