@@ -1,10 +1,10 @@
-import { allElements, getAttr, type Document } from "./dom.ts";
 import { isServer } from "./hosts.ts";
+import { afterToken, customPropertyStrings, imageSetStrings, isImportAt, skipSpaceAndComments, stringAt, unescapeCss, urlTokens, type CssRef } from "./inline/css-scan.ts";
 
 export class RefusedUrlError extends Error {}
 
 const CREDENTIALS = "a URL with a user name or a password, which the archive would keep";
-const SERVER_PAGE = "a page of the page-archiver server, which carries the write token";
+export const SERVER_PAGE = "a page of the page-archiver server, which carries the write token";
 
 export function hasCredentials(u: URL): boolean {
   return Boolean(u.username || u.password);
@@ -14,8 +14,8 @@ const HOST = String.raw`([^\s\\/?#"'<>(),;@&%]+)`;
 const WRITTEN = new RegExp(String.raw`(https?:[\\/]*)[^\s\\/?#"<>]{0,1024}@${HOST}`, "gi");
 const GAP = String.raw`[\t\n\r]*`;
 const LINK = new RegExp(String.raw`^([^\w\\/]*(?:${[..."http"].join(GAP)}${GAP}(?:s${GAP})?:)?[\\/\t\n\r]*)[^\\/?#]*@`, "i");
-const WEB_LINK = /^[^\w\\/]*https?:/i;
 const OPENED_FROM_DISK = "file:///";
+const ANY_WEB_PAGE = "https://page.invalid/";
 const noScheme = (end: string) => String.raw`[\\/]{2,})[^\s\\/?#"<>${end}]{0,1024}@${HOST}`;
 const SRCSET = new RegExp(String.raw`((?:^|\s)(?:[\d.e+-]+[wxh])?,*${noScheme("")}`, "gi");
 const CSS_STRING = String.raw`(?<!(?<![\w.#-])content\s*:[^;{}(*]{0,200})`;
@@ -40,23 +40,81 @@ export function dropSrcsetCredentials(value: string, hosts: ReadonlySet<string>)
   return value.replace(SRCSET, dropFor(hosts));
 }
 
+function importStrings(text: string): CssRef[] {
+  const found: CssRef[] = [];
+  for (let i = 0; i < text.length; i = afterToken(text, i)) {
+    if (text[i] !== "@" || !isImportAt(text, i + 1)) continue;
+    const index = skipSpaceAndComments(text, i + 1 + "import".length);
+    if (text[index] !== '"' && text[index] !== "'") continue;
+    const s = stringAt(text, index);
+    if (!s.bad) found.push({ index, length: s.end - index, raw: s.raw });
+  }
+  return found;
+}
+
+const cssString = (value: string) => `"${value.replace(/["\\]/g, "\\$&").replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+
+function dropCssUrls(css: string, refs: readonly CssRef[], drop: typeof dropLinkCredentials, hosts: ReadonlySet<string>): string {
+  let out = "";
+  let end = 0;
+  for (const ref of refs) {
+    const url = unescapeCss(ref.raw);
+    const safe = drop(url, ANY_WEB_PAGE, hosts);
+    if (safe === url) continue;
+    const quoted = cssString(safe);
+    out += css.slice(end, ref.index) + (/["']/.test(css[ref.index]!) ? quoted : `url(${quoted})`);
+    end = ref.index + ref.length;
+  }
+  return out + css.slice(end);
+}
+
 export function dropCssCredentials(text: string, hosts: ReadonlySet<string>): string {
-  return CSS.reduce((css, form) => css.replace(form, dropFor(hosts)), text);
+  let css = CSS.reduce((written, form) => written.replace(form, dropFor(hosts)), text);
+  if (!/[\t\n\r\\]/.test(css) || !/@|\\0*40/.test(css)) return css;
+  for (const refsOf of [urlTokens, imageSetStrings, importStrings]) css = dropCssUrls(css, refsOf(css), dropLinkCredentials, hosts);
+  return dropCssUrls(css, customPropertyStrings(css, "list"), dropTextCredentials, hosts);
+}
+
+type IsLogin = (written: string) => boolean;
+
+const isAnyLogin: IsLogin = () => true;
+
+const isLoginInText: IsLogin = (written) => !/\s/.test(written) || (/^[\t\n\r]*[^\s:]*:\S/.test(written) && !/^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+(?::\d*)?\s/.test(written));
+
+function dropSplit(text: string, form: RegExp, hosts: ReadonlySet<string>, isLogin: IsLogin): string {
+  const at: number[] = [];
+  for (let i = 0; i < text.length; i++) if (!/[\t\n\r]/.test(text[i]!)) at.push(i);
+  let out = "";
+  let end = 0;
+  for (const m of at.map((i) => text[i]).join("").matchAll(form)) {
+    const [whole, start, host] = m as unknown as [string, string, string];
+    const from = at[m.index + start.length - 1]! + 1;
+    const to = at[m.index + whole.length - host.length - 1]! + 1;
+    if (!hostIn(hosts, `http://${host}`) || !isLogin(text.slice(from, to).replace(/(?:@|%40)$/, ""))) continue;
+    out += text.slice(end, from);
+    end = to;
+  }
+  return out + text.slice(end);
+}
+
+function dropWritten(value: string, base: string, hosts: ReadonlySet<string>, isLogin: IsLogin): string {
+  if (!/@|%40/.test(value)) return value;
+  for (const from of [base, OPENED_FROM_DISK]) {
+    if (!URL.canParse(value, from)) continue;
+    const u = new URL(value, from);
+    if (!/^https?:$/.test(u.protocol) || !hasCredentials(u) || !hostIn(hosts, u.href)) continue;
+    value = value.replace(LINK, (whole, start: string) => (isLogin(whole.slice(start.length, -1)) ? start : whole));
+  }
+  const safe = dropCredentials(value, hosts);
+  return /[\t\n\r]/.test(safe) ? [WRITTEN, ENCODED].reduce((text, form) => dropSplit(text, form, hosts, isLogin), safe) : safe;
 }
 
 export function dropTextCredentials(value: string, base: string, hosts: ReadonlySet<string>): string {
-  if (value.includes("@") && URL.canParse(value, base)) {
-    const u = new URL(value, base);
-    if (/^https?:$/.test(u.protocol) && hasCredentials(u) && hostIn(hosts, u.href)) value = value.replace(LINK, "$1");
-  }
-  return dropCredentials(value, hosts);
+  return dropWritten(value, base, hosts, isLoginInText);
 }
 
 export function dropLinkCredentials(value: string, base: string, hosts: ReadonlySet<string>): string {
-  const written = dropTextCredentials(dropTextCredentials(value, base, hosts), OPENED_FROM_DISK, hosts);
-  const read = written.replace(/[\t\n\r]/g, "");
-  const safe = WEB_LINK.test(read) ? dropCredentials(read, hosts) : read;
-  return safe === read ? written : safe;
+  return dropWritten(value, base, hosts, isAnyLogin);
 }
 
 export function pageUrl(url: string, server?: string): URL {
@@ -76,11 +134,4 @@ export function refuseEnd(url: string, server?: string): void {
   const u = new URL(url);
   if (hasCredentials(u)) throw new RefusedUrlError(`the page ends on ${CREDENTIALS}: it is not saved`);
   if (server && isServer(u, new URL(server))) throw new RefusedUrlError(`the page ends on ${SERVER_PAGE}: it is not saved`);
-}
-
-const WRITE_TOKEN = /^[0-9a-f]{32,}$/;
-
-export function refuseWriteToken(doc: Document, where = "the page ends on"): void {
-  const carries = allElements(doc).some((el) => el.tagName === "meta" && getAttr(el, "name") === "pa-token" && WRITE_TOKEN.test(getAttr(el, "content") ?? ""));
-  if (carries) throw new RefusedUrlError(`${where} ${SERVER_PAGE}: it is not saved`);
 }

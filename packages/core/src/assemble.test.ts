@@ -1,15 +1,17 @@
 import { expect, it, vi } from "vitest";
 import { assemble } from "./assemble.ts";
+import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
 import type { Resolver } from "./resources.ts";
 
 vi.mock("./inline/html.ts", async (original) => ({ ...(await original<typeof import("./inline/html.ts")>()), inlineDocument: async () => {} }));
 
 const url = "https://made.test/p";
 
-function assembled(html: string) {
-  const snap = { html, baseUrl: url, url, title: "", manifest: [], fonts: [], warnings: [] };
+const frameOf = (html: string, depth: number, children: FrameCapture["children"] = new Map()): FrameCapture => ({ snap: { html, baseUrl: url, url, title: "", manifest: [], fonts: [], warnings: [] }, url, depth, children });
+
+function assembled(html: string, child?: string) {
   return assemble({
-    tree: { snap, url, depth: 0, children: new Map() },
+    tree: frameOf(html, 0, new Map(child === undefined ? [] : [["f1", frameOf(child, 1)]])),
     sourceUrl: url,
     capturedAt: new Date(0),
     resolver: { get: async () => null, warnings: [] } as unknown as Resolver,
@@ -25,6 +27,15 @@ const TOKEN = "c0ffee00".repeat(6);
 
 it.each([32, 48, 64])("refuses a page that carries a write token of %i digits, wherever it was served", async (digits) => {
   await expect(assembled(`<meta name="pa-token" content="${"c0ffee00".repeat(digits / 8)}">`)).rejects.toThrow(/^(?!.*c0ffee)the page ends on a page of the page-archiver server/);
+});
+
+it.each(["iframe", "p"])("refuses a page that carries a write token in the srcdoc of an <%s>, wherever it was served", async (tag) => {
+  const inner = `<meta name='pa-token' content='${TOKEN}'>`;
+  await expect(assembled(`<${tag} srcdoc="${inner}"></${tag}>`)).rejects.toThrow(/^(?!.*c0ffee)the page holds a page of the page-archiver server/);
+});
+
+it("refuses a page that shows a server page in a frame", async () => {
+  await expect(assembled(`<iframe ${FRAME_ATTRIBUTE}="f1"></iframe>`, `<meta name="pa-token" content="${TOKEN}">`)).rejects.toThrow(/^(?!.*c0ffee)the page holds a page of the page-archiver server/);
 });
 
 it.each([

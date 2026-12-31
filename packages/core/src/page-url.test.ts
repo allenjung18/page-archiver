@@ -115,7 +115,7 @@ describe("dropLinkCredentials", () => {
     expect(link(value)).toBe(clean);
   });
 
-  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "ftp:bob@a.test/r", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test", "ht\ntps://bob@other.test/", "s\nsh://git@a.test/r.git", "write to https:\nbob@a.test", "https:\n/dir/k"])("leaves %s alone", (value) => {
+  it.each(["next@2", "mailto:bob@a.test", "ssh://git@a.test/r.git", "ftp:bob@a.test/r", "https://bob@other.test/", "//bob@[/", "data:text/plain,//bob@a.test", "ht\ntps://bob@other.test/", "s\nsh://git@a.test/r.git", "https:\n/dir/k"])("leaves %s alone", (value) => {
     expect(link(value)).toBe(value);
   });
 });

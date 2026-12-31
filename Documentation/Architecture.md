@@ -126,16 +126,18 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    save) is cleaned the same way (`cleanUnusedSrcdoc`). An `<iframe>` too deep,
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
    (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one that was kept.
-   A top document with a `<meta name="pa-token">` that holds a write token (32 or more lower-case hex
+   A document with a `<meta name="pa-token">` that holds a write token (32 or more lower-case hex
    digits, `WRITE_TOKEN`) is a page of the library server, on
-   whatever port: `refuseWriteToken` (`page-url.ts`) refuses it, so saving that page never stores
-   the write token. Any other `pa-token` meta is a site's own. `importHtml` makes the same check, in frames too.
+   whatever port: `refuseServerPage` (`server-page.ts`) refuses it, so saving that page never stores
+   the write token. `buildFrame` runs it on each document it builds, before anything is inlined, and it looks into every
+   `srcdoc` there, set aside or not. Any other `pa-token` meta is a site's own. `importHtml` makes its own check, `refuseServerFile`.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
    `finishArchive` (`finish.ts`): `stamp`, the last cleaning ("Sanitizing", below) and
    `finalizeStamp` (`stamp.ts`).
 8. **Extras** (when asked; all of them for a folder, `resolveExtras`): `captureMhtml`
    (`extras/mhtml.ts`, CDP `Page.captureSnapshot`) inside `withSecretsCleared`, first because a page can
-   change itself for a picture, then `screenshotPng` and `printPdf`
+   change itself for a picture (Chromium also keeps the document of an `<object>`, an `<embed>` or a `<frame>`, so a copy
+   with a library server's page in it is left out, with a warning), then `screenshotPng` and `printPdf`
    (`extras/shot.ts`; no PDF when headed), each inside `withSecretsHidden`, which runs the
    serializer's `hideSecretFields` (`mask.ts`) in every frame, again in one that reloads before the picture is made, and undoes
    it afterwards: the
@@ -528,8 +530,14 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 (`sanitize.ts`): `<script>`, handlers and script URLs; a `data:` document is counted apart, and
 `<noscript>`, `<base>` and hints are not mentioned.
 
-A file that holds a page of the library server is refused before anything is written: `cleanDocument` runs `refuseWriteToken`
-on the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them. It does not look inside a `data:` URI.
+A file that holds a page of the library server is refused before anything is written: `refuseServerFile` (`server-page.ts`) looks
+at the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, and decodes each `data:` URI in their
+attributes and stylesheets, and one inside that.
+
+`dropLinkCredentials` (`page-url.ts`) reads a URL attribute as a browser does, without tabs and line breaks, and takes out
+every user name and password of the page's host. In any other attribute `dropTextCredentials` leaves what looks like a
+sentence: words between the `https:` and the `@` that hold no password. `dropCssCredentials` reads each URL in a stylesheet
+with its escapes undone, and writes it anew only when it held a password.
 
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
 the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, before anything is stamped or read

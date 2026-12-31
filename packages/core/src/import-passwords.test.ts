@@ -1,0 +1,45 @@
+import { expect, it } from "vitest";
+import { importHtml } from "./import.ts";
+
+const URL_OF_PAGE = "https://a.test/k";
+const page = (body: string) => `<!doctype html><title>T</title>${body}`;
+const stored = (body: string, url = URL_OF_PAGE) => importHtml(page(body), { url, reader: false }).html;
+
+it.each([
+  ["a tab in a url()", `<style>p{background:url("https://bob:s3\tcret@a.test/i.png")}</style>`, `url("https://a.test/i.png")`],
+  ["a tab in a url() of a style attribute", `<p style="b:url('https://bob:s3&#9;cret@a.test/i.png')">x</p>`, `b:url('https://a.test/i.png')`],
+  ["a tab in the scheme of a url()", `<style>p{b:url("ht\ttps://bob:s3cret@a.test/i.png")}</style>`, `url("ht\ttps://a.test/i.png")`],
+  ["a tab in the host of a url()", `<style>p{b:url("//bob:s3cret@a.t\test/i.png")}</style>`, `url("//a.t\test/i.png")`],
+  ["a newline written as a CSS escape", `<style>p{b:url("https://bob:s3\\a cret@a.test/i.png")}</style>`, `url("https://a.test/i.png")`],
+  ["a CSS escape in an unquoted url()", `<style>p{b:url(https://bob:s3cret\\40 a.test/i.png)}</style>`, `url("https://a.test/i.png")`],
+  ["a tab in an image-set()", `<style>p{b:image-set("https://bob:s3\tcret@a.test/i.png" 1x)}</style>`, `image-set("https://a.test/i.png" 1x)`],
+  ["a tab in an @import", `<style>@import/**/"https://bob:s3\tcret@a.test/i.css" print;</style>`, `@import/**/"https://a.test/i.css" print;`],
+  ["a tab in a custom property", `<style>p{--i:"https://bob:s3\tcret@a.test/i.png"}</style>`, `--i:"https://a.test/i.png"`],
+  ["a newline in the host of a link in a link", `<a href="/r?u=https://bob:s3cret@a.te\nst/">x</a>`, `href="/r?u=https://a.te\nst/"`],
+  ["a newline in a link in a link set aside", `<img data-page-archiver-unfetched-src="r?u=https://b\nob@a.test/">`, `src="r?u=https://a.test/"`],
+  ["a newline in the host of a link in a data attribute", `<a data-to="/r?u=https://bob:s3cret@a.te\nst/">x</a>`, `data-to="/r?u=https://a.te\nst/"`],
+  ["a newline in a link without slashes in a link", `<a href="/r?u=https:bob:s3\ncret@a.test/">x</a>`, `href="/r?u=https:a.test/"`],
+  ["a user name alone in a data attribute", `<a data-to="//bob@a.test/i">x</a>`, `data-to="//a.test/i"`],
+  ["a quote and an escaped newline in a url()", `<style>p{b:url('https://bob:s3\tcret@a.test/"\\a .png')}</style>`, `url("https://a.test/\\"\\a .png")`],
+  ["a newline in an encoded link in a link", `<a href="/r?u=https%3A%2F%2Fbob%3As3\ncret%40a.test%2F">x</a>`, `href="/r?u=https%3A%2F%2Fa.test%2F"`],
+  ["a space and a tab in a data attribute", `<img data-src="https://bob:s3 c\tret@a.test/i.png">`, `data-src="https://a.test/i.png"`],
+])("reads %s as a browser does, and drops the password in it", (_, body, clean) => {
+  expect(stored(body)).toContain(clean);
+});
+
+it.each([
+  "https: write to bob@a.test",
+  "https: note: ask bob@a.test",
+  "https://a.test\nbob@a.test",
+  "https://a.test:8443 by bob@a.test",
+  "https://b.test/\nhttps://a.test\nbob@a.test",
+  "write to https:\nbob@a.test",
+  "//TODO: ask bob@a.test",
+])("keeps the text %j of a data attribute whole, on an http page too", (text) => {
+  for (const url of [URL_OF_PAGE, "http://a.test/k"]) expect(stored(`<p data-note="${text}">x</p>`, url)).toContain(`data-note="${text}"`);
+});
+
+it("leaves CSS that holds no password as it is written", () => {
+  const css = `@import "//b.test/a\\20 b.css";p{b:url("https://bob@b.test/\tx");c:url( //a.test/\\40 );--n:"https://a.test:8443\\a by bob@a.test";content:"\\201c https://a.test\\a bob@a.test"}`;
+  expect(stored(`<style>${css}</style>`)).toContain(`<style>${css}</style>`);
+});

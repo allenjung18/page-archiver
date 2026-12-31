@@ -6,6 +6,9 @@ const TOKEN = "0123456789abcdef".repeat(3);
 const page = (body: string) => `<!doctype html><title>T</title>${body}`;
 const meta = (content: string) => `<meta name="pa-token" content="${content}">`;
 const frame = (html: string, name = "srcdoc") => `<iframe ${name}="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`;
+const base64 = (text: string) => Buffer.from(text).toString("base64");
+const encoded = (text: string) => encodeURIComponent(text);
+const SERVER_PAGE = page(meta(TOKEN));
 const load = (html: string) => importHtml(html, { url: "https://made.test/p", reader: false });
 
 it.each([
@@ -14,10 +17,29 @@ it.each([
   ["in a frame's srcdoc set aside", page(frame(page(meta(TOKEN)), FRAME_ATTRIBUTES[1]))],
   ["in a frame of a frame", page(frame(page(frame(page(meta(TOKEN))))))],
   ["in a template", page(`<template>${meta(TOKEN)}</template>`)],
+  ["in an image", page(`<img src="data:image/png;base64,${base64(SERVER_PAGE)}">`)],
+  ["in an image of a list", page(`<img srcset="/a.png 1x, data:image/png,${encoded(SERVER_PAGE)} 2x">`)],
+  ["in an image of a list, in base64", page(`<img srcset="data:image/png;base64,${base64(SERVER_PAGE.padEnd(Math.ceil(SERVER_PAGE.length / 3) * 3))} 2, /a.png 1x">`)],
+  ["in a url()", page(`<style>p{background:url("data:image/png;base64,${base64(SERVER_PAGE)}")}</style>`)],
+  ["in a url() with CSS escapes", page(`<style>p{background:url("data:text/html,${SERVER_PAGE.replaceAll('"', '\\"')}")}</style>`)],
+  ["in a style attribute", page(`<p style="background:url(data:;base64,${base64(SERVER_PAGE)})">x</p>`)],
+  ["in a link", page(`<a href="data:text/html,${encoded(SERVER_PAGE)}">x</a>`)],
+  ["in a link, unencoded", page(`<a href='data:text/html,${SERVER_PAGE}'>x</a>`)],
+  ["in a link, in base64 cut by spaces and escapes", page(`<a href="DATA:text/html; BASE64 ,${base64(SERVER_PAGE).replace(/.{20}/g, "$&\n%20").replaceAll("=", "%3D")}">x</a>`)],
+  ["in a link, cut by line breaks", page(`<a href="da\nta:text/html,${encoded(SERVER_PAGE).replace("pa-token", "pa-\ntoken")}">x</a>`)],
+  ["in a frame's address set aside", page(`<iframe data-page-archiver-unfetched-src="data:text/html;base64,${base64(SERVER_PAGE)}"></iframe>`)],
+  ["in a data: URI of a frame's srcdoc", page(frame(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`)))],
+  ["in a data: URI of a data: URI", page(`<a href="data:text/html;base64,${base64(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`))}">x</a>`)],
 ])("refuses a file that carries the server's write token %s, without repeating it", (_, html) => {
   expect(() => load(html)).toThrow(/^(?!.*0123456789)the file holds a page of the page-archiver server, which carries the write token: it is not saved$/);
 });
 
 it("imports a page with a pa-token meta that is not the server's", () => {
   expect(load(page(meta("public-assistance") + frame(page(meta("abc123"))))).html).toContain(`<meta name="pa-token" content="public-assistance">`);
+});
+
+it("imports a page whose data: URI holds a pa-token meta that is not the server's, or cannot be read", () => {
+  const kept = [`data:text/html;base64,${base64(page(meta("abc123")))}`, "data:text/html;base64,pa-token!", "data:text/html,100%&pa-token"];
+  const { html } = load(page(kept.map((href) => `<a href="${href}">x</a>`).join("")));
+  for (const href of kept) expect(html).toContain(href.replace("&", "&amp;"));
 });

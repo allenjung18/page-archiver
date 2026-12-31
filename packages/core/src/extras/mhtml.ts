@@ -1,4 +1,6 @@
 import type { Page } from "playwright";
+import { parseDocument } from "../dom.ts";
+import { refuseServerPage } from "../server-page.ts";
 
 export const MHTML_FILE = "archive.mhtml";
 
@@ -6,10 +8,18 @@ export async function captureMhtml(page: Page): Promise<string> {
   const cdp = await page.context().newCDPSession(page);
   try {
     const { data } = await cdp.send("Page.captureSnapshot", { format: "mhtml" });
+    refuseServerCopy(data);
     return data;
   } finally {
     await cdp.detach().catch(() => {});
   }
+}
+
+const TOKEN_NAME = new RegExp([..."pa-token"].join(String.raw`(?:=\r?\n)?`));
+
+function refuseServerCopy(mhtml: string): void {
+  if (!TOKEN_NAME.test(mhtml)) return;
+  for (const { type, body } of parseMhtml(mhtml).parts) if (type.includes("html")) refuseServerPage(parseDocument(body.toString("utf8")), false);
 }
 
 export interface MhtmlPart {

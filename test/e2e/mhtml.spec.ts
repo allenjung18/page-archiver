@@ -122,3 +122,22 @@ for (const [what, field, restore] of [
     expect(warnings).toEqual([`no MHTML copy: ${UNCLEARED}`]);
   });
 }
+
+test("a page that shows a server page in an <object> gets no MHTML copy, since that would keep the write token", async ({ browser }) => {
+  const token = "c0ffee00".repeat(6);
+  const served = (content: string) => `<!doctype html><title>S</title><meta name="pa-token" content="${content}"><p>Kelp</p>`;
+  const page = (path: string) => `<!doctype html><title>T</title><p>Kelp</p><object data="${path}" width="90" height="90"></object>`;
+  const answers: Record<string, string> = { "/server": page("/token"), "/token": served(token), "/other": page("/word"), "/word": served("abc123") };
+  const server = createServer((req, res) => void res.writeHead(200, { "content-type": "text/html" }).end(answers[req.url!] ?? ""));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const save = (path: string) => capture(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, { browser, extras: { reader: false, mhtml: true, png: false, pdf: false } });
+    const [refused, other] = [await save("/server"), await save("/other")];
+    expect(refused.mhtml).toBeUndefined();
+    expect(refused.html).not.toContain(token);
+    expect(refused.warnings).toContain("no MHTML copy: the page holds a page of the page-archiver server, which carries the write token: it is not saved");
+    expect(mhtmlText(other.mhtml!)).toContain("abc123");
+  } finally {
+    server.close();
+  }
+});

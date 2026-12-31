@@ -4,10 +4,12 @@ import { describePage, documentTitle, makeReader } from "./describe.ts";
 import { parseDocument, rewriteText, serializeDocument, type Document } from "./dom.ts";
 import { FRAME_ATTRIBUTES, resolveByOwnBase } from "./file-base.ts";
 import type { ReaderPageInfo } from "./extras/reader.ts";
+import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
-import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError, refuseWriteToken } from "./page-url.ts";
-import { sanitizeUntilStable, UnsettledHtmlError, type ScriptReport } from "./sanitize.ts";
+import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
+import { sanitizeUntilStable, UnsettledHtmlError, URL_ATTRIBUTES, type ScriptReport } from "./sanitize.ts";
+import { refuseServerFile } from "./server-page.ts";
 import { secretCleaner } from "./set-aside.ts";
 import { canonicalUrl, readStamp, sha256 as hashOf, verifyStamp } from "./stamp.ts";
 
@@ -78,6 +80,7 @@ export interface ImportOptions {
 }
 
 const CSS_VALUE = /(url|image-set)\(/i;
+const LINKS = new Set(URL_ATTRIBUTES.flatMap((name) => [name, UNFETCHED_ATTRIBUTE_PREFIX + name]));
 const NOT_CSS = /^(title|alt|label|summary|placeholder|value|content|href|aria-.*)$/;
 
 function importNotes(header: SavedHeader | null, kept: readonly string[], removed: ScriptReport & { secrets: number }, source = "a saved file"): { stamped: string[]; warnings: string[] } {
@@ -117,13 +120,12 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
   const cleanDocument = (page: Document): Document => {
-    refuseWriteToken(page, "the file holds");
     rewriteText(
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),
       (value, name) => {
         if (FRAME_ATTRIBUTES.includes(name)) return serializeDocument(cleanDocument(parseDocument(value)));
-        const link = (NOT_CSS.test(name) && name !== "href" ? dropTextCredentials : dropLinkCredentials)(value, parsed.href, hosts);
+        const link = (LINKS.has(name) ? dropLinkCredentials : dropTextCredentials)(value, parsed.href, hosts);
         if (name.endsWith("srcset")) return dropSrcsetCredentials(link, hosts);
         return name === "style" || (CSS_VALUE.test(link) && !NOT_CSS.test(name)) ? dropCssCredentials(link, hosts) : link;
       },
@@ -133,6 +135,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const { html: resolved, base } = resolveByOwnBase(html, { url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) });
   let secrets = 0;
   const { doc: settled, removed, scripts } = sanitizeUntilStable(resolved, secretCleaner(() => secrets++));
+  refuseServerFile(settled);
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
   const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], { ...scripts, secrets }, opts.source);
