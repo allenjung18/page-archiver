@@ -375,10 +375,10 @@ describe("a delete that was killed", () => {
       expect(leftovers()).toEqual([]);
     });
 
-    it("gives the cause when the index undoes the whole change", () => {
-      saveAgain(lib.search("zanzibarite")[0]!);
+    it("gives the cause and the way out when the index undoes the whole change", () => {
+      const dir = saveAgain(lib.search("zanzibarite")[0]!);
       lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ROLLBACK, 'no room'); END");
-      expect(() => lib.reindex()).toThrow("no room");
+      expect(() => lib.reindex()).toThrow(new RegExp(`cannot be written to ${dir}, .* \\(no room\\); put that right, or move \\.deleting-\\S+ out of the library`));
       lib.db.exec("DROP TRIGGER no_tags");
       expect(lib.reindex().skipped).toEqual([]);
       expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
@@ -408,19 +408,30 @@ describe("a delete that was killed", () => {
       expect(leftovers()).toEqual([]);
     });
 
-    it("keeps the files, and says so, when the new copy cannot be given the tags", () => {
+    it.each([
+      ["the cause is put right", (_: string, putRight: () => void) => putRight(), ["own", "sea"]],
+      ["the old copy is moved out", (left: string) => renameSync(join(lib.root, left), join(tmp, "moved-out")), ["own"]],
+    ])("keeps the files, and says what to do, when the new copy cannot be given the tags: %s", (_, remedy, tags) => {
       const page = lib.search("zanzibarite")[0]!;
-      const dir = join(lib.root, saveAgain(page));
+      const dir = saveAgain(page);
       const left = `.deleting-${page.id}-99999`;
-      chmodSync(dir, 0o555);
+      const putRight = () => chmodSync(join(lib.root, dir), 0o755);
+      chmodSync(join(lib.root, dir), 0o555);
       try {
-        expect(lib.reindex().skipped).toEqual([{ dir: left, reason: expect.stringContaining("a delete that did not finish: EACCES") }]);
+        expect(lib.reindex().skipped).toEqual([
+          {
+            dir: left,
+            reason: `a delete that did not finish: the tags of ${left} cannot be written to ${dir}, the new copy of its page (EACCES: permission denied); put that right, or move ${left} out of the library if its tags can go, then run pa reindex again`,
+          },
+        ]);
+        expect(readMeta(lib.root, left).tags).toEqual(["sea"]);
+        remedy(left, putRight);
+        expect(lib.reindex().skipped).toEqual([]);
       } finally {
-        chmodSync(dir, 0o755);
+        putRight();
       }
-      expect(readMeta(lib.root, left).tags).toEqual(["sea"]);
-      reopen();
-      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+      expect(versions()).toMatchObject([{ id: again, tags }]);
+      expect(leftovers()).toEqual([]);
     });
   });
 });

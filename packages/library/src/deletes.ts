@@ -4,7 +4,7 @@ import { ARCHIVE_FILE, META_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, t
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags, type Index } from "./db.ts";
 import { clearOnce, emptyLog, warnNotCleared } from "./erase.ts";
-import { DELETE_AGAIN, firstLine, isBusy, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
+import { causeOf, DELETE_AGAIN, firstLine, isBusy, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
@@ -138,7 +138,12 @@ function passTagsOn(db: Database.Database, root: string, tags: readonly string[]
 
 function yieldTo(db: Database.Database, root: string, name: string, meta: PageMeta, twin: string): void {
   removeIndexed(db, meta.id);
-  passTagsOn(db, root, meta.tags, twin);
+  try {
+    passTagsOn(db, root, meta.tags, twin);
+  } catch (err) {
+    if (isIndexFault(err)) throw err;
+    throw new Error(`the tags of ${name} cannot be written to ${listedDir(db, twin) ?? twin}, the new copy of its page (${causeOf(err)}); put that right, or move ${name} out of the library if its tags can go, ${REINDEX_AGAIN}`, { cause: err });
+  }
   renameSync(join(root, name), join(root, deletedName(name)));
 }
 

@@ -69,6 +69,19 @@ describe("a reindex that settles what was cut off", () => {
     expect(hiddenIn(root)).toEqual([]);
   });
 
+  it("sets a damaged index aside when the tags of a page that was saved again are passed on", async () => {
+    const aside = join(root, "aside");
+    renameSync(join(root, saved.dir), aside);
+    removeIndexed(lib.db, saved.id);
+    const { page: again } = await lib.importHtml(page());
+    renameSync(aside, join(root, `.deleting-${saved.id}-1`));
+    failsOnce("UPDATE pages SET tags", "SQLITE_CORRUPT_INDEX");
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+    expect(setAside()).toHaveLength(1);
+    expect(lib.list()).toMatchObject([{ id: again.id, tags: ["kelp"] }]);
+    expect(hiddenIn(root)).toEqual([]);
+  });
+
   it("goes on in the new index when another process sets the old one aside before the tags are in it", () => {
     cutOff["a tag change"][1]();
     const prepare = lib.db.prepare.bind(lib.db);
