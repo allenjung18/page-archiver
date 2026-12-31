@@ -39,22 +39,40 @@ describe("fetchForPage, when the connection is lost before an answer", () => {
     }
   });
 
+  const LOST = new Error("apiRequestContext.get: write EPIPE");
+  const TIMEOUT = new Error("apiRequestContext.get: Timeout 30000ms exceeded.");
+  const REFUSED = new Error("apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:80");
+  const answer = (status: number, headers = {}) => ({ status: () => status, headers: () => headers, body: async () => Buffer.alloc(0), dispose: async () => {} });
+  const TO_B = answer(302, { location: "/b" });
+
   it.each([
-    [10_000, 20_000],
-    [40_000, 1],
-  ])("gives the second try what the first, lost after %i ms, left of its time, and asks no more after a timeout", async (took, left) => {
-    const given: number[] = [];
-    const get = async (_: string, { timeout }: { timeout: number }) => {
-      given.push(timeout);
-      throw new Error(given.length > 1 ? `apiRequestContext.get: Timeout ${timeout}ms exceeded.` : "apiRequestContext.get: write EPIPE");
+    ["gives the second try what the first left of its time", 10_000, [LOST, answer(200)], [["/a", 30_000], ["/a", 20_000]]],
+    ["gives the second try a moment when the first left nothing", 40_000, [LOST, answer(200)], [["/a", 30_000], ["/a", 1]]],
+    ["gives a redirect after the second try its full time", 10_000, [LOST, TO_B, answer(200)], [["/a", 30_000], ["/a", 20_000], ["/b", 30_000]]],
+    ["asks again where the redirect led", 10_000, [TO_B, LOST, answer(200)], [["/a", 30_000], ["/b", 30_000], ["/b", 20_000]]],
+    ["does not ask again after a timeout", 10_000, [TIMEOUT], [["/a", 30_000]]],
+    ["does not ask again after a refused connection", 10_000, [REFUSED], [["/a", 30_000]]],
+  ] as const)("%s", async (_, took, answers, asked) => {
+    const left = [...answers];
+    const given: [string, number][] = [];
+    let now = 0;
+    const get = async (url: string, { timeout }: { timeout: number }) => {
+      given.push([new URL(url).pathname, timeout]);
+      now += took;
+      const next = left.shift() ?? new Error("asked too often");
+      if (next instanceof Error) throw next;
+      return next;
     };
     const requests = { withCookies: { get }, withoutCookies: { get } } as unknown as Parameters<typeof fetchForPage>[0];
-    const clock = vi.spyOn(performance, "now").mockReturnValue(took).mockReturnValueOnce(0);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
-      await expect(fetchForPage(requests, "https://cdn.example/a.png", { pageUrl: "https://news.example/a" })).rejects.toThrow(/Timeout/);
+      const got = fetchForPage(requests, "https://cdn.example/a", { pageUrl: "https://news.example/a" });
+      const last = answers.at(-1);
+      if (last instanceof Error) await expect(got).rejects.toBe(last);
+      else await expect(got).resolves.toMatchObject({ status: 200 });
     } finally {
       clock.mockRestore();
     }
-    expect(given).toEqual([30_000, left]);
+    expect(given).toEqual(asked);
   });
 });

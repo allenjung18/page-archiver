@@ -116,8 +116,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    followed by hand (`maxRedirects: 0`, at most `MAX_REDIRECTS`). A request whose connection is lost before any answer
    (`lostBeforeAnswer`) is sent once more, once for each resource: Playwright keeps connections open and shares them between captures,
    and a server may close an idle one just as it is used again. The second request passes the same checks and has what is left of the
-   first one's `FETCH_TIMEOUT_MS`. An HTTP error, a timeout, or an answer that broke off is not asked for again. Results are cached. A failure
-   or a refusal is a warning, never a failed capture.
+   first one's `FETCH_TIMEOUT_MS`; a redirect it is answered with starts on a full one. An HTTP error, a timeout,
+   or an answer that broke off is not asked for again. Results are cached. A failure or a refusal is a warning, never a failed capture.
 7. **Assemble.** `assemble` → `buildFrame` (`assemble.ts`) for each frame: `sanitizeDocument`,
    then `inlineDocument` (below), then each captured child frame built the same way and written
    into its `<iframe>` as `srcdoc`. A `<frame>` in a frameset is left empty with a warning.

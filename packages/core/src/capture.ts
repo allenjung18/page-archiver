@@ -120,6 +120,7 @@ export async function fetchForPage(
       await res.dispose().catch(() => undefined);
       if (hop++ >= MAX_REDIRECTS) throw new Error(`more than ${MAX_REDIRECTS} redirects`);
       target = new URL(location, target).href;
+      timeout = FETCH_TIMEOUT_MS;
       continue;
     }
     return { status: res.status(), mime: res.headers()["content-type"] ?? "", bytes: await res.body() };
