@@ -643,6 +643,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   row and the page is listed. So is one with a login in an address inside it, written or percent-encoded, or before any scheme (`hidesLogin`, `nested-login.ts`).
   A `url` with such a login inside it is listed, and compared with other pages' (`urlKey`), without that login (`listedUrl`); a re-capture asks for the one in `meta.json` (`savedFrom`, `packages/server/src/api.ts`).
   A login with no scheme inside another address (`https://archive.example/name:password@site.example/`) looks like any path and stays. `meta.json` is not changed.
+  An `@` after a site and a blank or a slash (`https://site.example by: @name`), or in the next field of a query, is no login; `first.last:12+34@` can be read both ways, and is taken for one.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
   and row writes in `schema.ts`; its version in `shape.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)
@@ -831,13 +832,14 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
   delete is refused; if none holds it and all can be read, only the rows go, unless a year, month or page folder is a link that leads to no folder (`refuseBrokenLink`,
   `linked-folders.ts`): the page may be on a disk that is away. A page behind a linked year or month folder is deleted where it is, and the link stays, but a delete is
-  refused when the link leads into another library, one with its own index, or to another disk, where the folder cannot be renamed into this library (`moveAside`). It is refused too if a
+  refused when the link leads into another library, one with its own index (each link on the way is looked at, `isInAnotherLibrary`), or to another disk, where the folder cannot be renamed into this library (`moveAside`). It is refused too if a
   `.deleting-*` folder named after the page has a `meta.json` that names another page or cannot be
   read, or if one named after another page holds this one. Each of these refusals says what to do next: repair a
   folder that cannot be read or move it out of the library, leave one of several folders that hold the page, or move a
   mislabelled `.deleting-*` folder to the place a save gives its page (`moveHome`), to a
   free name beside it when that place is taken, or out of the library when the folder the index names, or the
-  place a save gives the page, already holds it with its whole archive. For a folder that a save is still writing, the advice is to wait,
+  place a save gives the page, already holds it with its whole archive; for a link, connect its disk or repair or remove it, delete the page in the other library, or move
+  the folder out of the library. For a folder that a save is still writing, the advice is to wait,
   or to treat it as one that cannot be read if no save is running (another program can have the process id of a save that died). A reindex gives the same advice for a folder it
   skips because it cannot be read, holds another page, is in the way, or is the second one of a page. In one
   write transaction it renames the folder to `.deleting-<id>-<time>`, which the scan never reads,

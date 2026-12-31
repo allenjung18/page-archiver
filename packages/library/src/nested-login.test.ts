@@ -26,9 +26,21 @@ describe("a login inside another address", () => {
     ["with a twice encoded ? in an encoded password", `${OLD}?u=https%3A%2F%2Freader%3A%253Fs3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
     ["with an & in the password", `${OLD}?u=https://reader:a&s3cret@blog.example/`, `${OLD}?u=https://blog.example/`],
     ["with a dotted user name and a blank", `${OLD}https://first.last+s3cret:pw@blog.example/`, `${OLD}https://blog.example/`],
+    ["with a password in a path that reads as a field", `${OLD}https://user:a&b=s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with an encoded password that reads as a field", `${OLD}?u=https%3A%2F%2Fuser%3Aa%26b%3Ds3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
+    ["with only the colons and the @ encoded", `${OLD}?u=https%3A//reader%3As3cret%40blog.example/`, `${OLD}?u=https%3A//blog.example/`],
+    ["with an encoded address in the password", `${OLD}https://reader:a%3A%2Fs3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with an encoded quote in an encoded password", `${OLD}?u=https%3A%2F%2Freader%3Aa%22s3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
+    ["longer than any limit", `${OLD}https://reader:${"s3cret".repeat(20_000)}@blog.example/`, `${OLD}https://blog.example/`],
+    ["after a site in a text", `${OLD}?t=https://b.example%20https%3A%2F%2Freader%3As3cret%40c.example`, `${OLD}?t=https://b.example%20https%3A%2F%2Fc.example`],
+    ["that shows once another is out", `${OLD}https:x@//reader:s3cret@blog.example/`, `${OLD}https://blog.example/`],
     ["twice", `${OLD}https://a:s3cret@b.example/https://c:s3cret@d.example/`, `${OLD}https://b.example/https://d.example/`],
   ])("is taken out: %s", (_, url, listed) => {
     expect(listedUrl(url)).toBe(listed);
+  });
+
+  it.each(["%23s3cret", "%3Fs3cret", "!%2Fs3cret", "+s3cret", "12%23s3cret", "12%2Fs3cret", "12+s3cret"])("is taken out when the user name is dotted and the password is %s", (password) => {
+    expect(listedUrl(`${OLD}https://first.last:${password}@blog.example/`)).toBe(`${OLD}https://blog.example/`);
   });
 
   it.each([
@@ -42,9 +54,22 @@ describe("a login inside another address", () => {
     "https://site.example/?u=https://b.example&to=me@c.example",
     "https://site.example/?u=https%3A%2F%2Fb.example%26to%3Dme%40c.example",
     "https://site.example/?u=https%3A%2F%2Fb.example%2F%40name",
-    "https://site.example/?u=https://b.example:8080%2F%40name",
+    "https://site.example/?u=https://b.example%2F%40name",
+    "https://site.example/?u=http://localhost%2F%40name",
+    "https://site.example/?u=http://localhost:3000&to=me@c.example",
+    "https://site.example/?u=https%3A%2F%2Fb.example%3A8080%26to%3Dme%40c.example",
+    "https://site.example/?u=https://b.example&to[]=me@c.example",
+    "https://site.example/?u=https://b.example&to%5B%5D=me@c.example",
+    "https://site.example/?u=https%3A%2F%2Fb.example%26to%5B%5D%3Dme%40c.example",
     "https://site.example/?text=Read+https://b.example+via+@name",
     "https://site.example/?text=Read%20https%3A%2F%2Fb.example%2C%20via%20%40name",
+    "https://site.example/?text=https://b%C3%BCcher.example%20by%20@name",
+    "https://site.example/?text=https://b.example%20by:%20@name",
+    "https://site.example/?text=https://b.example:%20@name",
+    "https://site.example/?text=https://b.example:8080%20by%20@name",
+    "https://site.example/?text=https://b.example|@name",
+    "https://site.example/?html=%3Ca%20href%3D%22https%3A%2F%2Fb.example%22%3E%40name",
+    "https://site.example/?q=why+https:+by+@name",
   ])("leaves any other address with an @ as it is: %s", (url) => {
     expect(listedUrl(url)).toBe(url);
   });

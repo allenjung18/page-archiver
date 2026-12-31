@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,6 +102,28 @@ describe("a delete in a library with linked folders", () => {
     } finally {
       other.close();
     }
+  });
+
+  it.each([
+    ["year, to a year that is a link", "2026", "2026"],
+    ["month, into a year that is a link", "2026/05", "2026"],
+    ["month, to a month that is a link", "2026/05", "2026/05"],
+  ])("is refused when the other library keeps the folder behind a link of its own: %s", (_, dir, theirs) => {
+    const root = join(tmp, "other");
+    linkTo(join(root, dir), dir);
+    renameSync(join(root, theirs), join(tmp, "disk"));
+    symlinkSync("../".repeat(theirs.split("/").length) + "disk", join(root, theirs));
+    openLibrary(root).close();
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-elsewhere", `${page.dir} is in another library, through a link`));
+    expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("does not take a link to a file for one that may hold the page", () => {
+    renameSync(join(lib.root, page.dir), join(tmp, "out"));
+    writeFileSync(join(tmp, "note.txt"), "a note");
+    symlinkSync(join(tmp, "note.txt"), join(lib.root, "2026/05/note.txt"));
+    lib.remove(page.id);
+    expect(isListed()).toBe(false);
   });
 
   it("is refused when the folder is on another disk, and works once the folder is moved out", () => {

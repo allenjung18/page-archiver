@@ -1,10 +1,11 @@
-import { lstatSync, readdirSync, realpathSync, renameSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, readdirSync, readlinkSync, realpathSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { DELETE_AGAIN, LibraryError, MOVE_OUT } from "./errors.ts";
 import { mayBeIndex } from "./index-file.ts";
 import { DB_FILE, isCaptureDir, isDir } from "./layout.ts";
 
 const LEVELS = [/^\d{4}$/, /^\d{2}$/, /^[^.]/];
+const MONTH_DIR = /[\\/]\d{4}[\\/]\d{2}$/;
 
 export function isThere(path: string): boolean {
   try {
@@ -15,12 +16,14 @@ export function isThere(path: string): boolean {
   }
 }
 
+const isLink = (path: string): boolean => lstatSync(path).isSymbolicLink();
+
 function brokenLink(root: string, dir = "", [pattern, ...deeper] = LEVELS): string | null {
   if (!pattern) return null;
   for (const name of readdirSync(join(root, dir)).filter((n) => pattern.test(n))) {
     const inner = dir ? `${dir}/${name}` : name;
     const path = join(root, inner);
-    const broken = isDir(path) ? brokenLink(root, inner, deeper) : lstatSync(path).isSymbolicLink() && inner;
+    const broken = isDir(path) ? brokenLink(root, inner, deeper) : isLink(path) && !isThere(path) && inner;
     if (broken) return broken;
   }
   return null;
@@ -37,9 +40,16 @@ function isSameFolder(a: string, b: string): boolean {
 }
 
 function isInAnotherLibrary(root: string, dir: string): boolean {
-  const month = realpathSync(join(root, dirname(dir)));
-  const above = dirname(dirname(month));
-  return /[\\/]\d{4}[\\/]\d{2}$/.test(month) && !isSameFolder(above, root) && mayBeIndex(join(above, DB_FILE));
+  let path = join(root, dirname(dir));
+  for (;;) {
+    const above = realpathSync(dirname(dirname(path)));
+    const year = join(above, basename(dirname(path)));
+    const month = join(year, basename(path));
+    if (MONTH_DIR.test(month) && !isSameFolder(above, root) && mayBeIndex(join(above, DB_FILE))) return true;
+    if (isLink(year)) path = join(resolve(above, readlinkSync(year)), basename(month));
+    else if (isLink(month)) path = resolve(year, readlinkSync(month));
+    else return false;
+  }
 }
 
 export function moveAside(root: string, dir: string, trash: string): void {

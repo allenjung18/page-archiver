@@ -101,7 +101,7 @@ function orNotFound<T>(read: () => T): T {
   }
 }
 
-const LISTED_ADDRESS = "the address is the one in the list, which leaves out a login inside it: the meta.json of the version before this one cannot be read, or has another address";
+const LISTED_ADDRESS = "fetched from the address in the list, which has no login inside it: the meta.json of the version before this one cannot be read, names another page or has another address";
 
 function savedFrom(lib: Library, page: PageRecord): { url: string; warnings: string[] } {
   const listed = { url: page.url, warnings: [LISTED_ADDRESS] };

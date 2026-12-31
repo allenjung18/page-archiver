@@ -2,34 +2,57 @@ const PERCENT = "%(?:25)*";
 const COLON = `(?::|${PERCENT}3A)`;
 const SLASH = String.raw`(?:[\\/]|${PERCENT}(?:2F|5C))`;
 const AT = `(?:@|${PERCENT}40)`;
-const NEXT_FIELD = String.raw`[\w.-]+=`;
-const IN_WRITTEN = String.raw`(?:[^\\/?#"<>&]|&(?!${NEXT_FIELD}))`;
-const IN_ENCODED = String.raw`(?:(?!%\k<depth>(?:2F|5C|3F|23|22|3C|3E|26[\w.-]+%\k<depth>3D))${IN_WRITTEN})`;
-const SITE = String.raw`[\w-]+(?:\.[\w-]+)+(?:${COLON}\d+)?`;
-const STOP = String.raw`(?:[.,;:!?)\]]|${PERCENT}(?:2C|3B|3A|21|29))*`;
-const BLANK_OR_PATH = String.raw`(?:[\s+]|${PERCENT}(?:20|09|0A|0D|2F|3F|23))`;
-const NOT_A_SITE = `(?!${SITE}${STOP}${BLANK_OR_PATH}(?:(?!${COLON})${IN_WRITTEN}){0,1024}?${AT})`;
+const SPACE = String.raw`(?:\s|${PERCENT}(?:20|09|0A|0D))`;
+const BLANK = String.raw`(?:\+|${SPACE})`;
+const LABEL = String.raw`(?:[\p{L}\p{N}\p{M}_-]|${PERCENT}[89A-F][\dA-F])+`;
+const SITE = String.raw`(?:localhost|${LABEL}(?:\.${LABEL})+)`;
+const STOP = String.raw`(?:[.,;!?)\]]|${PERCENT}(?:2C|3B|21|29))*`;
+const SITE_END = String.raw`(?:${BLANK}|['|]|${PERCENT}(?:2F|3F|23|22|27|3C|3E|7C))`;
+const FIELD = String.raw`(?:&|${PERCENT}26)[^&=\s]+(?:=|${PERCENT}3D)`;
+const NO_PASSWORD = `(?:(?!${COLON})[^]|${COLON}(?:${BLANK}|$))*$`;
+const NAME = String.raw`[a-z][a-z\d+.-]{0,30}`;
+const NEXT_ADDRESS = String.raw`https?${COLON}|${NAME}:[\\/]{2}`;
 
-const WRITTEN = new RegExp(String.raw`((?:https?:[\\/]*(?!${PERCENT}(?:2F|5C))|[a-z][a-z\d+.-]{0,30}:[\\/]{2,}))${NOT_A_SITE}${IN_WRITTEN}{1,1024}${AT}`, "gi");
-const ENCODED = new RegExp(String.raw`([a-z][a-z\d+.-]{0,30}${COLON}%(?<depth>(?:25)*)(?:2F|5C)${SLASH}*)${NOT_A_SITE}${IN_ENCODED}{1,1024}${AT}`, "gi");
+const WRITTEN = new RegExp(String.raw`(?<start>https?:[\\/]*(?!${PERCENT}(?:2F|5C)|${BLANK})|${NAME}${COLON}[\\/]{2,})(?<rest>(?:(?!${NEXT_ADDRESS})[^\\/?#"<>])+)`, "giu");
+const ENCODED = new RegExp(String.raw`(?<start>${NAME}${COLON}%(?<depth>(?:25)*)(?:2F|5C)${SLASH}*)(?<rest>(?:(?!${NEXT_ADDRESS}|%\k<depth>(?:2F|5C|3F|23))[^\\/?#"<>])+)`, "giu");
+const A_SITE = new RegExp(`^${SITE}(?:(?:${COLON}\\d{1,5})?${STOP}(?:${FIELD}|${SPACE}${NO_PASSWORD})|(?:${STOP}${SITE_END}|${COLON}${SPACE})${NO_PASSWORD})`, "iu");
+const NEXT_FIELD = /&[^&=\s]+=/;
+const FIRST_AT = new RegExp(AT);
+const TO_LAST_AT = new RegExp(`^[^]*${AT}`);
 const OWN_HOST = /^\s*[a-z][a-z\d+.-]*:[\\/]*[^\\/?#]*/i;
-const HAS_AT = new RegExp(AT);
 const FIRST_COLON = new RegExp(COLON, "i");
 
 const joined = (url: string): string => url.replace(/[\t\n\r]/g, "");
 
+function withoutLogin(authority: string): string {
+  const at = authority.search(FIRST_AT);
+  return at < 0 || A_SITE.test(authority.slice(0, at)) ? authority : authority.replace(TO_LAST_AT, "");
+}
+
+function withoutLogins(text: string, addresses: RegExp): string {
+  const query = text.search(/[?#]/);
+  return text.replace(addresses, (...found) => {
+    const { start, rest } = found.at(-1) as { start: string; rest: string };
+    const isInQuery = query >= 0 && query < (found.at(-3) as number);
+    const field = isInQuery ? rest.search(NEXT_FIELD) : -1;
+    const end = field < 0 ? rest.length : field;
+    return start + withoutLogin(rest.slice(0, end)) + rest.slice(end);
+  });
+}
+
 export function listedUrl(url: string): string {
-  if (!HAS_AT.test(url)) return url;
+  if (!FIRST_AT.test(url)) return url;
   const written = joined(url);
   const [own = ""] = OWN_HOST.exec(written) ?? [];
-  const safe = own + written.slice(own.length).replace(WRITTEN, "$1").replace(ENCODED, "$1");
-  return safe === written ? url : safe;
+  let [before, inner] = ["", written.slice(own.length)];
+  while (inner !== before) [before, inner] = [inner, withoutLogins(withoutLogins(inner, WRITTEN), ENCODED)];
+  return own + inner === written ? url : own + inner;
 }
 
 function startsWithLogin(address: string): boolean {
   const [first] = joined(address).split(/[\\/?#]/, 1);
   const colon = first!.search(FIRST_COLON);
-  return colon >= 0 && HAS_AT.test(first!.slice(colon));
+  return colon >= 0 && FIRST_AT.test(first!.slice(colon));
 }
 
 export const hidesLogin = (address: string): boolean => listedUrl(address) !== address || startsWithLogin(address);

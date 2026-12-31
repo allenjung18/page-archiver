@@ -260,7 +260,7 @@ describe("writes", () => {
       const res = await write("POST", `/api/pages/${kelp.id}/recapture`);
       expect(res.status).toBe(201);
       expect(captured).toEqual([LISTED]);
-      expect(((await res.json()) as { warnings: string[] }).warnings).toContain("the address is the one in the list, which leaves out a login inside it: the meta.json of the version before this one cannot be read, or has another address");
+      expect(((await res.json()) as { warnings: string[] }).warnings).toContain("fetched from the address in the list, which has no login inside it: the meta.json of the version before this one cannot be read, names another page or has another address");
     });
   });
 
