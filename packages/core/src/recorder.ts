@@ -48,7 +48,7 @@ export interface Recorder {
   urls(): string[];
   has(url: string): boolean;
   saw(url: string): boolean;
-  documentBrokeOff(frame: Frame): boolean;
+  documentBreaks(frame: Frame, address: string): () => boolean;
   bytesRead(): number;
   stop(): void;
 }
@@ -62,8 +62,8 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
   const resourceCap = opts.resourceCap ?? DEFAULT_RESOURCE_CAP;
   const totalCap = opts.totalCap ?? DEFAULT_TOTAL_CAP;
   const entries = new Map<string, Entry>();
-  const documents = new WeakMap<Frame, ResponseLike>();
-  const { brokeOff, ended, lastWhole, beforeNext, onFinished, onFailed } = trackEnds();
+  const { finished, brokeOff, ended, lastWhole, beforeNext, onFinished, onFailed, release } = trackEnds();
+  const documents = trackDocuments(brokeOff);
   let total = 0;
 
   const onResponse = (response: ResponseLike) => {
@@ -71,8 +71,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     if (!/^https?:/i.test(url)) return;
     const status = response.status();
     if (status >= 300 && status < 400) return;
-    const frame = response.request().isNavigationRequest?.() ? childFrameOf(response) : undefined;
-    if (frame) documents.set(frame, response);
+    documents.onResponse(response);
     const headers = response.headers();
     const lengthHeader = headers["content-length"];
     const length = lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
@@ -97,7 +96,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     try {
       const body = async () => {
         await ended(entry.response);
-        if (brokeOff(entry.response)) throw new Error("the response broke off");
+        if (!finished(entry.response)) throw new Error("the response broke off");
         return entry.response.body();
       };
       bytes = await inTime(whileItsFrameAnswers(entry.response, body), SNAPSHOT_DEADLINE_MS);
@@ -115,8 +114,12 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       const entry = entries.get(resourceKey(url));
       if (!entry) return { kind: "miss", url };
       const found = await read(url, entry);
-      const earlier = lastWhole(entry);
-      return found.kind === "unusable" && found.refetch && earlier ? { ...found, earlier: () => read(url, earlier) } : found;
+      if (found.kind !== "unusable" || !found.refetch) return found;
+      const earlier = async () => {
+        const whole = lastWhole(entries.get(resourceKey(url)));
+        return whole && read(url, whole);
+      };
+      return { ...found, earlier };
     },
     urls: () => [...entries.keys()],
     has(url) {
@@ -124,22 +127,20 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       return !!entry && ok(entry.status) && (!brokeOff(entry.response) || !!lastWhole(entry));
     },
     saw: (url) => entries.has(resourceKey(url)),
-    documentBrokeOff(frame) {
-      const response = documents.get(frame);
-      return !!response && brokeOff(response) && !/ERR_(ABORTED|BLOCKED)/.test(response.request().failure?.()?.errorText ?? "");
-    },
+    documentBreaks: documents.breaks,
     bytesRead: () => total,
     stop() {
       page.off("response", onResponse);
       page.off("requestfinished", onFinished);
       page.off("requestfailed", onFailed);
+      release();
     },
   };
 }
 
 function trackEnds() {
   const ends = new WeakMap<object, "finished" | "failed">();
-  const waiting = new WeakMap<object, Array<() => void>>();
+  const waiting = new Map<object, Array<() => void>>();
   const end = (how: "finished" | "failed") => (request: object) => {
     ends.set(request, how);
     for (const go of waiting.get(request) ?? []) go();
@@ -148,6 +149,7 @@ function trackEnds() {
   const finished = (response: ResponseLike) => ends.get(response.request()) === "finished";
   const brokeOff = (response: ResponseLike) => ends.get(response.request()) === "failed";
   return {
+    finished,
     onFinished: end("finished"),
     onFailed: end("failed"),
     brokeOff,
@@ -157,14 +159,31 @@ function trackEnds() {
         if (ends.has(request)) resolve();
         else waiting.set(request, [...(waiting.get(request) ?? []), resolve]);
       }),
+    release() {
+      for (const going of waiting.values()) for (const go of going) go();
+    },
     lastWhole(entry: Entry | undefined): Entry | undefined {
-      let e = entry?.earlier;
+      let e = entry;
       while (e && !finished(e.response)) e = e.earlier;
       return e;
     },
     beforeNext(entry: Entry | undefined): Entry | undefined {
       if (!entry || !ok(entry.status)) return undefined;
       return finished(entry.response) ? { ...entry, earlier: undefined } : entry;
+    },
+  };
+}
+
+function trackDocuments(brokeOff: (response: ResponseLike) => boolean) {
+  const documents = new WeakMap<Frame, Map<string, ResponseLike>>();
+  return {
+    onResponse(response: ResponseLike) {
+      const frame = response.request().isNavigationRequest?.() ? childFrameOf(response) : undefined;
+      if (frame) documents.set(frame, new Map(documents.get(frame)).set(resourceKey(response.url()), response));
+    },
+    breaks(frame: Frame, address: string): () => boolean {
+      const response = documents.get(frame)?.get(resourceKey(address));
+      return () => !!response && brokeOff(response) && !/ERR_(ABORTED|BLOCKED)/.test(response.request().failure?.()?.errorText ?? "");
     },
   };
 }

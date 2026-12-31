@@ -87,6 +87,7 @@ export interface AssembleOptions {
   fetched?: ((url: string) => boolean) | undefined;
   requested?: ((url: string) => boolean) | undefined;
   warnings?: readonly string[] | undefined;
+  lateWarnings?: (() => string[]) | undefined;
 }
 
 export interface Assembled {
@@ -104,7 +105,7 @@ export async function assemble(opts: AssembleOptions): Promise<Assembled> {
   const built = { removed: { elements: 0, attributes: 0 }, frames: 0, fontFacesDropped: 0 };
   const doc = await buildFrame(opts.tree, { resolver: opts.resolver, fetched: opts.fetched, requested: opts.requested, warn: (m) => warnings.push(m), built });
   refuseWriteToken(doc);
-  const all = [...warnings, ...opts.resolver.warnings].map((w) => dropCredentials(w));
+  const all = [...warnings, ...(opts.lateWarnings?.() ?? []), ...opts.resolver.warnings].map((w) => dropCredentials(w));
   const tooBig = sizeWarning(utf8Length(serializeDocument(doc)));
   if (tooBig) all.push(tooBig);
   const summary = summarizeWarnings(all);

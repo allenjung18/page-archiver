@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
+import type { Frame } from "playwright";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FRAME_DEADLINE_MS, SNAPSHOT_DEADLINE_MS } from "./answers.ts";
+import { ASK_AGAIN_MS, FRAME_DEADLINE_MS, SNAPSHOT_DEADLINE_MS } from "./answers.ts";
 import { createRecorder, type ResponseLike, type ResponseSource } from "./recorder.ts";
 import { createResolver } from "./resources.ts";
 
@@ -186,6 +187,60 @@ describe("recorder", () => {
     });
   });
 
+  it.each([
+    ["while its body is waited for", true],
+    ["while it is fetched again", false],
+  ])("uses a whole answer that lands %s", async (_, waiting) => {
+    const { page, emit, start, fail } = fakePage();
+    const rec = createRecorder(page);
+    const cut = response("http://a.test/x");
+    const retry = () => emit(response("http://a.test/x", { body: Buffer.from("retry") }));
+    start(cut);
+    const got = rec.get("http://a.test/x");
+    if (waiting) retry();
+    fail(cut);
+    const found = await got;
+    if (!waiting) retry();
+    expect(found.kind === "unusable" && (await found.earlier?.())).toMatchObject({ kind: "hit", bytes: Buffer.from("retry") });
+  });
+
+  it("gives a body to each of two lookups that wait for it", async () => {
+    const { page, start, finish } = fakePage();
+    const rec = createRecorder(page);
+    const r = response("http://a.test/x");
+    start(r);
+    const both = [rec.get("http://a.test/x"), rec.get("http://a.test/x#part")];
+    finish(r);
+    expect((await Promise.all(both)).map((found) => found.kind)).toEqual(["hit", "hit"]);
+  });
+
+  describe("whether a frame's own HTML broke off", () => {
+    const frame = { page: () => ({ mainFrame: () => null }) } as unknown as Frame;
+    const from = (navigates: boolean, errorText = ""): ResponseLike => {
+      const r = response("http://a.test/frame");
+      const request = { ...r.request(), isNavigationRequest: () => navigates, failure: () => ({ errorText }) };
+      return { ...r, frame: () => frame, request: () => request };
+    };
+
+    it.each<[string, ["finish" | "fail" | "open", ResponseLike][], boolean]>([
+      ["is so when its connection was cut", [["fail", from(true, "net::ERR_CONTENT_LENGTH_MISMATCH")]], true],
+      ["is not so when it loaded whole", [["finish", from(true)]], false],
+      ["is not so while it still loads", [["open", from(true)]], false],
+      ["is not so when the page stopped it", [["fail", from(true, "net::ERR_ABORTED")]], false],
+      ["is not so when a script's request for the same address was cut", [["finish", from(true)], ["fail", from(false)]], false],
+      ["is not so when it was loaded again, whole", [["fail", from(true)], ["finish", from(true)]], false],
+    ])("%s", (_, answers, expected) => {
+      const { page, start, finish, fail } = fakePage();
+      const rec = createRecorder(page);
+      for (const [how, r] of answers) {
+        start(r);
+        if (how !== "open") ({ finish, fail })[how](r);
+      }
+      expect(rec.documentBreaks(frame, "http://a.test/frame#part")()).toBe(expected);
+      expect(rec.documentBreaks(frame, "about:srcdoc")()).toBe(false);
+    });
+  });
+
   it("keeps a good answer a redirect led to when the same redirect then leads to an error", async () => {
     const { page, emit } = fakePage();
     const rec = createRecorder(page);
@@ -225,6 +280,18 @@ describe("recorder", () => {
       await vi.advanceTimersByTimeAsync(waitMs);
       expect(settled).toHaveBeenCalled();
       expect(await got).toMatchObject(expected);
+    });
+
+    it("stops waiting, and asking its frame, once the recorder is stopped", async () => {
+      const { page, start } = fakePage();
+      const rec = createRecorder(page);
+      const held = { ...response("http://a.test/held"), frame: () => child(async () => 0) } as unknown as ResponseLike;
+      start(held);
+      const got = rec.get("http://a.test/held");
+      await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+      rec.stop();
+      expect(await got).toMatchObject(refetched);
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 

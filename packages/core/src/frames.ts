@@ -72,6 +72,14 @@ export async function snapshotFrames<F extends FrameLike>(
   return capture;
 }
 
+export function capturesBelow(capture: FrameCapture): FrameCapture[] {
+  return [...capture.children.values()].flatMap((child) => (child ? [child, ...capturesBelow(child)] : []));
+}
+
+export function frameName(url: string): string {
+  return url.startsWith("data:") ? url.split(",")[0]! : url;
+}
+
 export function firstLine(err: unknown): string {
   return ((err as Error)?.message ?? String(err)).split("\n")[0]!;
 }

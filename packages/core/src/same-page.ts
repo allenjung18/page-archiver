@@ -5,7 +5,7 @@ import { STALLED } from "./extras/shot.ts";
 export type SamePage = <T>(make: () => Promise<T>) => Promise<T>;
 
 export interface HeldFrames {
-  mark(frame: Frame): () => void;
+  mark(frame: Frame): (url: string) => void;
   replacedInView(): Promise<string[]>;
 }
 
@@ -27,10 +27,9 @@ export function holdFrames(page: Pick<Page, "on">): HeldFrames {
 
   return {
     mark(frame) {
-      const url = frame.url();
       const mark = frame.evaluateHandle("({})");
       mark.catch(() => undefined);
-      return () => void held.set(frame, { url, mark });
+      return (url) => void held.set(frame, { url, mark });
     },
     async replacedInView() {
       const frames = [...navigated].filter((frame) => held.has(frame));
