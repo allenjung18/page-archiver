@@ -640,7 +640,9 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   (`scanLibrary`, `listCaptureFolders`, `readCaptureFolder`).
 - **Addresses**: a `url` that `pageUrl` refuses keeps the page out of the index (`checkUrl`). A `canonicalUrl` is resolved against `url`
   and checked by the same rule where a row is written (`listedCanonical`, `indexEntry`), as is the address read without `url`; one that is refused is left out of the
-  row and the page is listed. `meta.json` is not changed.
+  row and the page is listed. So is one with a login in an address inside it, written or percent-encoded, or before any scheme (`hidesLogin`, `nested-login.ts`).
+  A `url` with such a login inside it is listed, and compared with other pages' (`urlKey`), without that login (`listedUrl`); a re-capture asks for the one in `meta.json` (`savedFrom`, `packages/server/src/api.ts`).
+  A login with no scheme inside another address (`https://archive.example/name:password@site.example/`) looks like any path and stays. `meta.json` is not changed.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
   and row writes in `schema.ts`; its version in `shape.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)
@@ -827,7 +829,9 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
-  delete is refused; if none holds it and all can be read, only the rows go. It is refused too if a
+  delete is refused; if none holds it and all can be read, only the rows go, unless a year, month or page folder is a link that leads to no folder (`refuseBrokenLink`,
+  `linked-folders.ts`): the page may be on a disk that is away. A page behind a linked year or month folder is deleted where it is, and the link stays, but a delete is
+  refused when the link leads into another library, one with its own index, or to another disk, where the folder cannot be renamed into this library (`moveAside`). It is refused too if a
   `.deleting-*` folder named after the page has a `meta.json` that names another page or cannot be
   read, or if one named after another page holds this one. Each of these refusals says what to do next: repair a
   folder that cannot be read or move it out of the library, leave one of several folders that hold the page, or move a

@@ -244,7 +244,9 @@ a password) is left out of the index; its files are not touched. `pa reindex` na
 the reason and exits 1. A page left out only for such a URL, or for
 an optional field such as `byline`, can be tagged and deleted while it is still listed; after that, and in every other
 case, repair that file or move the folder out of the library. A `canonicalUrl` that has a user name or a password, or is
-not an http or https URL, does not keep a page out: the page is listed without it, and `meta.json` stays as it is. A command that has to build the index itself says on stderr how many it left out. The
+not an http or https URL, does not keep a page out: the page is listed without it, and `meta.json` stays as it is. The same goes for a
+`canonicalUrl` with a login in an address inside it, as in `https://archive.example/2026/https://name:password@site.example/`. A page whose own
+URL has such a login inside it is listed under that URL without the login. An index built by an earlier version keeps such a login until `pa reindex` runs. A command that has to build the index itself says on stderr how many it left out. The
 index keeps that number: if the command was stopped before it said so, the next one does, and while such folders are still there a command says it
 again once a day, counted from the last time it was said or `pa reindex` ran. While a year, month or page folder is a link that
 leads nowhere, as to a disk that is not mounted, the number is kept, and a command says it again once the disk is back. If the index is built again
@@ -394,7 +396,8 @@ does not). It prints a write token at start. The page lists the library newest f
 search (hits highlighted in a snippet), narrow by site, tag and capture date, or show every
 version. Choosing a page shows it with an **Original / Reader** toggle, its tags (add and
 remove), **Re-capture** (saves the URL again as the page's next version) and **Delete**
-(removes that capture's folder, after a confirmation). Its dates, and From and To, are days in
+(removes that capture's folder, after a confirmation; in a year or month folder that is a link, the
+one behind the link, unless that is on another disk or in another library). Its dates, and From and To, are days in
 your own time zone; the date written inside a reader copy is the UTC day. Links to other pages
 do not open inside a saved copy: clicking one loads the copy again, with a note, and one meant
 for a new tab or the whole window does nothing. Links within the page work when the site wrote
@@ -425,7 +428,8 @@ and answers 409 when those bytes are in the library already, its tags added to t
 `POST pages/<id>/tags` (`{"add", "remove"}`) and `DELETE pages/<id>` (the whole id), need
 `Authorization: Bearer <token>`; the reader UI is handed the token in its page. A save or
 re-capture is refused with 400 for a URL with a user name or password in it, and for a page of
-this server, also when the page asked for ends on one of the two.
+this server, also when the page asked for ends on one of the two. A re-capture asks for the URL in the page's
+`meta.json`; when that file cannot be read, or has another address than the list, it asks for the listed one, and a warning says so.
 
 A tag change or a delete that has waited 10 seconds for another process to finish with the
 library's index answers 503, and nothing was changed: try it again. A save or re-capture that
