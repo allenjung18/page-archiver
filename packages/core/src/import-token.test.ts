@@ -18,6 +18,8 @@ const utf16 = (text: string) => Buffer.from(text, "utf16le");
 const bigEndian = (text: string) => utf16(text).swap16();
 const escaped = (bytes: Buffer) => bytes.toString("hex").replace(/../g, "%$&");
 const JAPANESE = SERVER_PAGE.replace("pa-token", "pa-\u001b(Btoken");
+const JAPANESE_LINK = `\u001b(B${linked(SERVER_PAGE, 1).replace("data:", "data&colon;")} `;
+const behind = (text: string, times: number): string => (times ? behind(attr(text), times - 1) : text);
 const load = (html: string) => importHtml(html, { url: "https://made.test/p", reader: false });
 
 it.each([
@@ -57,6 +59,8 @@ it.each([
   ...["data&colon;", "data&#58;", "d&#x61;ta:", "da&Tab;ta:", "da&NewLine;ta:", ..."dat:DAT\t\n\r".split("").flatMap((c) => [`&#0${c.charCodeAt(0)};`, `&#x0${c.charCodeAt(0).toString(16)};`].map((ref) => (c < " " ? `da${ref}ta:` : "data:".replace(c.toLowerCase(), ref))))].map((scheme) => [`in a link of a link in base64, written ${scheme}`, inBase64(linked(SERVER_PAGE, 1).replace("data:", scheme))]),
   ["in a link of a frame of a link in base64, written data&colon;", inBase64(frame(linked(SERVER_PAGE, 1).replace("data:", "data&colon;")))],
   ["in base64 in a link of a link in base64, written data&colon;", inBase64(inBase64(SERVER_PAGE).replace("data:", "data&colon;"))],
+  ...['"a>b"', "<", "%3E"].map((value) => [`in a link whose type holds ${value}`, page(`<a href="data:text/html${attr(`;x=${value}`)};base64,${base64(SERVER_PAGE)}">x</a>`)]),
+  ["in base64 after the same bytes in plain, both behind four references", page(`<a href="data:,${behind(`data&colon;,${attr(JAPANESE_LINK)}data&colon;;base64,${base64(JAPANESE_LINK)}`, 4)}">x</a>`)],
   ["in a url() after an open tag in another", page(`<style>p{b:url("data:image/svg+xml,%3Cstyle%3E");c:url("data:text/html,${encoded(SERVER_PAGE)}")}</style>`)],
   ["in base64 in UTF-16, by its byte order mark", inBytes(utf16(`\ufeff${SERVER_PAGE}`))],
   ["in base64 in UTF-16, big-endian, by its byte order mark", inBytes(bigEndian(`\ufeff${SERVER_PAGE}`))],
@@ -108,6 +112,13 @@ it("reads data: URIs nested in base64, each with a reference written many times 
   const start = performance.now();
   expect(load(page(`<a href="${nested}">x</a>`)).html).toContain("data:;base64,");
   expect(performance.now() - start).toBeLessThan(5000);
+});
+
+it.each(["", "&#27;(B"])("reads links written with one more reference each in one go, each after %j", (mark) => {
+  const start = performance.now();
+  const links = Array.from({ length: 300 }, (_, i) => `data&colon;,${mark}`.replaceAll("&", `&${"amp;".repeat(i)}`)).join("");
+  expect(load(page(`<a href="data:text/plain,${links}">x</a>`)).html).toContain("data:text/plain,");
+  expect(performance.now() - start).toBeLessThan(2000);
 });
 
 it("reads a deeply nested page in base64 that has a meta and a reference of its own in one go", () => {

@@ -39,29 +39,32 @@ function markupHolds(markup: string): boolean {
   return HOLDS_NAMES.test(markup) && namesToken(markup.replace(AMPERSAND, "")) && holdsServerPage(parseBoundedWithFrames(markup), false);
 }
 
-function bodyHolds(type: string, body: string, read: Set<string>): boolean {
+function bodyHolds(type: string, body: string, read: Set<string>, rounds: number): boolean {
   const inBase64 = /;\s*base64\s*,$/i.test(type);
   const bytes = inBase64 ? atob(base64Run(body)) : body;
-  if (read.has(bytes)) return false;
-  read.add(bytes);
-  return readingsOf(bytes).some((page) => markupHolds(page) || dataUriHolds(page, read, MAY_DECODE_TO_DATA));
+  const left = inBase64 ? 5 : rounds - 1;
+  const seen = `${left} ${bytes}`;
+  if (read.has(seen)) return false;
+  read.add(seen);
+  const pages = readingsOf(bytes).filter((page) => inBase64 || page !== bytes);
+  return pages.some((page) => markupHolds(page) || dataUriHolds(page, read, MAY_DECODE_TO_DATA, left));
 }
 
 function dataUrisIn(text: string): { type: string; start: number }[] {
   const starts = [...text.matchAll(/data:/gi)].map((scheme) => scheme.index);
   return starts.flatMap((start, i) => {
-    const type = /^[^,<>]*,/.exec(text.slice(start, starts[i + 1]))?.[0];
+    const type = /^[^,]*,/.exec(text.slice(start, starts[i + 1]))?.[0];
     return type ? [{ type, start }] : [];
   });
 }
 
 function dataUriHolds(written: string, read = new Set<string>(), start = DATA, rounds = 5): boolean {
-  if (!start.test(written)) return false;
+  if (rounds === 0 || !start.test(written)) return false;
   const text = percentDecoded(written.replace(/[\t\n\r]/g, ""));
   const uris = dataUrisIn(text);
   const holds = uris.some((uri, i) => {
     const body = text.slice(uri.start + uri.type.length, uris[i + 1]?.start);
-    return markupHolds(body) || bodyHolds(uri.type, body, read);
+    return markupHolds(body) || bodyHolds(uri.type, body, read, rounds);
   });
   if (holds || rounds === 1) return holds;
   const isPage = start === MAY_DECODE_TO_DATA && rounds === 5 && written.includes("&");

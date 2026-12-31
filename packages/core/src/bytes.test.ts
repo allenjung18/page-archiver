@@ -56,3 +56,9 @@ describe("utf8 and utf8Length", () => {
 it.each([["left open", ""], ["closed", "\u001b(B"]])("reads a Japanese run of 9 MB, %s, without running out of stack", (_, end) => {
   expect(readingsOf(`\u001b$B${"x".repeat(9e6)}${end}`)).toContain(end ? "\ufffd" : `\u001b$B${"x".repeat(9e6)}`);
 });
+
+it("reads many Japanese runs left open in one go", () => {
+  const start = performance.now();
+  expect(readingsOf("\u001b$B".repeat(100_000))).toHaveLength(1);
+  expect(performance.now() - start).toBeLessThan(2000);
+});

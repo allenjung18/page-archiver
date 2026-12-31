@@ -21,10 +21,10 @@ export function utf8(bytes: Uint8Array): string {
 const UTF_16_TAG = /<\0[a-z]\0[a-z\s/>]\0/i;
 const ESCAPE = "\x1b";
 const TO_ASCII = new RegExp(`${ESCAPE}\\([BJ]`, "g");
-const JAPANESE_RUN = new RegExp(`${ESCAPE}(?:\\$[@B]|\\(I)[^\\x80-\\xff]*?(?=${ESCAPE}\\([BJ])`, "g");
+const JAPANESE_RUN = new RegExp(`${ESCAPE}(?:\\$[@B]|\\(I)[^\\x80-\\xff]*?(?=${ESCAPE}\\([BJ]|[\\x80-\\xff]|$)`, "g");
 
 export function readingsOf(binary: string): string[] {
-  const withoutRuns = binary.replace(JAPANESE_RUN, "\ufffd");
+  const withoutRuns = binary.replace(JAPANESE_RUN, (run, start: number) => (binary[start + run.length] === ESCAPE ? "\ufffd" : run));
   return [
     binary.replace(TO_ASCII, ""),
     ...(withoutRuns === binary ? [] : [withoutRuns.replace(TO_ASCII, "")]),
