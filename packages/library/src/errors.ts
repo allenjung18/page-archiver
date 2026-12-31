@@ -13,6 +13,7 @@ export type LibraryErrorKind =
   | "tags-unlisted"
   | "tag-refused"
   | "tag-unreadable"
+  | "page-misplaced"
   | "delete-unreadable"
   | "delete-saving"
   | "delete-many"

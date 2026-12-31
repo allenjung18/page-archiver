@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
+import { LibraryError } from "./errors.ts";
 import { isPageId, looksLikeMark } from "./mark-names.ts";
 import { archiveText, readerText } from "./text.ts";
 
@@ -98,7 +99,7 @@ export const RELISTED = "pa reindex lists each page under the folder that holds 
 export const notAFolder = (dir: string): string => `${dir} is not a page's folder in this library; ${RELISTED}`;
 
 export function pathIn(root: string, dir: string, file: string): string {
-  if (!isCaptureDir(dir)) throw new Error(notAFolder(dir));
+  if (!isCaptureDir(dir)) throw new LibraryError("page-misplaced", notAFolder(dir));
   return join(root, dir, file);
 }
 

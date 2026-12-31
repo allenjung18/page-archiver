@@ -251,7 +251,7 @@ describe("tags", () => {
 
   it("names no file of a page the index places outside the library's own folders", () => {
     const page = lib.search("zanzibarite")[0]!;
-    expect(() => lib.pathOf({ ...page, dir: "../outside" })).toThrow(/^\.\.\/outside is not a page's folder in this library; pa reindex lists each page under the folder that holds it$/);
+    expect(() => lib.pathOf({ ...page, dir: "../outside" })).toThrow(failure("page-misplaced", /^\.\.\/outside is not a page's folder in this library; pa reindex lists each page under the folder that holds it$/));
   });
 
   it("does not say the tags are saved when meta.json cannot be written", () => {

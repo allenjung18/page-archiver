@@ -350,6 +350,7 @@ describe("an error that leaves something to do", () => {
     "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
     "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
     "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder it cannot read, for you to repair, and drops the page from the list if its folder is gone" },
+    "page-misplaced": { status: 409, answer: "the page cannot be opened: the list has the wrong folder for it; run pa reindex, then open the page again" },
     "delete-unreadable": { status: 409, answer: `the page was not deleted: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMED})` },
     "delete-saving": { status: 409, answer: `the page was not deleted: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMED})` },
     "delete-many": { status: 409, answer: "the page was not deleted: more than one folder holds it; move all but one out of the library, then delete the page again (the output of pa serve names the folders)" },
@@ -376,6 +377,16 @@ describe("an error that leaves something to do", () => {
     const res = await write("POST", "/api/save", { url: "https://new.example/", tags: ["x"] });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: `already in the library as abc123def456; ${CASES["tags-unlisted"].answer}` });
+  });
+
+  it.each(["original", "reader"])("answers a page whose folder in the list lies outside the library, and prints the folder: %s", async (view) => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { id } = tides();
+    lib.db.prepare("UPDATE pages SET dir = '../outside' WHERE id = ?").run(id);
+    const res = await get(`/archive/${id}/${view}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: CASES["page-misplaced"].answer });
+    expect(String(printed.mock.calls[0]![0])).toContain("../outside is not a page's folder in this library");
   });
 
   it("answers a delete the library refuses, and keeps the page", async () => {
