@@ -81,6 +81,22 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     reader.close();
     expect(hidden()).not.toEqual([]);
   };
+  const settleWithoutErase = () => {
+    const erase = fs.rmSync;
+    let erased = 0;
+    fs.rmSync = (path, options) => {
+      if (/\.saving-|\.tmp-5$/.test(String(path)) && ++erased > 1) throw new Error("stopped here");
+      erase(path, options);
+    };
+    syncBuiltinESMExports();
+    try {
+      reopen();
+    } finally {
+      fs.rmSync = erase;
+      syncBuiltinESMExports();
+    }
+    expect(erased).toBeGreaterThan(1);
+  };
   const settleWithoutMove = (target: string) => {
     const rename = fs.renameSync;
     fs.renameSync = (from, to) => {
@@ -559,6 +575,30 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(hidden()).toEqual([]);
     expect(existsSync(join(root, dir, META_FILE))).toBe(true);
     expect(existsSync(join(root, dir, STAGED))).toBe(false);
+  });
+
+  it("leaves a file outside the library's own folders, though the index places there the page it was giving its tags to", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    const outside = join(root, "2026/outside");
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, STAGED), "{}");
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...(JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object), given: { to: v1.id, tags: [], due: { tags: ["new"], staged: STAGED } } }));
+    lib.db.prepare("UPDATE pages SET dir = '2026/outside' WHERE id = ?").run(v1.id);
+    reopen();
+    expect(hidden()).toEqual([]);
+    expect(existsSync(join(outside, STAGED))).toBe(true);
+  });
+
+  it("keeps its tag when it is stopped while its unfinished files are erased, and is a copy again later", async () => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...(JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object), given: { to: v1.id, tags: [], due: { tags: ["new"], staged: STAGED } } }));
+    writeFileSync(join(root, v1.dir, STAGED), "{}");
+    const archive = join(root, v1.dir, ARCHIVE_FILE);
+    renameSync(archive, `${archive}.away`);
+    settleWithoutErase();
+    renameSync(`${archive}.away`, archive);
+    reopen();
+    expect(lib.list({ allVersions: true }).flatMap(({ tags }) => tags)).toContain("new");
   });
 
   it("is dropped as a copy when the page's folder lacks only its unfinished files, and an empty note is in both", async () => {

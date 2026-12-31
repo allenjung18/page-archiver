@@ -123,8 +123,8 @@ export function readCarried(root: string, mark: string): Carried | null {
 }
 
 export function eraseMark(root: string, mark: string): void {
-  eraseMarked(root, carriedName(mark));
   eraseMarked(root, mark);
+  eraseMarked(root, carriedName(mark));
 }
 
 export const folderEnding = (root: string, id: string): string | null => listCaptureFolders(root).find((found) => found.endsWith(`-${id}`)) ?? null;

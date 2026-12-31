@@ -5,7 +5,7 @@ import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, isBusy, readToSettle } from "./errors.ts";
-import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { pathIn, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -69,7 +69,7 @@ function eraseDue(db: Database.Database, root: string, given: Given | undefined)
   if (!given?.due) return;
   try {
     const dir = db.prepare("SELECT dir FROM pages WHERE id = ?").pluck().get(given.to) as string | undefined;
-    if (dir) eraseMarked(root, join(dir, given.due.staged));
+    if (dir) rmSync(pathIn(root, dir, given.due.staged), { force: true });
   } catch {
     return;
   }
@@ -77,9 +77,9 @@ function eraseDue(db: Database.Database, root: string, given: Given | undefined)
 
 export function endSave(db: Database.Database, root: string, dir: string | null, mark: string): void {
   const carried = readCarried(root, mark);
+  eraseMark(root, mark);
   eraseDue(db, root, carried?.given);
   if (dir && carried?.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
-  eraseMark(root, mark);
 }
 
 function wasGiven(root: string, mark: string, twin: string): boolean {

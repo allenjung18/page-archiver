@@ -29,9 +29,9 @@ const META_REWRITTEN: Stop = { when: "after", call: "move", path: META, nth: 2 }
 const TAGS_MARK_WRITTEN: Stop = { when: "after", call: "move", path: TAGS_MARK };
 const TAGS_MARK_SETTLED: Stop = { ...TAGS_MARK_WRITTEN, nth: 2 };
 const META_NOT_REWRITTEN: Stop = { ...META_REWRITTEN, when: "before" };
-const LISTED: Stop = { when: "before", call: "erase", path: TAGS_MARK };
-const TAGS_MARK_ERASED: Stop = { when: "after", call: "erase", path: TAGS_MARK };
-const MARKS_ERASED: Stop = { when: "after", call: "erase", path: MARK };
+const LISTED: Stop = { when: "before", call: "erase", path: MARK };
+const MARK_ERASED: Stop = { when: "after", call: "erase", path: MARK };
+const MARKS_ERASED: Stop = { when: "after", call: "erase", path: TAGS_MARK };
 
 let root: string;
 let lib: Library;
@@ -122,7 +122,7 @@ describe("a save killed", () => {
     ["when its tags are in its meta.json and not in its mark", META_REWRITTEN, { meta: CARRIED, mark: SEA, folders: 2, rows: 1, marks: 2 }],
     ["when its tags are in its mark, before its index row", TAGS_MARK_SETTLED, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 1, marks: 2 }],
     ["when its index row is committed", LISTED, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 2, marks: 2 }],
-    ["when half its mark is erased", TAGS_MARK_ERASED, { meta: CARRIED, mark: null, folders: 2, rows: 2, marks: 1 }],
+    ["when half its mark is erased", MARK_ERASED, { meta: CARRIED, mark: CARRIED, folders: 2, rows: 2, marks: 1 }],
   ])("%s is listed once or not at all, and once after a retry, with its tags", async (_, stop, left) => {
     const { page: first } = await lib.importHtml(page("2026-05-01", "Kelp, earlier."), { tags: ["sea"] });
     const tagFirst = async () => lib.tag(first.id, ["late"]);
