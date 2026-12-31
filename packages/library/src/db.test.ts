@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml } from "@page-archiver/core";
 import Database from "better-sqlite3";
-import { openIndex } from "./db.ts";
+import { openIndex, SCHEMA_VERSION } from "./db.ts";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library, type LibraryOptions } from "./library.ts";
+import { BEFORE_THE_ID } from "./library.testkit.ts";
 
 const probe = vi.hoisted(() => ({ db: null as Database.Database | null, inTransaction: [] as boolean[], after: null as null | ((r: { entries: { dir: string }[] }) => void), renames: Infinity, renamed: null as null | (() => void), looking: null as null | ((path: string) => void), opening: {} as Record<string, (path: string) => void> }));
 vi.mock("node:fs", async (importOriginal) => {
@@ -182,9 +183,9 @@ function damage(sql: string): void {
 describe("a library.db that is not ours", () => {
   const foreign: Array<[string, string]> = [
     ["a pages table of its own", "CREATE TABLE pages (id TEXT, dir TEXT, note TEXT); INSERT INTO pages VALUES ('a', 'b', 'keep me')"],
-    ["our schema version by chance", "CREATE TABLE notes (note TEXT); INSERT INTO notes VALUES ('keep me'); PRAGMA user_version = 2"],
+    ["our schema version by chance", `CREATE TABLE notes (note TEXT); INSERT INTO notes VALUES ('keep me'); PRAGMA user_version = ${SCHEMA_VERSION}`],
     ["no tables but its own application id", "PRAGMA application_id = 7"],
-    ["no tables but a schema version", "PRAGMA user_version = 2"],
+    ["no tables but a schema version", `PRAGMA user_version = ${SCHEMA_VERSION}`],
   ];
 
   it.each(foreign)("is refused and left as it was: %s", (_, sql) => {
@@ -292,7 +293,7 @@ describe("a library.db that is not ours", () => {
   });
 
   it("is refused when it is written over a marked index that replaced an open one made before the application id", () => {
-    lib.db.pragma("application_id = 0");
+    lib.db.exec(BEFORE_THE_ID);
     lib.close();
     lib = openLibrary(lib.root);
     const newer = join(tmp, "newer.db");
@@ -332,10 +333,10 @@ describe("a library.db that is not ours", () => {
   });
 
   it.each([
-    ["an index", 0x50414c42],
-    ["an index made before the application id", 0],
-  ])("is refused and left as it was when it is written over %s that is open", (_, id) => {
-    lib.db.pragma(`application_id = ${id}`);
+    ["an index", ""],
+    ["an index made before the application id", BEFORE_THE_ID],
+  ])("is refused and left as it was when it is written over %s that is open", (_, sql) => {
+    lib.db.exec(sql);
     lib.close();
     lib = openLibrary(lib.root);
     const opaque = Buffer.alloc(65536, 0xa7);
@@ -349,7 +350,7 @@ describe("a library.db that is not ours", () => {
     ["sound", "CREATE TABLE notes (note TEXT)"],
     ["broken", `CREATE VIRTUAL TABLE pages_fts USING fts5 (note); ${noConfig}`],
   ])("is refused by a search and left as it was when it has %s tables and is written over an open index made before the application id", (_, sql) => {
-    lib.db.pragma("application_id = 0");
+    lib.db.exec(BEFORE_THE_ID);
     lib.close();
     lib = openLibrary(lib.root);
     const from = join(tmp, "notes.db");
@@ -370,7 +371,7 @@ describe("a library.db that is not ours", () => {
   });
 
   it("does not catch an index of ours made before it carried an application id", () => {
-    lib.db.pragma("application_id = 0");
+    lib.db.exec(BEFORE_THE_ID);
     lib.db.exec("ANALYZE");
     lib.close();
     lib = openLibrary(lib.root);
@@ -407,7 +408,7 @@ describe("an index that cannot be used", () => {
   });
 
   it("is kept with its journal when it was made before the application id and the renames were cut short", () => {
-    lib.db.pragma("application_id = 0");
+    lib.db.exec(BEFORE_THE_ID);
     lib.db.pragma("user_version = 1");
     lib.close();
     breakTables(dbPath());
@@ -557,10 +558,10 @@ describe("an index that cannot be used", () => {
   });
 
   it.each([
-    ["by a query", 2],
+    ["by a query", SCHEMA_VERSION],
     ["by the rebuild on open", 1],
   ])("is set aside when it was made before the application id and its tables are found damaged %s", (_, version) => {
-    lib.db.pragma("application_id = 0");
+    lib.db.exec(BEFORE_THE_ID);
     lib.db.pragma(`user_version = ${version}`);
     lib.close();
     breakTables(dbPath());
@@ -600,6 +601,7 @@ describe("an index that cannot be used", () => {
     ["a search", "the settings are gone", noConfig, () => lib.search("quillet")],
     ["a search", "the text is gone", noContent, () => lib.search("quillet")],
     ["a search", "the format is unknown", oldFormat, () => lib.search("quillet")],
+    ["a search", "the settings are gone from the index of unspaced text", "DROP TABLE pages_fts_unspaced_config", () => lib.search("quillet")],
     ["a raw search", "the settings are gone", noConfig, () => lib.search("quillet", { raw: true })],
     ["a raw search", "the text is gone", noContent, () => lib.search("quillet", { raw: true })],
     ["a reindex", "the settings are gone", noConfig, () => lib.reindex().indexed - 1],
@@ -624,11 +626,11 @@ describe("an index that cannot be used", () => {
   });
 
   it.each([
-    ["with", 0x50414c42],
-    ["made before", 0],
-  ])("is set aside on open when it is outdated, %s the application id, and its full-text table has an unknown format", (_, id) => {
+    ["with", ""],
+    ["made before", BEFORE_THE_ID],
+  ])("is set aside on open when it is outdated, %s the application id, and its full-text table has an unknown format", (_, sql) => {
     lib.close();
-    damage(`${oldFormat}; PRAGMA application_id = ${id}; PRAGMA user_version = 1`);
+    damage(`${sql}; ${oldFormat}; PRAGMA user_version = 1`);
     lib = openLibrary(lib.root);
     expect(lib.search("quillet")).toHaveLength(1);
     expect(setAside()).toHaveLength(1);
@@ -712,7 +714,7 @@ describe("an index that cannot be used", () => {
     lib.close();
     const holder = new Database(dbPath());
     holder.pragma("journal_mode = WAL");
-    holder.pragma("user_version = 2");
+    holder.pragma(`user_version = ${SCHEMA_VERSION}`);
     breakTables(dbPath());
     lib = openLibrary(lib.root);
     expect(lib.list()).toHaveLength(2);

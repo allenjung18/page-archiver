@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Library } from "./library.ts";
 import { QueryError, toFtsQuery } from "./search.ts";
 import { save, ARTICLES, fileIn, seededLibrary, removeLibrary } from "./library.testkit.ts";
@@ -8,15 +8,19 @@ let lib: Library;
 
 const file = (name: string, html: string) => fileIn(tmp, name, html);
 
-beforeEach(async () => {
-  ({ tmp, lib } = await seededLibrary());
-});
+function newLibraryEach(): void {
+  beforeEach(async () => {
+    ({ tmp, lib } = await seededLibrary());
+  });
 
-afterEach(() => {
-  removeLibrary(lib, tmp);
-});
+  afterEach(() => {
+    removeLibrary(lib, tmp);
+  });
+}
 
 describe("search", () => {
+  newLibraryEach();
+
   it("finds a word that appears in only one article, with the hit marked", () => {
     const hits = lib.search("zanzibarite");
     expect(hits).toHaveLength(1);
@@ -72,6 +76,21 @@ describe("search", () => {
     expect(toFtsQuery("OR kelp AND")).toBe(`"kelp"`);
   });
 
+  it("still needs the words after a NOT and its word", async () => {
+    for (const [i, body] of ["cats and a zebra", "cats, dogs and a zebra", "cats and dogs", "cats", "a zebra", "owls"].entries()) {
+      await lib.importFile(file(`n${i}.html`, save({ url: `https://n.example/${i}`, title: `N${i}`, body, savedAt: "2026-08-01T00:00:00Z" })));
+    }
+    for (const [query, found] of [
+      ["cats NOT dogs zebra", ["N0"]],
+      ["cats NOT dogs AND zebra", ["N0"]],
+      ["cats NOT dogs NOT zebra", ["N3"]],
+      ["owls OR cats NOT dogs zebra", ["N0", "N5"]],
+      ["cats NOT dogs zebra OR owls", ["N0", "N5"]],
+    ] as const) {
+      expect(lib.search(query).map((h) => h.title).sort(), query).toEqual(found);
+    }
+  });
+
   it("makes every malformed --raw query a query error, not an operational failure", () => {
     for (const q of ['"abc', "*", "NEAR(a b, x)", "NEAR(", "title:", "a AND"]) {
       expect(() => lib.search(q, { raw: true }), q).toThrow(QueryError);
@@ -113,7 +132,84 @@ describe("search", () => {
   });
 });
 
+describe("search in text written without spaces", () => {
+  const pages = [
+    ["Japanese", "私は東京に住んでいます。新しいiPhoneをスーパーで買った。わーーい！"],
+    ["Chinese", "他在北京大学学习中文，住在海淀区。"],
+    ["Thai", "ฉันอยู่ที่กรุงเทพมหานครกับเพื่อนที่ดีมาก"],
+    ["Mixed", "Tokyo (東京) is large, and so is its harbour hotel."],
+    ["Korean", "서울에서 만나요"],
+  ] as const;
+
+  beforeAll(async () => {
+    ({ tmp, lib } = await seededLibrary());
+    for (const [i, [title, body]] of pages.entries()) {
+      await lib.importFile(file(`u${i}.html`, save({ url: `https://u.example/${i}`, title, body, savedAt: "2026-08-01T00:00:00Z" })));
+    }
+  });
+
+  afterAll(() => {
+    removeLibrary(lib, tmp);
+  });
+
+  it.each<[string, string[], boolean?]>([
+    ["東京", ["Japanese", "Mixed"]],
+    ["京", ["Chinese", "Japanese", "Mixed"]],
+    ["京東", []],
+    ["大学 北京", ["Chinese"]],
+    ['"東京に住"', ["Japanese"]],
+    ["スーパー", ["Japanese"]],
+    ["わー", ["Japanese"]],
+    ["東京 NOT iphone", ["Mixed"]],
+    ["hotel NOT 東京", []],
+    ["harbour NOT 東京 NOT 北京 NOT 서울에서 NOT กรุงเทพ", ["Kelp in Winter", "The Fog Bell", "Tides of the Inner Basin"]],
+    ["zanzibarite OR 北京", ["Chinese", "Kelp in Winter"]],
+    ["iPhone", ["Japanese"]],
+    ["harbour NOT iPhone", ["Chinese", "Kelp in Winter", "Korean", "Mixed", "Thai", "The Fog Bell", "Tides of the Inner Basin"]],
+    ["東京 iPho*", ["Japanese"]],
+    ["กรุงเทพ", ["Thai"]],
+    ["ดี", ["Thai"]],
+    ["ดา", []],
+    ["서울에서", ["Korean"]],
+    ["서울", []],
+    ["東京", ["Japanese", "Mixed"], true],
+    ["text:東京 NOT 住*", ["Mixed"], true],
+    ['"東京に" OR title:zanzibarite', ["Japanese"], true],
+  ])("finds the pages for %s", (query, found, raw = false) => {
+    expect(lib.search(query, { raw }).map((h) => h.title).sort()).toEqual(found);
+  });
+
+  it("shows the text around a hit as it is on the page", () => {
+    const [hit] = lib.search("東京 NOT hotel");
+    expect(hit!.snippet).toContain("私は[東京]に住んでいます。新しいiPhone");
+  });
+
+  it("orders and scores the pages for a word of a spaced language as if there were no such text", () => {
+    const hits = (query: string) => lib.search(query).map(({ id, score, snippet }) => ({ id, score, snippet }));
+    const words = ["harbour", "the", "harbour hotel", "tokyo OR tides"];
+    const plain = lib.db
+      .prepare("SELECT p.id, bm25(pages_fts, 10.0, 2.0, 2.0, 1.0) AS score, snippet(pages_fts, -1, '[', ']', '…', 16) AS snippet FROM pages_fts JOIN pages p ON p.rowid = pages_fts.rowid WHERE pages_fts MATCH ? ORDER BY score, p.captured_at DESC, p.id");
+    for (const word of words) expect(hits(word), word).toEqual(plain.all(toFtsQuery(word)));
+  });
+
+  it("indexes only the pages with such text a second time", () => {
+    const stored = lib.db.prepare("SELECT p.title FROM pages_fts_unspaced u JOIN pages p ON p.rowid = u.rowid ORDER BY p.title").pluck().all();
+    expect(stored).toEqual(["Chinese", "Japanese", "Mixed", "Thai"]);
+  });
+
+  it("does not find a newer page by the text of a deleted one", async () => {
+    const add = (name: string, body: string) => lib.importFile(file(`${name}.html`, save({ url: `https://u.example/${name}`, title: name, body, savedAt: "2026-08-02T00:00:00Z" })));
+    await add("weather", "明日の天気");
+    lib.remove(lib.search("天気")[0]!.id);
+    await add("later", "Clear skies tomorrow.");
+    expect(lib.search("天気")).toEqual([]);
+    expect(lib.search("skies").map((h) => h.title)).toEqual(["later"]);
+  });
+});
+
 describe("facets", () => {
+  newLibraryEach();
+
   it("counts the sites and tags of each page's newest version", async () => {
     expect(lib.facets()).toEqual({
       sites: [

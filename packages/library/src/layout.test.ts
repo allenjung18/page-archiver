@@ -44,6 +44,29 @@ describe("indexed text", () => {
     expect(archiveText(`<body><p>Seen</p>${hidden}<p>too</p></body>`)).toBe("Seen too");
   });
 
+  it.each([
+    ["<span>T</span>he", "The"],
+    ["un<em>believ</em>able", "unbelievable"],
+    ["H<sub>2</sub>O", "H2O"],
+    ["one <b>two</b> three", "one two three"],
+    ["<div>Intro<p>Body</p>after</div>end", "Intro Body after end"],
+    ["one<br>two<hr>three", "one two three"],
+    ["<ul>List<li>one</li><li>two</li></ul>", "List one two"],
+    ["<table><tr><td>a</td><td>b</td></tr></table>", "a b"],
+    ["<label>Size</label><select><option>S<option>M</select><button>Buy</button>", "Size S M Buy"],
+    ["<ruby>WWW<rt>World Wide Web</rt></ruby>", "WWW World Wide Web"],
+    ["<x-card>One</x-card><x-card>Two</x-card>", "One Two"],
+  ])("keeps words whole, and apart from the next block: %s", (body, text) => {
+    expect(archiveText(`<body>${body}</body>`)).toBe(text);
+    expect(readerText(`<body><h1>T</h1><div class="pa-content">${body}</div></body>`)).toBe(text);
+  });
+
+  it("reads a page nested thousands of levels deep", () => {
+    const deep = `${"<div>".repeat(8_000)}<p class="pa-content">deep</p>`;
+    expect(archiveText(`<body><p>Seen</p>${deep}</body>`)).toBe("Seen deep");
+    expect(readerText(`<body><p>Seen</p>${deep}</body>`)).toBe("deep");
+  });
+
   it("leaves out the title of a page that has frames and no body", () => {
     expect(archiveText("<html><head><title>No</title></head><frameset></frameset></html>")).toBe("");
   });
@@ -62,6 +85,7 @@ describe("toFtsQuery", () => {
     expect(toFtsQuery("a OR b")).toBe('"a" OR "b"');
     expect(toFtsQuery("OR a OR OR b AND")).toBe('"a" OR "b"');
     expect(toFtsQuery('say "hi')).toBe('"say" "hi"');
+    expect(toFtsQuery("a OR b NOT c d NOT e OR f")).toBe('"a" OR "b" "d" NOT "c" NOT "e" OR "f"');
     expect(() => toFtsQuery("- * ()")).toThrow(/nothing to search/);
   });
 });

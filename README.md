@@ -260,7 +260,11 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 
 - `search`: every word must match; `word*` matches a prefix, `"two words"` a phrase,
   `OR` between words either one, and `NOT` between two words leaves out pages with the second
-  (a `NOT` with no word on each side is refused; there is no `-word`). `--raw` passes SQLite
+  (a `NOT` with no word on each side is refused; there is no `-word`). It leaves out only the
+  word or phrase right after it: `cats NOT dogs zebra` finds pages with cats and zebra and without
+  dogs. In text written without spaces between words (Chinese, Japanese, Thai, Lao, Khmer,
+  Burmese) any run of characters is found, one character too: `東京` finds 私は東京に住んでいます.
+  Korean is written with spaces, so there `서울*` finds 서울에서 and `서울` does not. `--raw` passes SQLite
   FTS5 query syntax through; one that is not valid FTS5 exits 2. Each hit
   shows a snippet with the matched words in `[brackets]`; the title weighs most, then
   byline and site, then the text. Exit status 1 when nothing matches.

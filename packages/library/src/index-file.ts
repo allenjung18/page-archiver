@@ -3,6 +3,9 @@ import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
 
 export const APPLICATION_ID = 0x50414c42;
+export const TEXT_INDEX = "pages_fts";
+export const UNSPACED_INDEX = "pages_fts_unspaced";
+export const TEXT_INDEXES = [UNSPACED_INDEX, TEXT_INDEX] as const;
 const SQLITE_MAGIC = "SQLite format 3\0";
 const APPLICATION_ID_AT = 68;
 const WAL_VERSIONS_AT = [18, 19];
@@ -161,10 +164,14 @@ export function holds(db: Database.Database, check: (db: Database.Database) => b
 }
 
 export function hasBrokenText(db: Database.Database): boolean {
-  const listed = db.prepare("SELECT 1 FROM sqlite_master WHERE sql GLOB 'CREATE VIRTUAL TABLE pages_fts USING fts5 (*'").get() !== undefined;
-  if (!listed || !isOurs(db)) return false;
+  return isOurs(db) && TEXT_INDEXES.some((index) => isBroken(db, index));
+}
+
+function isBroken(db: Database.Database, index: string): boolean {
+  const listed = db.prepare("SELECT 1 FROM sqlite_master WHERE sql GLOB ?").get(`CREATE VIRTUAL TABLE ${index} USING fts5 (*`) !== undefined;
+  if (!listed) return false;
   try {
-    db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get();
+    db.prepare(`SELECT rowid FROM ${index} LIMIT 1`).get();
     return false;
   } catch (err) {
     return isSqlError(err);

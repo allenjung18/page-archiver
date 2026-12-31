@@ -5,7 +5,7 @@ import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
-import { copyIndex, createTables, indexEntry, isCurrent, removeIndexed } from "./schema.ts";
+import { copyIndex, createTables, indexEntry, isCurrent, mergeText, removeIndexed } from "./schema.ts";
 
 export interface RebuildReport {
   indexed: number;
@@ -41,7 +41,7 @@ function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): 
     db.transaction(() => {
       createTables(db, BESIDE);
       for (const e of scan.entries) indexEntry(db, e, BESIDE);
-      db.exec(`INSERT INTO ${BESIDE}.pages_fts (pages_fts) VALUES ('optimize')`);
+      mergeText(db, BESIDE, "optimize");
     })();
     return withRoomToCopy(db, () =>
       db
@@ -106,5 +106,5 @@ function catchUp(db: Database.Database, before: readonly FolderEntry[], now: rea
   const had = new Set(before);
   for (const e of before) if (!kept.has(e)) removeIndexed(db, e.meta.id, BESIDE);
   for (const e of now) if (!had.has(e)) indexEntry(db, e, BESIDE);
-  db.exec(`INSERT INTO ${BESIDE}.pages_fts (pages_fts) VALUES ('flush')`);
+  mergeText(db, BESIDE, "flush");
 }

@@ -610,8 +610,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   `meta.json`'s check refuse one, since the scan reads four-digit year folders only. A folder without `meta.json` is an unfinished capture and is passed over
   (`scanLibrary`, `listCaptureFolders`, `readCaptureFolder`).
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
-  and row writes in `schema.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
-  title, byline, site and text. It is never the record: `rebuildIndex` (`pa reindex`)
+  and row writes in `schema.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
+  title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)
   builds it again from the folders, and `ensureIndex` does so on open when it is
   missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. An open that left folders out that way says on
   stderr how many and to run `pa reindex` (`tellSkipped`), so a command's `--json` and the server's answers stay as they are. An index carries
@@ -674,7 +674,10 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm`
   files and shared memory a network share or a read-only volume does not give. The indexed text
   is the reader copy's article, or the archive's visible text when there is no reader copy
-  (`readerText`, `archiveText`, `text.ts`; capped at `MAX_TEXT`, 2 MB). The two private-use
+  (`readerText`, `archiveText`, `text.ts`; capped at `MAX_TEXT`, 2 MB). A space goes before and after
+  each element that ends a word (`BREAKS`: the block-level ones, `br`, ruby text and form controls, and
+  every custom element, whose display the markup does not tell) and nothing around any other, so a word
+  with a tag inside it stays whole. The walk keeps its own stack, so a deeply nested page is read too. The two private-use
   characters the server's snippet marks are made of (U+E000, U+E001) are never indexed
   (`indexEntry`): an icon font draws its glyphs there.
 - **Search** (`search.ts`): `toFtsQuery` turns words into an FTS5 query (all words, `word*`,
@@ -682,7 +685,30 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   no word on each side is a `QueryError` (dropped, it would search for what it was meant to
   exclude), and words mode has no `-word` exclusion. With `raw`, any `SQLITE_ERROR` the `MATCH`
   raises is a `QueryError` (the query is its only user input). A NUL character in either is a
-  `QueryError`: SQLite would cut the query there. `searchPages` and `listPages` take
+  `QueryError`: SQLite would cut the query there. FTS5 joins words before it applies a `NOT`, so
+  `withExclusionsLast` puts what is excluded at the end of its `OR` group.
+- **Text without spaces** (`unspaced.ts`): FTS5 takes a run of Chinese, Japanese, Thai, Lao, Khmer or
+  Burmese as one word. A page with any such character is therefore also in `UNSPACED_INDEX`, each of
+  those characters a word of its own (`spread` puts U+001F around it, `closeUp` takes it out of a snippet),
+  and `spreadQuery` makes a run in the query a phrase of them. `wordMarks` keeps the vowel and tone signs of
+  the scripts that have them. A page that is in both is judged by the second. For a query without such
+  characters it keeps the score and snippet of the first, so the pages for a word of a spaced language
+  come in the order they had; a Latin word inside such text (`新しいiPhone`) is an extra hit.
+  Measured on 3,000 made-up pages (27.6 MB of text, 1,200 of them with such characters), SQLite tables alone:
+
+  | Index | Size | Build | One save | `東京` |
+  |---|---|---|---|---|
+  | the first only | 44 MB | 1.0 s | 1.3 ms | not found |
+  | **and characters, those pages** | 67 MB | 1.4 s | 2.4 ms | 1.0 ms |
+  | and pairs of characters, those pages | 83 MB | 2.0 s | 2.9 ms | 1.5 ms |
+  | and trigrams, those pages | 80 MB | 2.2 s | 4.0 ms | 16 ms |
+  | and trigrams, every page | 145 MB | 5.3 s | 2.7 ms | 31 ms |
+  | characters in the first, no second | 55 MB | 1.3 s | 2.2 ms | 1.0 ms |
+
+  A trigram index cannot match fewer than three characters: the times above are a `LIKE` over all its text, with no
+  score or snippet. Pairs give broken snippets. Characters in the first index change the average
+  length its scores are made of: 1,480 of 1,683 pages for one English word changed places.
+- **Filters**: `searchPages` and `listPages` take
   `Filters` (site, tag, since, until, all, limit; since and until are a UTC day or an instant);
   `findPage` takes an id or a unique prefix. `listFacets` counts under a site what its filter
   lists, so a page with a name counts under its host too when the host is listed.

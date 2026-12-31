@@ -38,7 +38,7 @@ cases of `sanitize.test.ts` cannot fail on their own: parse5 lower-cases attribu
 to the app's own `Host` check on the others.
 
 The library's tests are split by what they exercise (`packages/library/src/`): `library.test.ts`
-(the folder, tags, opening a library that must exist), `search.test.ts` (search and facets),
+(the folder, tags, opening a library that must exist), `search.test.ts` (search, text without spaces, and facets),
 `reindex.test.ts` (reindex, the index file, another process's write lock), `rebuild.test.ts` (what others
 do while an index is built, and a rebuild that is cut short), `versions.test.ts`
 (versions, save, `importHtml`), `deletes.test.ts` (remove, also over a broken or replaced index),

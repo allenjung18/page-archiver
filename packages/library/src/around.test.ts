@@ -8,6 +8,7 @@ import { libraryAround, libraryKeeping } from "./around.ts";
 import { APPLICATION_ID } from "./index-file.ts";
 import { captureFolder, DB_FILE } from "./layout.ts";
 import { openLibrary } from "./library.ts";
+import { BEFORE_THE_ID } from "./library.testkit.ts";
 import { markName } from "./mark-names.ts";
 
 const { meta } = importHtml("<!doctype html><title>Kelp</title><p>Kelp.</p>", { url: "https://blog.example/kelp", reader: false });
@@ -96,7 +97,7 @@ describe("libraryAround", () => {
 
   it.each<[string, () => void]>([
     ["our application id over damage", () => (makeDb(`CREATE TABLE notes (note TEXT); PRAGMA application_id = ${APPLICATION_ID}`), writeFileSync(join(root, DB_FILE), readFileSync(join(root, DB_FILE)).subarray(0, 200)))],
-    ["an index made before the application id", () => (makeIndex(), makeDb("PRAGMA application_id = 0"))],
+    ["an index made before the application id", () => (makeIndex(), makeDb(BEFORE_THE_ID))],
     ["a header that is not SQLite's", () => writeFileSync(join(root, DB_FILE), "notes")],
     ["no application id over damage", () => writeFileSync(join(root, DB_FILE), Buffer.concat([Buffer.from("SQLite format 3\0"), Buffer.alloc(8192)]))],
     ["a write under way", () => (makeDb("CREATE TABLE notes (note TEXT)"), writeFileSync(join(root, `${DB_FILE}-journal`), "half"))],

@@ -15,7 +15,9 @@ let tmp: string;
 let lib: Library;
 const path = () => join(lib.root, DB_FILE);
 const titles = (l: Library) => l.list().map((p) => p.title).sort();
-const checkText = (l: Library) => l.db.exec("INSERT INTO pages_fts (pages_fts, rank) VALUES ('integrity-check', 1)");
+const checkText = (l: Library) => {
+  for (const index of ["pages_fts", "pages_fts_unspaced"]) l.db.exec(`INSERT INTO ${index} (${index}, rank) VALUES ('integrity-check', 1)`);
+};
 
 beforeEach(async () => {
   ({ tmp, lib } = await seededLibrary());
@@ -142,6 +144,20 @@ it("no other writer comes between the last look at the folders and the copy", ()
   lib.reindex();
   other.close();
   expect(begin).toMatchObject({ code: "SQLITE_BUSY" });
+});
+
+it("an open of an index from before the index of unspaced text builds it anew, once, and finds what it found and more", async () => {
+  await lib.importFile(fileIn(tmp, "both.html", save({ url: "https://u.example/1", title: "Both", body: "un<em>believ</em>able 東京に住む", savedAt: "2026-08-01T00:00:00Z" })));
+  lib.db.exec("DROP TABLE pages_fts_unspaced; DELETE FROM pages_fts; INSERT INTO pages_fts (rowid, title, text) SELECT rowid, title, 'zanzibarite unbeliev able' FROM pages");
+  lib.db.pragma("user_version = 2");
+  lib.close();
+  const exec = vi.spyOn(Database.prototype, "exec");
+  lib = openLibrary(lib.root);
+  const found = (query: string) => lib.search(query).map((h) => h.title);
+  expect(["zanzibarite", "fog bell", "unbelievable", "東京"].map(found)).toEqual([["Kelp in Winter"], ["The Fog Bell"], ["Both"], ["Both"]]);
+  lib.close();
+  lib = openLibrary(lib.root);
+  expect(exec.mock.calls.filter(([sql]) => sql === BUILT)).toHaveLength(1);
 });
 
 it("an open that finds the index built by another meanwhile keeps that one", () => {

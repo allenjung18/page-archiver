@@ -1,9 +1,10 @@
 import type Database from "better-sqlite3";
-import { APPLICATION_ID, isSqlError } from "./index-file.ts";
+import { APPLICATION_ID, isSqlError, TEXT_INDEX, TEXT_INDEXES, UNSPACED_INDEX } from "./index-file.ts";
 import { storedBytes, type FolderEntry } from "./layout.ts";
+import { isUnspaced, spread, wordMarks } from "./unspaced.ts";
 import { urlKey, VERSIONS_VIEW } from "./versions.ts";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
 const unmarked = (text: string) => text.replace(SNIPPET_MARKS, "");
@@ -31,9 +32,13 @@ CREATE TABLE ${schema}.pages (
   bytes INTEGER NOT NULL,
   has_reader INTEGER NOT NULL
 );
-CREATE VIRTUAL TABLE ${schema}.pages_fts USING fts5 (
+CREATE VIRTUAL TABLE ${schema}.${TEXT_INDEX} USING fts5 (
   title, byline, site, text,
   tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE VIRTUAL TABLE ${schema}.${UNSPACED_INDEX} USING fts5 (
+  title, byline, site, text,
+  tokenize = "unicode61 remove_diacritics 2 tokenchars '${wordMarks()}'"
 );
 `;
 
@@ -78,25 +83,36 @@ function putAside(db: Database.Database, name: string): boolean {
 
 export function copyIndex(db: Database.Database, from: string): void {
   db.exec(DROP_LOOKUPS);
-  const old = db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name IN ('pages_fts', 'pages') ORDER BY name DESC").pluck().all() as string[];
+  const old = db.prepare(`SELECT name FROM main.sqlite_master WHERE type = 'table' AND name IN ('${UNSPACED_INDEX}', '${TEXT_INDEX}', 'pages') ORDER BY name DESC`).pluck().all() as string[];
   const aside = old.filter((name) => putAside(db, name));
   createTables(db, MAIN);
   db.exec(`INSERT INTO main.pages SELECT * FROM ${from}.pages`);
-  for (const part of TEXT_TABLES) db.exec(`DELETE FROM main.pages_fts_${part}; INSERT INTO main.pages_fts_${part} SELECT * FROM ${from}.pages_fts_${part}`);
+  for (const index of TEXT_INDEXES) {
+    for (const part of TEXT_TABLES) db.exec(`DELETE FROM main.${index}_${part}; INSERT INTO main.${index}_${part} SELECT * FROM ${from}.${index}_${part}`);
+  }
   db.exec(LOOKUPS);
   for (const name of aside) db.exec(`DROP TABLE main.old_${name}`);
   db.pragma(`main.application_id = ${APPLICATION_ID}`);
   db.pragma(`main.user_version = ${SCHEMA_VERSION}`);
 }
 
+function dropRow(db: Database.Database, schema: string, rowid: number): void {
+  for (const table of [...TEXT_INDEXES, "pages"]) db.prepare(`DELETE FROM ${schema}.${table} WHERE rowid = ?`).run(rowid);
+}
+
+function addText(db: Database.Database, table: string, rowid: number | bigint, texts: readonly string[]): void {
+  db.prepare(`INSERT INTO ${table} (rowid, title, byline, site, text) VALUES (?, ?, ?, ?, ?)`).run(rowid, ...texts);
+}
+
+export function mergeText(db: Database.Database, schema: string, how: "optimize" | "flush"): void {
+  for (const index of TEXT_INDEXES) db.exec(`INSERT INTO ${schema}.${index} (${index}) VALUES ('${how}')`);
+}
+
 export function indexEntry(db: Database.Database, entry: FolderEntry, schema = MAIN): void {
   const m = entry.meta;
   const write = db.transaction(() => {
     const old = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(m.id) as { rowid: number } | undefined;
-    if (old) {
-      db.prepare(`DELETE FROM ${schema}.pages_fts WHERE rowid = ?`).run(old.rowid);
-      db.prepare(`DELETE FROM ${schema}.pages WHERE rowid = ?`).run(old.rowid);
-    }
+    if (old) dropRow(db, schema, old.rowid);
     const { lastInsertRowid } = db
       .prepare(
         `INSERT INTO ${schema}.pages (id, dir, url, url_key, host, canonical_url, title, byline, site, excerpt, lang,
@@ -122,13 +138,9 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
         storedBytes(m),
         entry.hasReader ? 1 : 0,
       );
-    db.prepare(`INSERT INTO ${schema}.pages_fts (rowid, title, byline, site, text) VALUES (?, ?, ?, ?, ?)`).run(
-      lastInsertRowid,
-      unmarked(m.title),
-      unmarked(m.byline ?? ""),
-      unmarked(m.site ?? ""),
-      unmarked(entry.text),
-    );
+    const texts = [m.title, m.byline ?? "", m.site ?? "", entry.text].map(unmarked);
+    addText(db, `${schema}.${TEXT_INDEX}`, lastInsertRowid, texts);
+    if (texts.some(isUnspaced)) addText(db, `${schema}.${UNSPACED_INDEX}`, lastInsertRowid, texts.map(spread));
   });
   write.immediate();
 }
@@ -140,8 +152,6 @@ export function setIndexedTags(db: Database.Database, id: string, tags: readonly
 export function removeIndexed(db: Database.Database, id: string, schema = MAIN): void {
   db.transaction(() => {
     const row = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(id) as { rowid: number } | undefined;
-    if (!row) return;
-    db.prepare(`DELETE FROM ${schema}.pages_fts WHERE rowid = ?`).run(row.rowid);
-    db.prepare(`DELETE FROM ${schema}.pages WHERE rowid = ?`).run(row.rowid);
+    if (row) dropRow(db, schema, row.rowid);
   }).immediate();
 }

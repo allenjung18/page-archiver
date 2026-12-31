@@ -1,4 +1,6 @@
 import type Database from "better-sqlite3";
+import { TEXT_INDEX, UNSPACED_INDEX } from "./index-file.ts";
+import { closeUp, isUnspaced, spreadQuery } from "./unspaced.ts";
 
 export interface Filters {
   site?: string | undefined;
@@ -67,7 +69,16 @@ export function toFtsQuery(query: string): string {
   while (parts.length && operator(parts[parts.length - 1])) parts.pop();
   const out = parts.filter((p, i) => !(operator(p) && operator(parts[i + 1])));
   if (!out.length) throw new QueryError(`nothing to search for in: ${query}`);
-  return out.join(" ");
+  return withExclusionsLast(out);
+}
+
+function withExclusionsLast(parts: readonly string[]): string {
+  const groups: Array<{ wanted: string[]; excluded: string[] }> = [{ wanted: [], excluded: [] }];
+  for (const [i, part] of parts.entries()) {
+    if (part === "OR") groups.push({ wanted: [], excluded: [] });
+    else if (part !== "NOT") groups.at(-1)![parts[i - 1] === "NOT" ? "excluded" : "wanted"].push(part);
+  }
+  return groups.map((g) => [g.wanted.join(" "), ...g.excluded].join(" NOT ")).join(" OR ");
 }
 
 function where(filters: Filters, alias: string): { sql: string[]; params: unknown[] } {
@@ -117,28 +128,38 @@ export function listPages(db: Database.Database, filters: Filters = {}): PageRec
   return rows.map(toRecord);
 }
 
+const MOST_SNIPPET_WORDS = 64;
+
+const hitsIn = (index: string, query: string, words: number): string =>
+  `SELECT rowid AS page, snippet(${index}, -1, @open, @close, '…', ${words}) AS snippet, bm25(${index}, 10.0, 2.0, 2.0, 1.0) AS score
+   FROM ${index} WHERE ${index} MATCH ${query}`;
+
 export function searchPages(db: Database.Database, query: string, opts: SearchOptions = {}): SearchHit[] {
   if (query.includes("\0")) throw new QueryError("a search cannot contain a NUL character");
   const match = opts.raw ? query : toFtsQuery(query);
   const mark = opts.mark ?? { open: "[", close: "]" };
-  const words = Math.min(64, Math.max(1, opts.snippetWords ?? 16));
+  const words = Math.min(MOST_SNIPPET_WORDS, Math.max(1, opts.snippetWords ?? 16));
   const w = where(opts, "v");
   const sql = `
-    SELECT ${COLUMNS},
-           snippet(pages_fts, -1, ?, ?, '…', ${words}) AS snippet,
-           bm25(pages_fts, 10.0, 2.0, 2.0, 1.0) AS score
-    FROM pages_fts JOIN page_versions v ON v.rowid = pages_fts.rowid
-    WHERE pages_fts MATCH ? ${w.sql.map((s) => `AND ${s}`).join(" ")}
-    ORDER BY score, v.captured_at DESC, v.id
+    WITH spaced AS MATERIALIZED (${hitsIn(TEXT_INDEX, "@match", words)}),
+         unspaced AS MATERIALIZED (${hitsIn(UNSPACED_INDEX, "@spread", Math.min(MOST_SNIPPET_WORDS, words * 2))}),
+         hits AS (
+           SELECT * FROM spaced WHERE page NOT IN (SELECT id FROM ${UNSPACED_INDEX}_docsize) OR (@spacedFirst AND page IN (SELECT page FROM unspaced))
+           UNION ALL
+           SELECT * FROM unspaced WHERE NOT (@spacedFirst AND page IN (SELECT page FROM spaced)))
+    SELECT ${COLUMNS}, hits.snippet, hits.score
+    FROM hits JOIN page_versions v ON v.rowid = hits.page
+    ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""}
+    ORDER BY hits.score, v.captured_at DESC, v.id
     LIMIT ?`;
   let rows: Array<Row & { snippet: string; score: number }>;
   try {
-    rows = db.prepare(sql).all(mark.open, mark.close, match, ...w.params, limitOf(opts)) as typeof rows;
+    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1 }, ...w.params, limitOf(opts)) as typeof rows;
   } catch (err) {
     if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`, { cause: err });
     throw err;
   }
-  return rows.map(toRecord);
+  return rows.map((row) => toRecord({ ...row, snippet: closeUp(row.snippet) }));
 }
 
 export function findPage(db: Database.Database, idOrPrefix: string): PageRecord {
