@@ -62,7 +62,9 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    passes a size limit, when the broken-off response had said it would, and when the fetch brings an HTML page where a file was wanted (`Resource.earlier`). A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
 3. **Load and settle.** `page.goto(…, { waitUntil: "load" })` (60 s default, `timeoutMs`), then
    `settle` (`settle.ts`): wait for the network to be idle (`IDLE_QUIET_MS` 500 ms with nothing
-   in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
+   in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`; Chromium never says that a document request ended
+   when its frame shows another document, or is taken off the page, before it has all arrived, so `trackDocuments` ends
+   the wait for it on `framenavigated` and `framedetached`), an optional `waitFor`
    selector, the `dismiss` selectors, then `dismissConsent` (`consent.ts`), which clicks the
    first visible button of `DEFAULT_DISMISS_SELECTORS` in every frame (each consent manager's
    *reject* button is listed before its *accept* button). A child frame that does not answer

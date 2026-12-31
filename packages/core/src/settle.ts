@@ -1,15 +1,30 @@
 import type { Page } from "playwright";
 import { dismissConsent } from "./consent.ts";
+import { resourceKey } from "./recorder.ts";
 import { FONTS_CAP_MS, fontsWarning } from "./warnings.ts";
 
 export const IDLE_QUIET_MS = 500;
 export const IDLE_CAP_MS = 15_000;
 export const MAX_SCROLL_STEPS = 60;
 
+interface FrameLike {
+  url(): string;
+}
+
+interface RequestLike {
+  url?(): string;
+  isNavigationRequest?(): boolean;
+  frame?(): FrameLike;
+}
+
+type RequestEvent = "request" | "requestfinished" | "requestfailed";
+type FrameEvent = "framenavigated" | "framedetached";
 
 interface RequestEvents {
-  on(event: "request" | "requestfinished" | "requestfailed", fn: (r: unknown) => void): unknown;
-  off(event: "request" | "requestfinished" | "requestfailed", fn: (r: unknown) => void): unknown;
+  on(event: RequestEvent, fn: (r: RequestLike) => void): unknown;
+  on(event: FrameEvent, fn: (f: FrameLike) => void): unknown;
+  off(event: RequestEvent, fn: (r: RequestLike) => void): unknown;
+  off(event: FrameEvent, fn: (f: FrameLike) => void): unknown;
 }
 
 export interface NetworkTracker {
@@ -18,24 +33,49 @@ export interface NetworkTracker {
   dispose(): void;
 }
 
+function trackDocuments() {
+  const asked = new WeakMap<FrameLike, RequestLike[]>();
+  return {
+    onRequest(r: RequestLike) {
+      if (!r.isNavigationRequest?.()) return;
+      const frame = r.frame!();
+      asked.set(frame, [...(asked.get(frame) ?? []), r]);
+    },
+    replacedIn(frame: FrameLike): RequestLike[] {
+      const requests = asked.get(frame) ?? [];
+      const address = resourceKey(frame.url());
+      const shown = requests.findLastIndex((r) => resourceKey(r.url!()) === address);
+      if (shown < 0) return /^https?:/i.test(address) ? [] : requests;
+      return requests.slice(0, shown);
+    },
+    allIn: (frame: FrameLike): RequestLike[] => asked.get(frame) ?? [],
+  };
+}
+
 export function trackNetwork(page: RequestEvents, now: () => number = Date.now): NetworkTracker {
-  const pending = new Set<unknown>();
+  const pending = new Set<RequestLike>();
+  const documents = trackDocuments();
   let lastChange = now();
   const listeners: Array<() => void> = [];
   const changed = () => {
     lastChange = now();
     for (const l of listeners.splice(0)) l();
   };
-  const onRequest = (r: unknown) => {
+  const onRequest = (r: RequestLike) => {
     pending.add(r);
+    documents.onRequest(r);
     changed();
   };
-  const onDone = (r: unknown) => {
+  const onDone = (r: RequestLike) => {
     if (pending.delete(r)) changed();
   };
+  const onNavigated = (f: FrameLike) => documents.replacedIn(f).forEach(onDone);
+  const onDetached = (f: FrameLike) => documents.allIn(f).forEach(onDone);
   page.on("request", onRequest);
   page.on("requestfinished", onDone);
   page.on("requestfailed", onDone);
+  page.on("framenavigated", onNavigated);
+  page.on("framedetached", onDetached);
 
   return {
     inflight: () => pending.size,
@@ -64,6 +104,8 @@ export function trackNetwork(page: RequestEvents, now: () => number = Date.now):
       page.off("request", onRequest);
       page.off("requestfinished", onDone);
       page.off("requestfailed", onDone);
+      page.off("framenavigated", onNavigated);
+      page.off("framedetached", onDetached);
     },
   };
 }

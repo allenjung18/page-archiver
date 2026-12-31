@@ -77,6 +77,8 @@ const server = createServer((req, res) => {
   } else if (req.url === "/moving-cut-frame") {
     res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 }).write('<p>Moved.</p><script>history.replaceState(null, "", "/new-address")</script>');
     setTimeout(() => res.destroy(), 200);
+  } else if (req.url === "/unfinished-frame") {
+    res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 }).write('<p>Not all of it.</p><script>if (!location.hash) setTimeout(() => location.assign("/whole-frame"), 200)</script>');
   } else if (req.url === "/refused-frame") res.writeHead(200, { "Content-Type": "text/html", "X-Frame-Options": "DENY" }).end("<p>Refused.</p>");
   else if (req.url === "/download-frame") res.writeHead(200, { "Content-Type": "text/html" }).end('<p>Offers a file.</p><script>location.assign("/cut-file")</script>');
   else if (req.url === "/cut-file") {
@@ -212,6 +214,15 @@ test("a frame that broke off keeps its warning when its own address then answers
   const { html, warnings } = await capture(origin, { browser });
   expect(html.split("As far as it came.")).toHaveLength(3);
   expect(warnings).toEqual(["cut-then-file", "cut-then-zip"].map((at) => `frame ${origin}${at}: its HTML broke off; archived as far as it came`));
+});
+
+test("a page is not waited for when all that is left to arrive are documents its frames have moved on from", async ({ browser }) => {
+  first = `<iframe src="/unfinished-frame"></iframe><iframe id="blank" src="/unfinished-frame#blank"></iframe><iframe id="gone" src="/unfinished-frame#gone"></iframe>
+    <script>setTimeout(() => { document.querySelector("#blank").src = "about:blank"; document.querySelector("#gone").remove(); }, 400)</script>`;
+  const { html, warnings } = await capture(origin, { browser, idleCapMs: 5000 });
+  expect(html).toContain("Whole frame.");
+  expect(html).not.toContain("Not all of it.");
+  expect(warnings).toEqual([]);
 });
 
 test("a frame that breaks off while the archive is made has the warning too", async ({ browser }) => {

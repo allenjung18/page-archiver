@@ -68,6 +68,45 @@ describe("trackNetwork", () => {
     expect(done).toBe(false);
   });
 
+  type Step = ["asks" | "ends" | "shows", string];
+  it.each<[string, Step[], number]>([
+    ["a frame's next document ends the wait for the one it replaced", [["asks", "https://a.example/1"], ["asks", "https://a.example/2#top"], ["shows", "https://a.example/2#part"]], 1],
+    ["so does one that arrived whole before it showed", [["asks", "https://a.example/1"], ["asks", "https://a.example/2"], ["ends", "https://a.example/2"], ["shows", "https://a.example/2"]], 0],
+    ["so does the same address asked for again", [["asks", "https://a.example/1"], ["asks", "https://a.example/1"], ["shows", "https://a.example/1"]], 1],
+    ["so does a blank page", [["asks", "https://a.example/1"], ["shows", "about:blank"]], 0],
+    ["a document that has just shown is waited for", [["asks", "https://a.example/1"], ["shows", "https://a.example/1"]], 1],
+    ["so is one that moves to a fragment", [["asks", "https://a.example/1"], ["shows", "https://a.example/1"], ["shows", "https://a.example/1#part"]], 1],
+    ["so is one that changes its own address", [["asks", "https://a.example/1"], ["shows", "https://a.example/1"], ["shows", "https://a.example/new"]], 1],
+  ])("%s", (_, steps, left) => {
+    const { em, net } = setup();
+    const other = { isNavigationRequest: () => true, url: () => "https://a.example/1", frame: () => ({ url: () => "" }) };
+    let at = "";
+    const frame = { url: () => at };
+    const image = { isNavigationRequest: () => false, url: () => "https://a.example/1.png", frame: () => frame };
+    em.emit("request", other);
+    em.emit("request", image);
+    const asked: { url: () => string }[] = [];
+    for (const [what, url] of steps) {
+      if (what === "asks") {
+        asked.push({ isNavigationRequest: () => true, url: () => url, frame: () => frame } as { url: () => string });
+        em.emit("request", asked.at(-1));
+      } else if (what === "ends") em.emit("requestfinished", asked.findLast((r) => r.url() === url));
+      else {
+        at = url;
+        em.emit("framenavigated", frame);
+      }
+    }
+    expect(net.inflight() - 2, "beside another frame's document and an image of its own").toBe(left);
+  });
+
+  it("a frame taken off the page ends the wait for its document", () => {
+    const { em, net } = setup();
+    const frame = { url: () => "https://a.example/1" };
+    em.emit("request", { isNavigationRequest: () => true, url: frame.url, frame: () => frame });
+    em.emit("framedetached", frame);
+    expect(net.inflight()).toBe(0);
+  });
+
   it("a finish it never saw start does not restart the quiet period", async () => {
     const { em, net } = setup();
     let done: boolean | undefined;
@@ -86,6 +125,7 @@ describe("trackNetwork", () => {
     net.dispose();
     em.emit("request", {});
     expect(net.inflight()).toBe(0);
+    expect(em.eventNames(), "no listener is left").toEqual([]);
   });
 });
 
