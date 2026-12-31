@@ -11,26 +11,31 @@ export interface ResponseLike {
   headers(): Record<string, string>;
   body(): Promise<Buffer>;
   frame?(): Frame;
-  request(): { redirectedFrom(): { url(): string; redirectedFrom(): unknown } | null };
+  request(): {
+    redirectedFrom(): { url(): string; redirectedFrom(): unknown } | null;
+    isNavigationRequest?(): boolean;
+    failure?(): { errorText: string } | null;
+  };
 }
 
 export interface ResponseSource {
   on(event: "response", fn: (r: ResponseLike) => void): unknown;
-  on(event: "requestfailed", fn: (r: object) => void): unknown;
+  on(event: "requestfinished" | "requestfailed", fn: (r: object) => void): unknown;
   off(event: "response", fn: (r: ResponseLike) => void): unknown;
-  off(event: "requestfailed", fn: (r: object) => void): unknown;
+  off(event: "requestfinished" | "requestfailed", fn: (r: object) => void): unknown;
 }
 
 export type Lookup =
   | { kind: "hit"; url: string; status: number; mime: string; bytes: Buffer }
   | { kind: "miss"; url: string }
-  | { kind: "unusable"; url: string; reason: string; refetch: boolean };
+  | { kind: "unusable"; url: string; reason: string; refetch: boolean; earlier?: () => Promise<Lookup | undefined> };
 
 interface Entry {
   status: number;
   mime: string;
   length: number | null;
   response: ResponseLike;
+  earlier?: Entry | undefined;
 }
 
 export interface RecorderOptions {
@@ -43,6 +48,7 @@ export interface Recorder {
   urls(): string[];
   has(url: string): boolean;
   saw(url: string): boolean;
+  documentBrokeOff(frame: Frame): boolean;
   bytesRead(): number;
   stop(): void;
 }
@@ -56,8 +62,8 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
   const resourceCap = opts.resourceCap ?? DEFAULT_RESOURCE_CAP;
   const totalCap = opts.totalCap ?? DEFAULT_TOTAL_CAP;
   const entries = new Map<string, Entry>();
-  const aliases = new Map<string, string>();
-  const failed = new WeakSet<object>();
+  const documents = new WeakMap<Frame, ResponseLike>();
+  const { brokeOff, ended, lastWhole, beforeNext, onFinished, onFailed } = trackEnds();
   let total = 0;
 
   const onResponse = (response: ResponseLike) => {
@@ -65,64 +71,100 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
     if (!/^https?:/i.test(url)) return;
     const status = response.status();
     if (status >= 300 && status < 400) return;
+    const frame = response.request().isNavigationRequest?.() ? childFrameOf(response) : undefined;
+    if (frame) documents.set(frame, response);
     const headers = response.headers();
     const lengthHeader = headers["content-length"];
     const length = lengthHeader !== undefined && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
     const key = resourceKey(url);
-    const previous = entries.get(key);
-    if (previous && ok(previous.status) && !ok(status)) return;
-    entries.set(key, { status, mime: headers["content-type"] ?? "", length, response });
-    for (let r = response.request().redirectedFrom(); r; r = r.redirectedFrom() as typeof r) {
-      aliases.set(resourceKey(r.url()), key);
+    const keys = [key];
+    for (let r = response.request().redirectedFrom(); r; r = r.redirectedFrom() as typeof r) keys.push(resourceKey(r.url()));
+    for (const k of keys) {
+      const previous = entries.get(k) ?? entries.get(key);
+      if (previous && ok(previous.status) && !ok(status)) entries.set(k, previous);
+      else entries.set(k, { status, mime: headers["content-type"] ?? "", length, response, earlier: beforeNext(previous) });
     }
   };
-  const onFailed = (request: object) => void failed.add(request);
-  const brokeOff = (entry: Entry) => failed.has(entry.response.request());
   page.on("response", onResponse);
+  page.on("requestfinished", onFinished);
   page.on("requestfailed", onFailed);
+
+  async function read(url: string, entry: Entry): Promise<Lookup> {
+    const unusable = (reason: string, refetch: boolean): Lookup => ({ kind: "unusable", url, reason, refetch });
+    if (!ok(entry.status)) return unusable(`HTTP ${entry.status}`, false);
+    if (entry.length !== null && entry.length > resourceCap) return unusable(overResourceCap(resourceCap, entry.length), false);
+    let bytes: Buffer;
+    try {
+      const body = async () => {
+        await ended(entry.response);
+        if (brokeOff(entry.response)) throw new Error("the response broke off");
+        return entry.response.body();
+      };
+      bytes = await inTime(whileItsFrameAnswers(entry.response, body), SNAPSHOT_DEADLINE_MS);
+    } catch (err) {
+      return unusable(`body unavailable: ${(err as Error).message.split("\n")[0]}`, true);
+    }
+    if (bytes.byteLength > resourceCap) return unusable(overResourceCap(resourceCap, bytes.byteLength), false);
+    if (total + bytes.byteLength > totalCap) return unusable(`over the ${mb(totalCap)} total cap`, false);
+    total += bytes.byteLength;
+    return { kind: "hit", url, status: entry.status, mime: entry.mime, bytes };
+  }
 
   return {
     async get(url) {
-      let key = resourceKey(url);
-      key = aliases.get(key) ?? key;
-      const entry = entries.get(key);
+      const entry = entries.get(resourceKey(url));
       if (!entry) return { kind: "miss", url };
-      if (!ok(entry.status)) return { kind: "unusable", url, reason: `HTTP ${entry.status}`, refetch: false };
-      if (entry.length !== null && entry.length > resourceCap) {
-        return { kind: "unusable", url, reason: overResourceCap(resourceCap, entry.length), refetch: false };
-      }
-      const cut: Lookup = { kind: "unusable", url, reason: "body unavailable: the response broke off", refetch: true };
-      if (brokeOff(entry)) return cut;
-      let bytes: Buffer;
-      try {
-        bytes = await inTime(bodyOf(entry.response), SNAPSHOT_DEADLINE_MS);
-      } catch (err) {
-        return { kind: "unusable", url, reason: `body unavailable: ${(err as Error).message.split("\n")[0]}`, refetch: true };
-      }
-      if (brokeOff(entry)) return cut;
-      if (bytes.byteLength > resourceCap) {
-        return { kind: "unusable", url, reason: overResourceCap(resourceCap, bytes.byteLength), refetch: false };
-      }
-      if (total + bytes.byteLength > totalCap) {
-        return { kind: "unusable", url, reason: `over the ${mb(totalCap)} total cap`, refetch: false };
-      }
-      total += bytes.byteLength;
-      return { kind: "hit", url, status: entry.status, mime: entry.mime, bytes };
+      const found = await read(url, entry);
+      const earlier = lastWhole(entry);
+      return found.kind === "unusable" && found.refetch && earlier ? { ...found, earlier: () => read(url, earlier) } : found;
     },
     urls: () => [...entries.keys()],
     has(url) {
-      const key = resourceKey(url);
-      const entry = entries.get(aliases.get(key) ?? key);
-      return !!entry && ok(entry.status) && !brokeOff(entry);
+      const entry = entries.get(resourceKey(url));
+      return !!entry && ok(entry.status) && (!brokeOff(entry.response) || !!lastWhole(entry));
     },
-    saw(url) {
-      const key = resourceKey(url);
-      return entries.has(aliases.get(key) ?? key);
+    saw: (url) => entries.has(resourceKey(url)),
+    documentBrokeOff(frame) {
+      const response = documents.get(frame);
+      return !!response && brokeOff(response) && !/ERR_(ABORTED|BLOCKED)/.test(response.request().failure?.()?.errorText ?? "");
     },
     bytesRead: () => total,
     stop() {
       page.off("response", onResponse);
+      page.off("requestfinished", onFinished);
       page.off("requestfailed", onFailed);
+    },
+  };
+}
+
+function trackEnds() {
+  const ends = new WeakMap<object, "finished" | "failed">();
+  const waiting = new WeakMap<object, Array<() => void>>();
+  const end = (how: "finished" | "failed") => (request: object) => {
+    ends.set(request, how);
+    for (const go of waiting.get(request) ?? []) go();
+    waiting.delete(request);
+  };
+  const finished = (response: ResponseLike) => ends.get(response.request()) === "finished";
+  const brokeOff = (response: ResponseLike) => ends.get(response.request()) === "failed";
+  return {
+    onFinished: end("finished"),
+    onFailed: end("failed"),
+    brokeOff,
+    ended: (response: ResponseLike) =>
+      new Promise<void>((resolve) => {
+        const request = response.request();
+        if (ends.has(request)) resolve();
+        else waiting.set(request, [...(waiting.get(request) ?? []), resolve]);
+      }),
+    lastWhole(entry: Entry | undefined): Entry | undefined {
+      let e = entry?.earlier;
+      while (e && !finished(e.response)) e = e.earlier;
+      return e;
+    },
+    beforeNext(entry: Entry | undefined): Entry | undefined {
+      if (!entry || !ok(entry.status)) return undefined;
+      return finished(entry.response) ? { ...entry, earlier: undefined } : entry;
     },
   };
 }
@@ -136,9 +178,9 @@ function childFrameOf(response: ResponseLike): Frame | undefined {
   }
 }
 
-function bodyOf(response: ResponseLike): Promise<Buffer> {
+function whileItsFrameAnswers(response: ResponseLike, body: () => Promise<Buffer>): Promise<Buffer> {
   const frame = childFrameOf(response);
-  return frame ? whileAnswering(frame, () => response.body(), FRAME_DEADLINE_MS) : response.body();
+  return frame ? whileAnswering(frame, body, FRAME_DEADLINE_MS) : body();
 }
 
 function ok(status: number): boolean {

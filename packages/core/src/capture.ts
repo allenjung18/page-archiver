@@ -18,7 +18,7 @@ import { pageUrl, refuseEnd } from "./page-url.ts";
 import { capturePosterFrames } from "./posters.ts";
 import { createRecorder, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, type Recorder } from "./recorder.ts";
 import { createResolver, type Resolver } from "./resources.ts";
-import { holdPage, type SamePage } from "./same-page.ts";
+import { holdFrames, holdPage, type HeldFrames, type SamePage } from "./same-page.ts";
 import { settle, trackNetwork, type SettleOptions } from "./settle.ts";
 
 export interface Extras {
@@ -152,17 +152,22 @@ async function openAndSettle(page: Page, url: string, bundle: string, opts: Capt
   return { page, recorder, status: response?.status() ?? 0, warnings };
 }
 
-async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, opts: CaptureOptions, output: Output): Promise<{ tree: FrameCapture; samePage: SamePage }> {
+async function takeSnapshot({ page, recorder, status, warnings }: Loaded, bundle: string, opts: CaptureOptions, output: Output): Promise<{ tree: FrameCapture; samePage: SamePage; frames: HeldFrames }> {
   const script = `(() => { ${bundle}\n;
     const answered = () => { try { return performance.getEntriesByType("navigation")[0].responseStatus; } catch { return 0; } };
     return [PageArchiverSerializer.snapshot({}), answered()];
   })()`;
   let shown = 0;
   let samePage: SamePage | undefined;
+  const frames = holdFrames(page);
   const read = async (f: Frame) => {
-    if (f === page.mainFrame()) samePage = holdPage(page);
+    const main = f === page.mainFrame();
+    if (main) samePage = holdPage(page);
+    const archived = main ? undefined : frames.mark(f);
     const [snap, answered] = await f.evaluate<[Snapshot, number]>(script);
-    if (f === page.mainFrame()) shown = answered;
+    archived?.();
+    if (main) shown = answered;
+    else if (recorder.documentBrokeOff(f)) warnings.push(`frame ${f.url()}: its HTML broke off; archived as far as it came`);
     return snap;
   };
   const tree = await snapshotFrames(page.mainFrame(), read, {
@@ -172,7 +177,7 @@ async function takeSnapshot({ page, status, warnings }: Loaded, bundle: string, 
   refuseEnd(tree.url, opts.server);
   output.answered(shown || status);
   if (shown >= 400 && shown !== status) warnings.push(`the page moved to one that answered HTTP ${shown}`);
-  return { tree, samePage: samePage! };
+  return { tree, samePage: samePage!, frames };
 }
 
 async function buildArchive({ recorder, warnings }: Loaded, requests: PageRequests, tree: FrameCapture, { id, sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Built> {
@@ -235,12 +240,15 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
     const readPage = async () => {
       const loaded = await openAndSettle(page, sourceUrl, bundle, opts);
       const taken: Taken = { sourceUrl, capturedAt: now(), id: opts.id ?? newPageId() };
-      const { tree, samePage } = await takeSnapshot(loaded, bundle, opts, output);
-      return { taken, tree, samePage, built: await buildArchive(loaded, requests, tree, taken, opts) };
+      const { tree, samePage, frames } = await takeSnapshot(loaded, bundle, opts, output);
+      return { taken, tree, samePage, frames, built: await buildArchive(loaded, requests, tree, taken, opts) };
     };
-    const { taken, tree, samePage, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
+    const { taken, tree, samePage, frames, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
     const copies = await makeExtras(page, samePage, bundle, built.html, tree.snap, taken, opts);
     await refuseMoved(page, copies, built.warnings, output, opts);
+    if (copies.mhtml || copies.png || copies.pdf) {
+      for (const at of await frames.replacedInView()) copies.warnings.push(`frame ${at}: opened another page after it was archived; the MHTML copy, the screenshot and the PDF may show that one`);
+    }
 
     const { warnings, ...extras } = copies;
     const { url: finalUrl, title } = tree.snap;

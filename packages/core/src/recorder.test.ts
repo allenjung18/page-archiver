@@ -39,7 +39,10 @@ function fakePage() {
     on: (e, fn) => em.on(e, fn as never),
     off: (e, fn) => em.off(e, fn as never),
   };
-  return { page, emit: (r: ResponseLike) => em.emit("response", r), fail: (r: ResponseLike) => em.emit("requestfailed", r.request()) };
+  const start = (r: ResponseLike) => em.emit("response", r);
+  const finish = (r: ResponseLike) => em.emit("requestfinished", r.request());
+  const fail = (r: ResponseLike) => em.emit("requestfailed", r.request());
+  return { page, start, finish, fail, emit: (r: ResponseLike) => (start(r), finish(r)) };
 }
 
 describe("recorder", () => {
@@ -129,23 +132,66 @@ describe("recorder", () => {
   });
 
   it("neither counts a response that broke off as fetched nor asks for its body", async () => {
-    const { page, emit, fail } = fakePage();
+    const { page, start, fail } = fakePage();
     const rec = createRecorder(page);
     const body = vi.fn(async () => Buffer.alloc(0));
     const cut = { ...response("http://a.test/cut.woff2"), body };
-    emit(cut);
+    start(cut);
     fail(cut);
     expect(rec.has("http://a.test/cut.woff2")).toBe(false);
     expect(await rec.get("http://a.test/cut.woff2")).toMatchObject({ kind: "unusable", refetch: true });
     expect(body).not.toHaveBeenCalled();
   });
 
-  it("does not hand out the body of a response that breaks off while it is read", async () => {
-    const { page, emit, fail } = fakePage();
+  it("does not ask for the body of a response that breaks off while it is waited for", async () => {
+    const { page, start, fail } = fakePage();
     const rec = createRecorder(page);
-    const cut: ResponseLike = { ...response("http://a.test/cut"), body: async () => (fail(cut), Buffer.alloc(0)) };
-    emit(cut);
-    expect(await rec.get("http://a.test/cut")).toMatchObject({ kind: "unusable", refetch: true });
+    const body = vi.fn(async () => Buffer.alloc(0));
+    const cut = { ...response("http://a.test/cut"), body };
+    start(cut);
+    const got = rec.get("http://a.test/cut");
+    fail(cut);
+    expect(await got).toMatchObject({ kind: "unusable", reason: "body unavailable: the response broke off", refetch: true });
+    expect(body).not.toHaveBeenCalled();
+  });
+
+  describe("a response that broke off after an earlier one for the same URL", () => {
+    const URL = "http://a.test/font";
+    const answer = (text: string, o: FakeOpts = {}) => response(o.from ? `http://a.test/${text}` : URL, { ...o, body: Buffer.from(text) });
+    type Step = ["whole" | "cut" | "open", ResponseLike];
+    const from = [URL];
+
+    it.each<[string, Step[], string | undefined]>([
+      ["keeps the whole one", [["whole", answer("first")], ["cut", answer("cut")]], "first"],
+      ["keeps the last whole one", [["whole", answer("first")], ["whole", answer("second")], ["cut", answer("cut")]], "second"],
+      ["looks past others that broke off", [["whole", answer("first")], ["cut", answer("cut")], ["cut", answer("cut")]], "first"],
+      ["looks past one that has not ended", [["whole", answer("first")], ["open", answer("open")], ["cut", answer("cut")]], "first"],
+      ["has nothing when none was whole", [["cut", answer("cut")], ["open", answer("open")], ["cut", answer("cut")]], undefined],
+      ["has nothing when the earlier one was an error", [["whole", answer("no", { status: 404 })], ["cut", answer("cut")]], undefined],
+      ["keeps one asked for without the redirect", [["whole", response("http://a.test/one", { body: Buffer.from("direct") })], ["cut", answer("one", { from })]], "direct"],
+      ["keeps one from elsewhere when it was redirected there", [["whole", answer("one", { from })], ["cut", answer("two", { from })]], "one"],
+    ])("%s", async (_, steps, kept) => {
+      const { page, start, finish, fail } = fakePage();
+      const rec = createRecorder(page);
+      for (const [how, r] of steps) {
+        start(r);
+        if (how === "whole") finish(r);
+        if (how === "cut") fail(r);
+      }
+      const got = await rec.get(URL);
+      expect(got).toMatchObject({ kind: "unusable", refetch: true });
+      const earlier = got.kind === "unusable" ? await got.earlier?.() : undefined;
+      expect(earlier?.kind === "hit" ? earlier.bytes.toString() : undefined).toBe(kept);
+      expect(rec.has(URL)).toBe(kept !== undefined);
+    });
+  });
+
+  it("keeps a good answer a redirect led to when the same redirect then leads to an error", async () => {
+    const { page, emit } = fakePage();
+    const rec = createRecorder(page);
+    emit(response("http://a.test/one", { from: ["http://a.test/start"] }));
+    emit(response("http://a.test/two", { from: ["http://a.test/start"], status: 500 }));
+    expect(await rec.get("http://a.test/start")).toMatchObject({ kind: "hit", bytes: Buffer.from("body of http://a.test/one") });
   });
 
   describe("reading a body that is not there yet", () => {
@@ -154,7 +200,6 @@ describe("recorder", () => {
     const never = () => new Promise<never>(() => undefined);
     const gone = async () => { throw new Error("Frame was detached"); };
     const refetched = { kind: "unusable", refetch: true };
-    const late = () => new Promise<Buffer>((resolve) => setTimeout(() => resolve(Buffer.from("late")), LATE_MS));
     const child = (evaluate: () => Promise<unknown>) => ({ evaluate, page: () => ({ mainFrame: () => main }) });
     Object.assign(main, child(never));
 
@@ -162,16 +207,18 @@ describe("recorder", () => {
     afterEach(() => void vi.useRealTimers());
 
     it.each([
-      ["waits while its frame answers", () => child(async () => 0), late, LATE_MS, { kind: "hit" }],
-      ["fetches it again when its frame has gone silent", () => child(never), never, 2 * FRAME_DEADLINE_MS, refetched],
-      ["fetches it again when its frame was removed", () => child(gone), never, SNAPSHOT_DEADLINE_MS, refetched],
-      ["fetches it again when it never ends", () => main, never, SNAPSHOT_DEADLINE_MS, refetched],
-      ["leaves the page's own frame to the page's limit", () => main, late, LATE_MS, { kind: "hit" }],
-      ["waits when it has no frame", () => { throw new Error("Service Worker requests do not have an associated frame."); }, late, LATE_MS, { kind: "hit" }],
-    ])("%s", async (_, frame, body, waitMs, expected) => {
-      const { page, emit } = fakePage();
+      ["waits while its frame answers", () => child(async () => 0), true, LATE_MS, { kind: "hit" }],
+      ["fetches it again when its frame has gone silent", () => child(never), false, 2 * FRAME_DEADLINE_MS, refetched],
+      ["fetches it again when its frame was removed", () => child(gone), false, SNAPSHOT_DEADLINE_MS, refetched],
+      ["fetches it again when it never ends", () => main, false, SNAPSHOT_DEADLINE_MS, refetched],
+      ["leaves the page's own frame to the page's limit", () => main, true, LATE_MS, { kind: "hit" }],
+      ["waits when it has no frame", () => { throw new Error("Service Worker requests do not have an associated frame."); }, true, LATE_MS, { kind: "hit" }],
+    ])("%s", async (_, frame, ends, waitMs, expected) => {
+      const { page, start, finish } = fakePage();
       const rec = createRecorder(page);
-      emit({ ...response("http://a.test/held"), frame: frame as NonNullable<ResponseLike["frame"]>, body });
+      const held = { ...response("http://a.test/held"), frame: frame as NonNullable<ResponseLike["frame"]> };
+      start(held);
+      if (ends) setTimeout(() => finish(held), LATE_MS);
       const got = rec.get("http://a.test/held");
       const settled = vi.fn();
       void got.then(settled);

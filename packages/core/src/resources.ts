@@ -1,4 +1,4 @@
-import { DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MB, overResourceCap, type Recorder } from "./recorder.ts";
+import { DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MB, overResourceCap, type Lookup, type Recorder } from "./recorder.ts";
 
 export interface Resource {
   url: string;
@@ -44,24 +44,30 @@ export function createResolver(opts: ResolverOptions): Resolver {
     return true;
   }
 
+  function useRecorded(url: string, { mime, bytes }: Lookup & { kind: "hit" }): Resource | null {
+    if (!admit(url, bytes)) return null;
+    stats.recorded++;
+    return { url, mime, bytes };
+  }
+
   async function load(url: string): Promise<Resource | null> {
     const found = await opts.recorder.get(url);
-    if (found.kind === "hit") {
-      if (!admit(url, found.bytes)) return null;
-      stats.recorded++;
-      return { url, mime: found.mime, bytes: found.bytes };
-    }
+    if (found.kind === "hit") return useRecorded(url, found);
     if (found.kind === "unusable" && !found.refetch) return setAside(url, found.reason);
-    if (!opts.fallback) return setAside(url, "not recorded");
+    const orEarlier = async (reason: string): Promise<Resource | null> => {
+      const kept = found.kind === "unusable" ? await found.earlier?.() : undefined;
+      return kept?.kind === "hit" ? useRecorded(url, kept) : setAside(url, reason);
+    };
+    if (!opts.fallback) return orEarlier("not recorded");
     try {
       const res = await opts.fallback(url);
       if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-      if (res.bytes.byteLength > resourceCap) return setAside(url, overResourceCap(resourceCap, res.bytes.byteLength));
+      if (res.bytes.byteLength > resourceCap) return await orEarlier(overResourceCap(resourceCap, res.bytes.byteLength));
       if (!admit(url, res.bytes)) return null;
       stats.fetched++;
       return { url, mime: res.mime, bytes: res.bytes };
     } catch (err) {
-      return setAside(url, `fetch failed (${(err as Error).message.split("\n")[0]})`);
+      return await orEarlier(`fetch failed (${(err as Error).message.split("\n")[0]})`);
     }
   }
 
