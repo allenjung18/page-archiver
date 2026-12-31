@@ -196,6 +196,7 @@ describe("search in text written without spaces", () => {
     ["ﾃﾞ", ["Half width"]],
     ["メラ", ["Half width"]],
     ["page NOT english", ["Half width"]],
+    ["pag* NOT english", ["Half width"]],
     ["新聞", ["Site only"]],
     ["서울에서", ["Korean"]],
     ["서울", []],
@@ -226,10 +227,22 @@ describe("search in text written without spaces", () => {
     expect(stored).toEqual(["Chinese", "Japanese", "Mixed", "Thai", ...indexed.map(([title]) => title)].sort());
   });
 
-  it("puts a page with the word in its title first for one of two words that many such pages have", () => {
-    for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝と${i % 2 ? "whelk" : "limpet"}の話。${"海".repeat(200)}`);
-    add("handbook", "Whelk handbook", "Shells.");
-    expect(lib.search("whelk OR limpet", { limit: 1 }).map((h) => h.title)).toEqual(["Whelk handbook"]);
+  it.each([
+    ["whelk", "Whelk handbook"],
+    ["whelk limpet", "Whelk limpet handbook"],
+    ["whelk NOT cockle", "Whelk handbook"],
+    ["whelk OR limpet", "Whelk handbook"],
+    ["whelk", "whelkの図鑑"],
+    ["whelk limpet", "whelk limpetの図鑑"],
+    ["whelk NOT cockle", "whelkの図鑑"],
+    ["whelk OR limpet", "whelkの図鑑"],
+    ["whelk OR 図鑑", "whelkの図鑑"],
+    ["海 OR 図鑑", "図鑑の本"],
+  ])("puts the page with the words in its title first when many pages in such text have them: %s, %s", (query, title) => {
+    for (let i = 0; i < 40; i++) add(`text${i}`, `貝 ${i}`, `貝と${["whelk cockle", "limpet", "whelk cockle", "limpet", "whelk limpet cockle"][i % 5]}の話。${"海".repeat(200)}`);
+    for (const name of ["a", "b"]) add(name, "Notes", `One whelk and one limpet. ${"clam ".repeat(300)}`);
+    add("titled", title, "Shells.");
+    expect(lib.search(query, { limit: 1 }).map((h) => h.title)).toEqual([title]);
   });
 
   it("puts a page with the word in its title first, also when it is joined to such text", () => {
@@ -245,6 +258,9 @@ describe("search in text written without spaces", () => {
     const [guide, handbook] = ["guide", "handbook"].map((id) => lib.search("curlew").find((h) => h.id === id)!.score) as [number, number];
     expect(guide / handbook).toBeGreaterThan(0.6);
     expect(guide / handbook).toBeLessThan(1.6);
+    add("one", "winkleの本", "鳥");
+    add("both", "winkleとabaloneの本", "鳥");
+    expect(lib.search("winkle OR abalone").map((h) => h.id)).toEqual(["both", "one"]);
     add("aside", "海の本", "海の入門書");
     expect(lib.search("入門").map((h) => h.title)).toEqual(["quahogの入門", "海の本"]);
   });

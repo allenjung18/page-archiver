@@ -131,8 +131,10 @@ export function listPages(db: Database.Database, filters: Filters = {}): PageRec
 const MOST_SNIPPET_WORDS = 64;
 const LEAST_RARITY = 1e-6;
 
-const hitsIn = (index: string, query: string): string => `SELECT rowid AS page, bm25(${index}, 10.0, 2.0, 2.0, 1.0) AS score FROM ${index} WHERE ${index} MATCH ${query}`;
-const rarityIn = (index: string, hits: string): string => `(SELECT max(@leastRarity, ln((SELECT count(*) + 1 FROM ${index}_docsize) / (count(*) + 0.5) - 1)) FROM ${hits})`;
+const hitsIn = (index: string, query: string, terms = ""): string => `SELECT ${terms && "terms.*, "}${index}.rowid AS page, bm25(${index}, 10.0, 2.0, 2.0, 1.0) AS score FROM ${terms}${index} WHERE ${index} MATCH ${query}`;
+const rarity = (index: string, pages: string): string => `max(${LEAST_RARITY}, ln((SELECT count(*) + 1 FROM ${index}_docsize) / (${pages} + 0.5) - 1))`;
+const termsOf = (match: string, isRaw: boolean | undefined): string =>
+  JSON.stringify((isRaw ? [match] : match.match(/"(?:[^"]|"")*"\*?/g)!).map((term) => ({ match: term, spread: spreadQuery(term), unspaced: isUnspaced(term) })));
 const snippetsIn = (index: string, query: string, place: string, words: number): string =>
   `SELECT ${place} AS place, snippet(${index}, -1, @open, @close, '…', ${words}) AS snippet FROM ${index} WHERE ${index} MATCH ${query} AND ${place} IN (SELECT place FROM chosen)`;
 
@@ -144,12 +146,16 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
   const w = where(opts, "v");
   const sql = `
     WITH spaced AS MATERIALIZED (${hitsIn(TEXT_INDEX, "@match")}),
-         unspaced AS MATERIALIZED (${hitsIn(UNSPACED_INDEX, "@spread")}),
+         terms AS MATERIALIZED (SELECT key AS term, value ->> 'match' AS match, value ->> 'spread' AS spread, value ->> 'unspaced' AS isUnspaced FROM json_each(@terms)),
+         found AS MATERIALIZED (${hitsIn(UNSPACED_INDEX, "terms.spread", "terms CROSS JOIN ")}),
+         counts AS MATERIALIZED (SELECT term, count(*) AS pages, iif(isUnspaced, count(*), (SELECT count(*) FROM ${TEXT_INDEX} WHERE ${TEXT_INDEX} MATCH found.match)) AS inAll FROM found GROUP BY term),
+         weights AS MATERIALIZED (SELECT term, ${rarity(TEXT_INDEX, "inAll")} / ${rarity(UNSPACED_INDEX, "pages")} AS weight FROM counts),
+         weighed AS MATERIALIZED (SELECT page, sum(score * weight) AS score FROM found JOIN weights USING (term) GROUP BY page),
+         unspaced AS MATERIALIZED (SELECT rowid AS page, weighed.score FROM ${UNSPACED_INDEX} JOIN weighed ON page = +rowid WHERE ${UNSPACED_INDEX} MATCH @spread),
          hits AS (
            SELECT page AS place, score FROM spaced WHERE page NOT IN (SELECT id FROM ${UNSPACED_INDEX}_docsize) OR (@spacedFirst AND page IN (SELECT page FROM unspaced))
            UNION ALL
-           SELECT -page, score * ${rarityIn(TEXT_INDEX, "spaced")} / ${rarityIn(UNSPACED_INDEX, "unspaced")}
-           FROM unspaced WHERE NOT (@spacedFirst AND page IN (SELECT page FROM spaced))),
+           SELECT -page, score FROM unspaced WHERE NOT (@spacedFirst AND page IN (SELECT page FROM spaced))),
          chosen AS MATERIALIZED (
            SELECT ${COLUMNS}, hits.score, hits.place
            FROM hits JOIN page_versions v ON v.rowid = abs(hits.place)
@@ -163,7 +169,7 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
     SELECT * FROM chosen JOIN snippets USING (place) ORDER BY score, capturedAt DESC, id`;
   let rows: Array<Row & { snippet: string; score: number; place: number }>;
   try {
-    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, leastRarity: /\bOR\b/.test(match) ? 1 : LEAST_RARITY }, ...w.params, limitOf(opts)) as typeof rows;
+    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, terms: termsOf(match, opts.raw) }, ...w.params, limitOf(opts)) as typeof rows;
   } catch (err) {
     if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`, { cause: err });
     throw err;
