@@ -82,9 +82,10 @@ const clean = (s: string | null | undefined): string | null => {
 
 export function extractReader(html: string, url: string, base = url): ReaderView | null {
   const prepared = prepareForReader(html);
-  const dom = new JSDOM(prepared.html, { url: base, virtualConsole: new VirtualConsole() });
+  const dom = new JSDOM("", { url: base, virtualConsole: new VirtualConsole() });
   try {
-    const article = new Readability(dom.window.document, {
+    const page = new dom.window.DOMParser().parseFromString(prepared.html, "text/html");
+    const article = new Readability(page, {
       serializer: (node) => {
         const root = node as HTMLElement;
         restoreImages(root, prepared.images);
@@ -92,7 +93,7 @@ export function extractReader(html: string, url: string, base = url): ReaderView
       },
     }).parse();
     if (!article?.content) return null;
-    const title = clean(article.title) ?? clean(dom.window.document.title);
+    const title = clean(article.title) ?? clean(page.title);
     return {
       title: title ?? url,
       byline: clean(article.byline),

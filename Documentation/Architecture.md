@@ -174,7 +174,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    not filled since; a field whose markup holds a value at the check drops the MHTML copy with
    `UNCLEARED`. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
-   images are already inlined). An extra that fails is a warning (`attempt`). `holdPage`
+   images are already inlined). The archive is parsed with jsdom's `DOMParser` and not as a page of its own, since jsdom makes a window for each `<iframe>` of a page. An extra that fails is a warning (`attempt`). `holdPage`
    (`same-page.ts`) marks the page's JavaScript context as its snapshot is taken and asks for the mark after the
    MHTML copy, the screenshot and the PDF: a page that navigated or reloaded has lost it, and the
    copy is dropped. So is the copy of a page that does not answer within `FRAME_DEADLINE_MS` (5 s), with `STALLED`. A page that
