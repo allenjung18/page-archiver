@@ -6,6 +6,22 @@ export type ParentNode = T.ParentNode;
 export type ChildNode = T.ChildNode;
 
 export const parseDocument = (source: string): Document => parse(source);
+
+export function parseWithin(source: string, levels: number, tooDeep: () => never): Document {
+  let open = 0;
+  const onItemPush = () => void (++open > levels && tooDeep());
+  const doc = parse(source, { treeAdapter: { ...ta, onItemPush, onItemPop: () => void open-- } });
+  return isDeeperThan(doc, levels) ? tooDeep() : doc;
+}
+
+export function isDeeperThan(root: ParentNode, levels: number): boolean {
+  let row: ParentNode[] = [root];
+  for (let level = 0; row.length; level++) {
+    if (level > levels) return true;
+    row = row.flatMap((node) => ("content" in node ? [...node.childNodes, ...(node as T.Template).content.childNodes] : node.childNodes)).filter(isElement);
+  }
+  return false;
+}
 const FIRST_LINE_BREAK_DROPPED = new Set(["pre", "textarea", "listing"]);
 
 function serializeTree(root: Document | T.DocumentFragment): string {

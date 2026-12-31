@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { FRAME_ATTRIBUTES } from "./file-base.ts";
+import { FRAME_ATTRIBUTES } from "./nesting.ts";
 import { importHtml } from "./import.ts";
 
 const TOKEN = "0123456789abcdef".repeat(3);
@@ -12,7 +12,12 @@ const encoded = (text: string) => encodeURIComponent(text);
 const SERVER_PAGE = page(meta(TOKEN));
 const linked = (html: string, links: number): string => (links ? linked(`<a href="data:text/html,${attr(html)}">x</a>`, links - 1) : html);
 const inBase64 = (html: string) => page(`<a href="data:text/html;base64,${base64(html)}">x</a>`);
-const framed = (html: string, frames: number): string => (frames ? framed(frame(html), frames - 1) : html);
+const framed = (html: string, frames: number, and = "&amp;"): string => (frames ? framed(`<iframe srcdoc='${html.replaceAll("&", and).replaceAll("'", "&#39;")}'></iframe>`, frames - 1, and) : html);
+const inBytes = (bytes: Buffer, type = "") => page(`<a href="data:text/html${attr(type)};base64,${bytes.toString("base64")}">x</a>`);
+const utf16 = (text: string) => Buffer.from(text, "utf16le");
+const bigEndian = (text: string) => utf16(text).swap16();
+const escaped = (bytes: Buffer) => bytes.toString("hex").replace(/../g, "%$&");
+const JAPANESE = SERVER_PAGE.replace("pa-token", "pa-\u001b(Btoken");
 const load = (html: string) => importHtml(html, { url: "https://made.test/p", reader: false });
 
 it.each([
@@ -53,6 +58,21 @@ it.each([
   ["in a link of a frame of a link in base64, written data&colon;", inBase64(frame(linked(SERVER_PAGE, 1).replace("data:", "data&colon;")))],
   ["in base64 in a link of a link in base64, written data&colon;", inBase64(inBase64(SERVER_PAGE).replace("data:", "data&colon;"))],
   ["in a url() after an open tag in another", page(`<style>p{b:url("data:image/svg+xml,%3Cstyle%3E");c:url("data:text/html,${encoded(SERVER_PAGE)}")}</style>`)],
+  ["in base64 in UTF-16, by its byte order mark", inBytes(utf16(`\ufeff${SERVER_PAGE}`))],
+  ["in base64 in UTF-16, big-endian, by its byte order mark", inBytes(bigEndian(`\ufeff${SERVER_PAGE}`))],
+  ["in base64 in UTF-16, by a byte order mark that outranks its type", inBytes(utf16(`\ufeff${SERVER_PAGE}`), ";charset=utf-8")],
+  ["in base64 in UTF-16, by its type", inBytes(utf16(SERVER_PAGE), ";charset=utf-16")],
+  ["in base64 in UTF-16, by its type in quotes", inBytes(utf16(SERVER_PAGE), '; Charset="UTF-16LE"')],
+  ["in base64 in UTF-16, big-endian, by its type", inBytes(bigEndian(SERVER_PAGE), ";charset=utf-16be")],
+  ["in base64 in a Japanese charset, by its type", inBytes(Buffer.from(JAPANESE), ";charset=iso-2022-jp")],
+  ["in base64 in a Japanese charset, by its own meta", inBytes(Buffer.from(`<meta charset="iso-2022-jp">${JAPANESE}`))],
+  ["in percent escapes in UTF-16", page(`<a href="data:text/html;charset=utf-16,${escaped(utf16(SERVER_PAGE))}">x</a>`)],
+  ["in base64 in UTF-16, behind the same bytes as an image", page(["image/png", "text/html;charset=utf-16"].map((type) => `<img src="data:${type};base64,${utf16(SERVER_PAGE).toString("base64")}">`).join("").replace('"><img src="', " "))],
+  ["in a link of a link in base64 in UTF-16, written data&colon;", inBytes(utf16(linked(SERVER_PAGE, 1).replace("data:", "data&colon;")), ";charset=utf-16")],
+  ...["d&#x9\nata:", "d&#9\rata:", "da&#10\n&#xAta:", "d\na\tta:"].map((scheme) => [`in a link of a link in base64, written ${JSON.stringify(scheme)}`, inBase64(linked(SERVER_PAGE, 1).replace("data:", scheme))]),
+  ["in a link with a line break and a tab in its scheme", page(`<a href="d\na\tta:text/html,${encoded(SERVER_PAGE)}">x</a>`)],
+  ["in a link of a link, cut by an encoded line break", page(`<a href="data:text/html,${encoded(`<a href='da\nta:text/html,${encoded(SERVER_PAGE)}'>x</a>`)}">x</a>`)],
+  ...["&#38;", "&#x26;", "&#038;", "&#X026;", "&#38"].map((and) => [`in a frame seven frames deep in a link in base64, with each & written ${and}`, inBase64(framed(SERVER_PAGE.replace("pa-token", "pa&#45;token"), 7, and))]),
 ])("refuses a file that carries the server's write token %s, without repeating it", (_, html) => {
   expect(() => load(html)).toThrow(/^(?!.*0123456789)the file holds a page of the page-archiver server, which carries the write token: it is not saved$/);
 });
@@ -62,7 +82,7 @@ it("imports a page with a pa-token meta that is not the server's", () => {
 });
 
 it("imports a page whose data: URI holds a pa-token meta that is not the server's, or cannot be read", () => {
-  const kept = [`data:text/html;base64,${base64(page(meta("abc123")))}`, `data:text/html;base64,${base64(page(`<p>pa&#45;token, data&colon; and &lt;meta name="pa-token" content="${TOKEN}"&gt;</p>${meta("abc&#49;23")}`))}`, "data:text/html;base64,pa-token!", "data:text/html,100%&pa-token"];
+  const kept = [`data:text/html;charset=utf-16;base64,${utf16(page(meta("abc123"))).toString("base64")}`, `data:text/html;charset=made-up;base64,${base64(page(meta("abc123")))}`, `data:text/html;base64,${base64(page(meta("abc123")))}`, `data:text/html;base64,${base64(page(`<p>pa&#45;token, data&colon; and &lt;meta name="pa-token" content="${TOKEN}"&gt;</p>${meta("abc&#49;23")}`))}`, "data:text/html;base64,pa-token!", "data:text/html,100%&pa-token"];
   const { html } = load(page(kept.map((href) => `<a href="${href}">x</a>`).join("")));
   for (const href of kept) expect(html).toContain(href.replace("&", "&amp;"));
 });

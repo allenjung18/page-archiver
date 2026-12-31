@@ -1,7 +1,6 @@
-import { allElements, elementsOfTree, getAttr, isHtml, parseDocument, renameElement, serializeDocument, setAttr, tokens, type Document, type Element } from "./dom.ts";
-import { absoluteLink, makeLinksAbsolute, UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
-
-export const FRAME_ATTRIBUTES = ["srcdoc", `${UNFETCHED_ATTRIBUTE_PREFIX}srcdoc`];
+import { allElements, elementsOfTree, getAttr, isHtml, renameElement, serializeDocument, setAttr, tokens, type Document, type Element } from "./dom.ts";
+import { absoluteLink, makeLinksAbsolute } from "./inline/links.ts";
+import { FRAME_ATTRIBUTES, parseBounded } from "./nesting.ts";
 
 const LOADED_REL = /^stylesheet$|icon/;
 
@@ -28,7 +27,7 @@ function ownBase(doc: Document, documentUrl: string, page: Page): string | null 
   return base.href;
 }
 
-function resolveLinks(doc: Document, page: Page, outerBase: string | null): { base: string | null; resolved: boolean } {
+function resolveLinks(doc: Document, page: Page, outerBase: string | null, frames = 0): { base: string | null; resolved: boolean } {
   const base = ownBase(doc, outerBase ?? page.url, page) ?? outerBase;
   let resolved = base !== null;
   for (const el of allElements(doc)) {
@@ -40,8 +39,8 @@ function resolveLinks(doc: Document, page: Page, outerBase: string | null): { ba
     for (const name of FRAME_ATTRIBUTES) {
       const source = getAttr(el, name);
       if (source === null) continue;
-      const frame = parseDocument(source);
-      if (!resolveLinks(frame, page, base).resolved) continue;
+      const frame = parseBounded(source, frames + 1);
+      if (!resolveLinks(frame, page, base, frames + 1).resolved) continue;
       setAttr(el, name, serializeDocument(frame));
       resolved = true;
     }
@@ -51,7 +50,7 @@ function resolveLinks(doc: Document, page: Page, outerBase: string | null): { ba
 }
 
 export function resolveByOwnBase(html: string, page: Page): { html: string; base: string | null } {
-  const doc = parseDocument(html);
+  const doc = parseBounded(html);
   const { base, resolved } = resolveLinks(doc, page, null);
   return { html: resolved ? serializeDocument(doc) : html, base };
 }

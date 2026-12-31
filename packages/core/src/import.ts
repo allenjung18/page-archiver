@@ -2,12 +2,13 @@ import { LAZY_SRC_ATTRIBUTES } from "@page-archiver/serializer";
 import { TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { describePage, documentTitle, makeReader } from "./describe.ts";
-import { parseDocument, rewriteText, serializeDocument, type Document } from "./dom.ts";
-import { FRAME_ATTRIBUTES, resolveByOwnBase } from "./file-base.ts";
+import { isDeeperThan, parseDocument, rewriteText, serializeDocument, type Document } from "./dom.ts";
+import { resolveByOwnBase } from "./file-base.ts";
 import type { ReaderPageInfo } from "./extras/reader.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
+import { BROWSER_LEVELS, FRAME_ATTRIBUTES } from "./nesting.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeUntilStable, UnsettledHtmlError, URL_ATTRIBUTES, type ScriptReport } from "./sanitize.ts";
 import { refuseServerFile } from "./server-page.ts";
@@ -98,7 +99,11 @@ function importNotes(header: SavedHeader | null, kept: readonly string[], remove
   return { stamped: [`imported from a saved file${origin}`, ...notes], warnings: [`imported from ${source}${origin}`, ...notes] };
 }
 
-function readerCopy(html: string, info: ReaderPageInfo, base: string | null, warnings: string[]): Archive["reader"] {
+function readerCopy(doc: Document, html: string, info: ReaderPageInfo, base: string | null, warnings: string[]): Archive["reader"] {
+  if (isDeeperThan(doc, BROWSER_LEVELS)) {
+    warnings.push(`no reader copy: the page has more than ${BROWSER_LEVELS} elements one inside the other`);
+    return undefined;
+  }
   try {
     return makeReader(html, info.url, info, (m) => warnings.push(m), base ?? info.url);
   } catch (err) {
@@ -142,7 +147,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], { ...scripts, secrets }, opts.source);
   const { doc, html: archiveHtml, sha256 } = finishArchive(cleaned, { sourceUrl: parsed.href, canonicalUrl: canonical, capturedAt, captureId: header?.captureId, toolVersion: TOOL_VERSION, warnings: stamped });
 
-  const reader = opts.reader === false ? undefined : readerCopy(archiveHtml, { url: parsed.href, capturedAt }, base, warnings);
+  const reader = opts.reader === false ? undefined : readerCopy(doc, archiveHtml, { url: parsed.href, capturedAt }, base, warnings);
   const page = { html: archiveHtml, sourceUrl: parsed.href, finalUrl: parsed.href, capturedAt, sha256, warnings };
   const { id = newPageId(), sourceSha256 = hashOf(html), versionOf, tags } = opts;
   const meta = describePage({ ...page, id, canonicalUrl: canonical, title: documentTitle(doc), doc, reader, sourceSha256, versionOf, tags });
