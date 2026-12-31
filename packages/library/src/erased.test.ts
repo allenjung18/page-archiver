@@ -197,6 +197,25 @@ it("no other program can write between the last look for its writes and the mark
   expect(writes).toEqual(["let in", "kept out"]);
 });
 
+it("an open that builds the index says nothing when another program writes while it is cleared, and the next open clears what that one deleted", () => {
+  connect().pragma("user_version = 0");
+  let clearings = 0;
+  onExec("VACUUM", (vacuum) => {
+    vacuum();
+    if (clearings++) deleteWithoutErasing(others[0]!);
+    else others[0]!.exec("UPDATE pages SET title = title || '.'");
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  lib = reopened(lib);
+  expect(warn).not.toHaveBeenCalled();
+  expect(clearedFlag()).toBe(0);
+  expect(wordsLeft()).toContain(WORDS.text);
+  vi.restoreAllMocks();
+  lib = reopened(lib);
+  expect(clearedFlag()).toBe(1);
+  expect(wordsLeft()).toEqual([]);
+});
+
 it("a delete says so when another program wrote while the index was cleared", () => {
   stopErasing(connect());
   onExec("VACUUM", (vacuum) => {

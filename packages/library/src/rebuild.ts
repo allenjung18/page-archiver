@@ -24,15 +24,13 @@ const BUILD_CACHE_KIB = 256_000;
 export function ensureIndex(db: Database.Database, root: string): RebuildReport | null {
   assertOurs(db);
   if (isCurrent(db)) return null;
-  return rebuild(db, root, () => !isCurrent(db));
+  const report = buildAndCopy(db, root, () => !isCurrent(db));
+  clearOnce(db, () => {});
+  return report;
 }
 
 export function rebuildIndex(db: Database.Database, root: string): RebuildReport {
-  return rebuild(db, root, () => true)!;
-}
-
-function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
-  const report = buildAndCopy(db, root, isNeeded);
+  const report = buildAndCopy(db, root, () => true)!;
   clearOnce(db, warnNotCleared);
   return report;
 }
