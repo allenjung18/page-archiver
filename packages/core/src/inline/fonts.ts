@@ -140,6 +140,14 @@ export function isFontFile(bytes: Uint8Array): boolean {
   return FONT_STARTS.includes(String.fromCharCode(...bytes.subarray(0, 4)));
 }
 
+const FORMAT = /format\(\s*(["']?)([^"')]*)\1\s*\)(?:\s*tech\([^)]*\))?$/i;
+const KNOWN_FORMAT = /^(?:(?:woff2?|truetype|opentype)(?:-variations)?|collection)$/i;
+
+function hasKnownFormat(entry: string): boolean {
+  const format = FORMAT.exec(entry)?.[2];
+  return format === undefined || KNOWN_FORMAT.test(format.trim());
+}
+
 export interface FontSrcCheck {
   isUrl(entry: string): boolean;
   fetched(entry: string): boolean;
@@ -148,8 +156,9 @@ export interface FontSrcCheck {
 
 export async function pruneFontSrc(value: string, check: FontSrcCheck): Promise<string> {
   const entries = splitSrc(value);
-  const tried = entries.filter((e) => check.isUrl(e) && check.fetched(e));
-  let chosen = tried[0];
+  const fetched = entries.filter((e) => check.isUrl(e) && check.fetched(e));
+  const tried = fetched.filter(hasKnownFormat);
+  let chosen = tried[0] ?? fetched[0];
   if (!chosen) return value;
   if (tried.length > 1) {
     for (const entry of tried) {

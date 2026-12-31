@@ -116,6 +116,22 @@ it.each([
   expect(out).toBe(`@font-face{src:url("${toDataUri(bytes, mime)}")}`);
 });
 
+it.each([
+  [`url(f.woff2) format("woff2 supports variations")`, `url(f.woff2) format("woff2-variations")`],
+  [`url(f.ttf#x) format("svg")`, `url("f.ttf?format(svg)") format( truetype )`],
+  [`url(f.ttf#iefix) FORMAT( 'embedded-opentype' )`, `url(f.ttf)`],
+  [`url(f.ttc) format("nope") tech(variations)`, `url(f.ttc) format("collection") tech(variations)`],
+])("of two entries for one fetched file passes over %s, whose format() Chromium does not know", async (refused, used) => {
+  const check = { isUrl: isUrlEntry, fetched: () => true, isFont: async () => true };
+  expect(await pruneFontSrc(`${refused}, ${used}`, check)).toBe(used);
+  expect(await pruneFontSrc(refused, check)).toBe(refused);
+});
+
+it.each(["woff2", "WOFF", "truetype", "opentype", "collection", "woff-variations", "truetype-variations", "opentype-variations"])("knows the format %s", async (format) => {
+  const first = `url(a) format("${format}")`;
+  expect(await pruneFontSrc(`${first}, url(b)`, { isUrl: isUrlEntry, fetched: () => true, isFont: async () => true })).toBe(first);
+});
+
 it.each(["wOFF", "wOF2", "OTTO", "true", "ttcf", "\0\x01\0\0"])("knows a font file by its first bytes, %j", (start) => {
   expect(isFontFile(Buffer.from(`${start}....`))).toBe(true);
 });
