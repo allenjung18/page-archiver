@@ -683,7 +683,12 @@ served under `UI_CSP`. Archives are served by `archiveResponse` (`serve-archive.
 frame away. `App` (`ui/src/App.tsx`) holds the query and the open page. The hooks are in files of
 their own names beside it: `useList` reads the list, `useFilters` reads the sites and tags to choose
 from, and `useJobs` keeps the running job of each page, so a reply that comes after another page was
-opened refreshes the list and leaves the open page alone.
+opened refreshes the list and leaves the open page alone. One `Viewer` stays for all versions of a
+page (its `key` is the page's `jobKey`), so a tag typed during a re-capture is still there, with the
+focus, when the new version opens; until that version is loaded, the controls that change the page are
+off. A tab keeps the token it was loaded with. After a restart of `pa serve` its writes get a 401,
+which the UI words as a call to reload the tab (`RESTARTED`, `ui/src/api.ts`); nothing hands out the
+new token but the page itself.
 
 ## The extension (`packages/extension/src/`)
 

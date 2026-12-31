@@ -15,6 +15,8 @@ export interface Query {
 
 const token = document.querySelector<HTMLMetaElement>('meta[name="pa-token"]')?.content ?? "";
 
+const RESTARTED = "pa serve was restarted, so this tab can no longer change anything: reload the page, then try again";
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(message: string, status: number) {
@@ -31,6 +33,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new Error("the server did not answer");
   });
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (res.status === 401) throw new ApiError(RESTARTED, 401);
   if (!res.ok) throw new ApiError(data?.error ?? `the server answered with an error (${res.status})`, res.status);
   if (data === null) throw new Error("the server's answer could not be read");
   return data;

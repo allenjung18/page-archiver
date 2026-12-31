@@ -9,7 +9,7 @@ export interface LoadError {
   takesFocus?: boolean;
 }
 
-export const retrying = (error: LoadError | null) => error && { ...error, retrying: true };
+export const retrying = <E extends LoadError>(error: E | null) => error && { ...error, retrying: true };
 
 export function Failure({ error, what, onRetry }: { error: LoadError; what?: string; onRetry: () => void }) {
   const box = useRef<HTMLParagraphElement>(null);

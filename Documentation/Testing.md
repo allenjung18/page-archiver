@@ -47,6 +47,11 @@ a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, a
 `saves.test.ts` (a save that cannot be written, and one page saved twice) and `db.test.ts`. What
 they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.
 
+`in-use.test.ts` (`packages/server/src/`) holds the index's write lock from a second connection while
+the server is asked to write and to read. `App.test.ts` (`packages/server/ui/src/`) runs the whole
+reader UI in happy-dom with answers it holds back: what is typed during a re-capture, and what a tab
+says after a restart.
+
 `killed-save.test.ts` (`packages/library/src/`) kills real saves and tag changes. It starts `test/killed-save/child.ts`, a
 process of its own that imports a page through `openLibrary`, or changes the tags of one, and stops itself before or after a named
 write, move or erase on the disk (`Stop`), sends it SIGKILL there, checks what is on the disk, and opens

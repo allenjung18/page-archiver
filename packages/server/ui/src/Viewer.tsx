@@ -26,6 +26,28 @@ function Copy({ src, title }: { src: string; title: string }) {
   );
 }
 
+function DeleteButton({ disabled, onDelete }: { disabled: boolean; onDelete: () => void }) {
+  const [confirming, setConfirming] = useState<boolean | null>(null);
+  if (!confirming) {
+    return (
+      <button type="button" className="danger" autoFocus={confirming === false} onClick={() => setConfirming(true)}>
+        Delete
+      </button>
+    );
+  }
+  return (
+    <span className="confirm">
+      Delete this capture?{" "}
+      <button type="button" className="danger" disabled={disabled} onClick={onDelete}>
+        Yes, delete
+      </button>
+      <button type="button" autoFocus onClick={() => setConfirming(false)}>
+        Cancel
+      </button>
+    </span>
+  );
+}
+
 interface ViewerProps {
   id: string;
   generation: number;
@@ -40,8 +62,7 @@ interface ViewerProps {
 
 export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, onGone, onJob }: ViewerProps) {
   const [data, setData] = useState<{ page: PageRecord; versions: VersionRef[] } | null>(null);
-  const [failure, setFailure] = useState<LoadError | null>(null);
-  const [confirming, setConfirming] = useState<boolean | null>(null);
+  const [failure, setFailure] = useState<(LoadError & { id: string }) | null>(null);
   const [newTag, setNewTag] = useState("");
   const [presses, setPresses] = useState(0);
 
@@ -61,18 +82,19 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
         if (gone) onGone();
         if (!live) return;
         const takesFocus = gone && !!document.activeElement?.closest(`.viewer, [data-id="${id}"]`);
-        setFailure({ message: gone ? GONE : e.message, retrying: false, attempt: generation, gone, takesFocus });
-        if (gone) setData(null);
+        setFailure({ id, message: gone ? GONE : e.message, retrying: false, attempt: generation, gone, takesFocus });
+        setData((d) => (gone || d?.page.id !== id ? null : d));
       });
     return () => {
       live = false;
     };
   }, [id, generation, onView, onGone]);
 
-  const failed = failure && <Failure error={failure} onRetry={onRetry} />;
+  const failed = failure?.id === id && <Failure error={failure} onRetry={onRetry} />;
   if (!data) return <section className="viewer empty">{failed || "Loading…"}</section>;
   const { page, versions } = data;
   const busy = jobs[jobKey(page)];
+  const locked = busy !== undefined || page.id !== id;
 
   const show = (v: View) => {
     onView(v);
@@ -82,7 +104,7 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
   const changeTags = (add: string[], remove: string[]) =>
     onJob(page, "Tagging…", async () => {
       const p = await api.tag(page.id, add, remove);
-      setData({ page: p, versions });
+      setData((d) => (d?.page.id === p.id ? { ...d, page: p } : d));
       setNewTag((typed) => (add.includes(typed.trim()) ? "" : typed));
       return { next: p.id };
     });
@@ -90,6 +112,11 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
   const recapture = async () => {
     const { page: next, warnings } = await api.recapture(page.id);
     return { next: next.id, warnings };
+  };
+
+  const remove = async () => {
+    await api.remove(page.id);
+    return { next: null };
   };
 
   const addTag = (e: FormEvent) => {
@@ -131,34 +158,10 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
               Reader
             </button>
           </div>
-          <button type="button" disabled={busy !== undefined} onClick={() => onJob(page, "Capturing…", recapture)}>
+          <button type="button" disabled={locked} onClick={() => onJob(page, "Capturing…", recapture)}>
             Re-capture
           </button>
-          {confirming ? (
-            <span className="confirm">
-              Delete this capture?{" "}
-              <button
-                type="button"
-                className="danger"
-                disabled={busy !== undefined}
-                onClick={() =>
-                  onJob(page, "Deleting…", async () => {
-                    await api.remove(page.id);
-                    return { next: null };
-                  })
-                }
-              >
-                Yes, delete
-              </button>
-              <button type="button" autoFocus onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-            </span>
-          ) : (
-            <button type="button" className="danger" autoFocus={confirming === false} onClick={() => setConfirming(true)}>
-              Delete
-            </button>
-          )}
+          <DeleteButton key={page.id} disabled={locked} onDelete={() => onJob(page, "Deleting…", remove)} />
           <span className="busy" role="status">
             {busy}
           </span>
@@ -167,20 +170,20 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
           {page.tags.map((t) => (
             <span key={t} className="tag">
               {t}
-              <button type="button" aria-label={`Remove tag ${t}`} disabled={busy !== undefined} onClick={() => changeTags([], [t])}>
+              <button type="button" aria-label={`Remove tag ${t}`} disabled={locked} onClick={() => changeTags([], [t])}>
                 ×
               </button>
             </span>
           ))}
           <form onSubmit={addTag}>
             <input aria-label="New tag" placeholder="add a tag" value={newTag} onChange={(e) => setNewTag(e.target.value)} />
-            <button type="submit" disabled={busy !== undefined}>
+            <button type="submit" disabled={locked}>
               Add
             </button>
           </form>
         </div>
       </header>
-      <Copy key={`${view}/${presses}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} />
+      <Copy key={`${page.id}/${view}/${presses}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} />
     </section>
   );
 }
