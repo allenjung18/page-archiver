@@ -63,6 +63,7 @@ describe("parseMhtml", () => {
       [sample().replace("Content-Type: image/png\r\n", ""), /part 2 .* no Content-Type|part 2 has no Content-Type/],
       [sample().replace("caf=C3=A9", "caf=ZZ"), /part 1 .*bad quoted-printable escape =ZZ/],
       [sample().replace(PNG.toString("base64").slice(8), "!!!"), /part 2 .*bad base64/],
+      [sample().replace("http://assets.test/i.png", "data:text/html,s3cret").replace(PNG.toString("base64").slice(8), "!!!"), /^part 2 \(data:text\/html\): bad base64/],
       [sample().replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: x-gzip"), /unknown Content-Transfer-Encoding x-gzip/],
       ["no headers at all", /no empty line/],
     ];

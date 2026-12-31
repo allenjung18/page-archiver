@@ -1,5 +1,6 @@
 import type { Frame, Page } from "playwright";
 import { answeringFrames, FRAME_DEADLINE_MS, inFrame } from "./answers.ts";
+import { frameName } from "./frames.ts";
 
 export const DEFAULT_DISMISS_SELECTORS: readonly string[] = [
   "#onetrust-reject-all-handler",
@@ -51,7 +52,7 @@ export async function dismissConsent(page: Page, warn: (message: string) => void
   const clicked: string[] = [];
   for await (const frame of answeringFrames(page)) {
     const selector = await inFrame(page, frame, (wanted) => dismissIn(frame, selectors, wanted)).catch(() => {
-      warn(`frame ${frame.url()}: did not answer within ${FRAME_DEADLINE_MS / 1000} s; its consent buttons were passed over`);
+      warn(`frame ${frameName(frame.url())}: did not answer within ${FRAME_DEADLINE_MS / 1000} s; its consent buttons were passed over`);
     });
     if (selector) clicked.push(selector);
   }

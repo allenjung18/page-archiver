@@ -42,7 +42,7 @@ export async function snapshotFrames<F extends FrameLike>(
         await el.dispose();
         marked.push({ id, child });
       } catch (err) {
-        opts.warn(`frame ${child.url()}: could not be located (${firstLine(err)}); left empty`);
+        opts.warn(`frame ${frameName(child.url())}: could not be located (${firstLine(err)}); left empty`);
       }
     }
     return snap(frame);
@@ -51,13 +51,13 @@ export async function snapshotFrames<F extends FrameLike>(
   await Promise.all(marked.map(({ child }) => answers(child)));
   for (const { id, child } of marked) {
     if (depth + 1 > maxDepth) {
-      opts.warn(`frame ${child.url()}: nested deeper than ${maxDepth} frames; left empty`);
+      opts.warn(`frame ${frameName(child.url())}: nested deeper than ${maxDepth} frames; left empty`);
       capture.children.set(id, null);
       continue;
     }
     if (!(await answers(child))) {
       if (child.url()) {
-        opts.warn(`frame ${child.url()}: did not answer within ${FRAME_DEADLINE_MS / 1000} s; left empty`);
+        opts.warn(`frame ${frameName(child.url())}: did not answer within ${FRAME_DEADLINE_MS / 1000} s; left empty`);
         capture.children.set(id, null);
       }
       continue;
@@ -65,7 +65,7 @@ export async function snapshotFrames<F extends FrameLike>(
     try {
       capture.children.set(id, await snapshotFrames(child, snap, opts, depth + 1, ids));
     } catch (err) {
-      opts.warn(`frame ${child.url()}: could not be captured (${firstLine(err)}); left empty`);
+      opts.warn(`frame ${frameName(child.url())}: could not be captured (${firstLine(err)}); left empty`);
       capture.children.set(id, null);
     }
   }
@@ -77,7 +77,8 @@ export function capturesBelow(capture: FrameCapture): FrameCapture[] {
 }
 
 export function frameName(url: string): string {
-  return url.startsWith("data:") ? url.split(",")[0]! : url;
+  const data = /^(data:)(?:([^,]*),)?/i.exec(url.replace(/^[^!-~]+|[\t\n\r]/g, ""));
+  return data ? data[1]! + (data[2] ?? "") : url;
 }
 
 export function firstLine(err: unknown): string {

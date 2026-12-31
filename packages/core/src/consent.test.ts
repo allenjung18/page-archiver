@@ -13,7 +13,7 @@ it("passes over a frame that stops answering while its buttons are looked for, b
   const click = vi.fn(async () => undefined);
   const warnings: string[] = [];
   const frame = (isVisible: () => Promise<boolean>, evaluate: () => Promise<unknown>) =>
-    ({ page: () => page, url: () => "http://f.test/", evaluate, locator: () => ({ first: () => ({ isVisible, click }) }) }) as unknown as Frame;
+    ({ page: () => page, url: () => "data:text/html,s3cret", evaluate, locator: () => ({ first: () => ({ isVisible, click }) }) }) as unknown as Frame;
   const never = () => new Promise<never>(() => undefined);
   let silent = false;
   let wake: (visible: boolean) => void = () => undefined;
@@ -24,7 +24,7 @@ it("passes over a frame that stops answering while its buttons are looked for, b
   const clicked = dismissConsent(page, (m) => warnings.push(m), ["#no"]);
   await vi.advanceTimersByTimeAsync(5 * FRAME_DEADLINE_MS);
   expect(await clicked).toEqual(["#no", "#no"]);
-  expect(warnings).toEqual(["frame http://f.test/: did not answer within 5 s; its consent buttons were passed over"]);
+  expect(warnings).toEqual(["frame data:text/html: did not answer within 5 s; its consent buttons were passed over"]);
   wake(true);
   await vi.advanceTimersByTimeAsync(0);
   expect(click, "the frame that was passed over answers after all").toHaveBeenCalledTimes(2);

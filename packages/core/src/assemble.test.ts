@@ -9,9 +9,9 @@ const url = "https://made.test/p";
 
 const frameOf = (html: string, depth: number, children: FrameCapture["children"] = new Map()): FrameCapture => ({ snap: { html, baseUrl: url, url, title: "", manifest: [], fonts: [], warnings: [] }, url, depth, children });
 
-function assembled(html: string, child?: string) {
+function assembled(html: string, child?: string | FrameCapture) {
   return assemble({
-    tree: frameOf(html, 0, new Map(child === undefined ? [] : [["f1", frameOf(child, 1)]])),
+    tree: frameOf(html, 0, new Map(child === undefined ? [] : [["f1", typeof child === "string" ? frameOf(child, 1) : child]])),
     sourceUrl: url,
     capturedAt: new Date(0),
     resolver: { get: async () => null, warnings: [] } as unknown as Resolver,
@@ -49,4 +49,15 @@ it.each([
   ["another element", `<p name="pa-token" content="${TOKEN}">`],
 ])("saves a page whose pa-token meta is not the server's: %s", async (_, html) => {
   await expect(assembled(html)).resolves.toBeDefined();
+});
+
+it("leaves what a data: frame holds out of the frame's own warnings", async () => {
+  const at = "data:text/html,<input value=s3cret>";
+  const frame = frameOf("<p>x</p>", 1);
+  const { warnings, summary } = await assembled(
+    `<iframe ${FRAME_ATTRIBUTE}="f1" src="${at}"></iframe>`,
+    { ...frame, url: at, snap: { ...frame.snap, baseUrl: at, url: at, warnings: ["canvas #c reads back blank"] } },
+  );
+  expect(warnings).toEqual(["frame data:text/html: canvas #c reads back blank"]);
+  expect(summary.join()).not.toContain("s3cret");
 });

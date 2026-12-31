@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Resource } from "../resources.ts";
-import { customPropertyStrings, hasCssRefs, inlineCss, inlineCustomPropertyStrings, inlineUrls, parseImport, resolveCssUrl, type CssContext, type StringScope } from "./css.ts";
+import { customPropertyStrings, hasCssRefs, inlineCss, inlineCustomPropertyStrings, inlineUrls, parseImport, resolveCssUrl, type CssContext, type StringScope, setImportsAside } from "./css.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_URI = `data:image/png;base64,${PNG.toString("base64")}`;
@@ -194,6 +194,29 @@ describe("data: stylesheets", () => {
     const out = await inlineCss(`@import url("data:text/plain,.a%7Bb:c%7D");.x{y:1}`, "http://s.test/", ctx);
     expect(out).toBe(`.x{y:1}`);
     expect(warnings[0]).toMatch(/not understood; dropped$/);
+  });
+});
+
+describe("the warnings about a data: sheet, or the CSS of a data: page", () => {
+  const PAGE = "data:text/html,s3cret";
+  const sheet = (css: string) => `data:text/css,${encodeURIComponent(css)}`;
+  const nested = (levels: number): string => (levels ? sheet(`@import "${nested(levels - 1)}";`) : sheet("s3cret{}"));
+
+  it.each([
+    ["does not parse", "a{", PAGE, /^data:text\/html: CSS did not parse \(.*\); url\(\)s inlined, @import set aside$/],
+    ["is not CSS", `@import url("data:text/plain,s3cret") print;`, PAGE, /^data:text\/html: @import url\("data:text\/plain not understood; dropped$/],
+    ["is not CSS, in CSS escapes", `@import "\\64 a\\9 ta:text/plain,s3cret";`, PAGE, /^data:text\/html: @import "data:text\/plain not understood; dropped$/],
+    ["imports itself", `@import "${sheet("s3cret{}")}";`, sheet("s3cret{}"), /^data:text\/css: @import data:text\/css is a cycle; dropped$/],
+    ["is imported too deep", `@import "${nested(17)}";`, PAGE, /^data:text\/css: @import data:text\/css nested deeper than 16; dropped$/],
+    ["is an import that does not parse", `@import "${sheet("s3cret{")}";`, PAGE, /^data:text\/css: CSS did not parse \(.*\); dropped, with the @import in data:text\/html$/],
+  ])("leave out what it holds when it %s", async (_, css, at, warning) => {
+    const { ctx, warnings } = site({});
+    await inlineCss(css, at, ctx);
+    expect(warnings).toEqual([expect.stringMatching(warning)]);
+  });
+
+  it("is left out of the comment on an @import set aside too", () => {
+    expect(setImportsAside(`@import " data:text/css,s3cret{}";`, PAGE)).toBe("/* page-archiver unfetched @import: data:text/css */");
   });
 });
 

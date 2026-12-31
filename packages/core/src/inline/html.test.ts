@@ -111,6 +111,11 @@ describe("inlineDocument", () => {
     expect(out, "no link left to load from disk").not.toContain("<link");
   });
 
+  it("names an alternate data: stylesheet it drops without what it holds", async () => {
+    const { warnings } = await run(`<link rel="alternate stylesheet" href="data:text/css,.s3cret{}">`, {});
+    expect(warnings).toEqual(["data:text/css: alternate stylesheet dropped"]);
+  });
+
   it("drops an alternate stylesheet with a warning", async () => {
     const { out, warnings } = await run(`<link rel="alternate stylesheet" href="/alt.css">`, { "http://site.test/alt.css": "a{}" });
     expect(out).not.toContain("alt.css");

@@ -55,6 +55,16 @@ describe("buildTree", () => {
     expect(t.warnings).toEqual(["frame https://ads.test/x: the extension could not reach it; left empty"]);
   });
 
+  it("leaves what a data: frame holds out of its warnings", () => {
+    const at = "data:text/html,s3cret";
+    const reports = [{ frameId: 0, report: report(`<iframe ${M}="a" src="${at}"></iframe><iframe ${M}="b" src="${at}"></iframe>`, "http://t.test/", null) }, { frameId: 3, report: report("<p>b</p>", at, "b") }];
+    const marked = [{ id: "a", src: at }, { id: "b", src: at }];
+    expect(buildTree({ reports, marked, maxDepth: 0 }).warnings).toEqual([
+      "frame data:text/html: the extension could not reach it; left empty",
+      "frame data:text/html: nested deeper than 0 frames; left empty",
+    ]);
+  });
+
   it("stops at the depth cap, even when a frame claims its own id (no endless tree)", () => {
     const self = report(`<iframe ${M}="a" src="/a"></iframe>`, "http://t.test/a", "a");
     const t = buildTree({

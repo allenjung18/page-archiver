@@ -1,5 +1,6 @@
 import postcss, { type AtRule, type ChildNode, type Declaration, type Root } from "postcss";
 import { utf8 } from "../bytes.ts";
+import { frameName } from "../frames.ts";
 import type { Resource } from "../resources.ts";
 import { afterToken, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isUrlEntry, parseImport, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
@@ -76,8 +77,10 @@ export function dataCssText(value: string, anyType = false): string | null {
   return decode(dataBody(body, isBase64));
 }
 
-export function sheetLabel(url: string): string {
-  return /^data:/i.test(url) && url.length > 48 ? `${url.slice(0, 47)}…` : url;
+function importLabel(params: string): string {
+  const text = unescapeCss(params).replace(/[\t\n\r]/g, "");
+  const at = text.search(/data:/i);
+  return at < 0 ? params : text.slice(0, at) + frameName(text.slice(at));
 }
 
 function isRelativeRef(raw: string): boolean {
@@ -228,7 +231,7 @@ export function setImportsAside(css: string, sheetUrl: string): string {
       end = css[end] === "(" ? groupEnd(css, end) : afterToken(css, end);
     }
     const p = parseImport(css.slice(nameEnd, end));
-    const url = p ? (resolveCssUrl(p.url, sheetUrl) ?? (/^\s*data:/i.test(p.url) ? sheetLabel(p.url.trim()) : null)) : null;
+    const url = p ? (resolveCssUrl(p.url, sheetUrl) ?? (/^\s*data:/i.test(p.url) ? frameName(p.url) : null)) : null;
     if (css[end] === ";") end++;
     out += css.slice(last, at) + `/*${unfetchedNote("@import", url ?? "(not understood)")}*/`;
     last = end;
@@ -248,7 +251,7 @@ function holdsCustomValue(decl: Declaration): boolean {
 }
 
 export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, stack: readonly string[] = []): Promise<string> {
-  const label = sheetLabel(sheetUrl);
+  const label = frameName(sheetUrl);
   let root: Root;
   try {
     root = postcss.parse(css, { from: undefined });
@@ -293,17 +296,17 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
     const data = p ? dataCssText(p.url, ctx.quirks) : null;
     const url = p ? (data !== null ? trimUrl(p.url) : resolveCssUrl(p.url, sheetUrl)) : null;
     if (!p || !url) {
-      ctx.warn(`${label}: @import ${sheetLabel(at.params)} not understood; dropped`);
+      ctx.warn(`${label}: @import ${importLabel(at.params)} not understood; dropped`);
       at.remove();
       continue;
     }
     if (chain.includes(url)) {
-      ctx.warn(`${label}: @import ${sheetLabel(url)} is a cycle; dropped`);
+      ctx.warn(`${label}: @import ${frameName(url)} is a cycle; dropped`);
       at.remove();
       continue;
     }
     if (chain.length > MAX_IMPORT_DEPTH) {
-      ctx.warn(`${label}: @import ${sheetLabel(url)} nested deeper than ${MAX_IMPORT_DEPTH}; dropped`);
+      ctx.warn(`${label}: @import ${frameName(url)} nested deeper than ${MAX_IMPORT_DEPTH}; dropped`);
       at.remove();
       continue;
     }
@@ -317,7 +320,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
       text = decode(res.bytes);
     }
     const dropped = (err: unknown) => {
-      ctx.warn(`${sheetLabel(url)}: CSS did not parse (${(err as Error).message.split("\n")[0]}); dropped, with the @import in ${label}`);
+      ctx.warn(`${frameName(url)}: CSS did not parse (${(err as Error).message.split("\n")[0]}); dropped, with the @import in ${label}`);
       at.replaceWith(postcss.comment({ text: `page-archiver dropped @import: ${url.replace(/\*\//g, "*%2F")} (CSS did not parse)` }));
     };
     try {

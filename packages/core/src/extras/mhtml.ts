@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import { parseDocument } from "../dom.ts";
+import { frameName } from "../frames.ts";
 import { SERVER_PAGE } from "../page-url.ts";
 import { showsServerPage } from "../server-page.ts";
 
@@ -143,7 +144,7 @@ export function parseMhtml(text: string): Mhtml {
     try {
       body = decodeBody(partBody, (h["content-transfer-encoding"] ?? "").toLowerCase());
     } catch (err) {
-      throw new MhtmlError(`part ${i + 1} (${h["content-location"] ?? type}): ${(err as Error).message}`);
+      throw new MhtmlError(`part ${i + 1} (${frameName(h["content-location"] ?? type)}): ${(err as Error).message}`);
     }
     return { headers: h, type, location: h["content-location"] ?? null, body };
   });

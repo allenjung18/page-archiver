@@ -2,7 +2,7 @@ import { TOOL_VERSION } from "./archive.ts";
 import { utf8Length } from "./bytes.ts";
 import { allElements, getAttr, removeAttr, serializeDocument, setAttr, type Document, type Element } from "./dom.ts";
 import { finishArchive } from "./finish.ts";
-import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
+import { FRAME_ATTRIBUTE, frameName, type FrameCapture } from "./frames.ts";
 import { createFontFilter } from "./inline/fonts.ts";
 import { inlineDocument } from "./inline/html.ts";
 import { setRemoteAside } from "./inline/remote.ts";
@@ -25,7 +25,7 @@ export interface BuildContext {
 
 export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Promise<Document> {
   const { snap } = capture;
-  for (const w of snap.warnings ?? []) ctx.warn(capture.depth ? `frame ${capture.url}: ${w}` : w);
+  for (const w of snap.warnings ?? []) ctx.warn(capture.depth ? `frame ${frameName(capture.url)}: ${w}` : w);
   const { doc, removed } = sanitizeUntilStable(snap.html);
   refuseServerPage(doc, capture.depth === 0);
   ctx.built.removed.elements += removed.elements;

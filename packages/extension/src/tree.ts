@@ -1,4 +1,4 @@
-import type { FrameCapture } from "@page-archiver/core/portable";
+import { frameName, type FrameCapture } from "@page-archiver/core/portable";
 import type { FrameReport, MarkedFrame } from "./protocol.ts";
 import { FRAME_ATTRIBUTE } from "./content.ts";
 
@@ -28,7 +28,7 @@ export function buildTree(input: TreeInput): Tree {
   }
   const srcOf = new Map(input.marked.map((m) => [m.id, m.src]));
   const warnings: string[] = [];
-  const label = (id: string) => srcOf.get(id) || "(no src)";
+  const label = (id: string) => frameName(srcOf.get(id) ?? "") || "(no src)";
 
   const node = (report: FrameReport, depth: number): FrameCapture => {
     const children = new Map<string, FrameCapture | null>();
@@ -40,7 +40,7 @@ export function buildTree(input: TreeInput): Tree {
         warnings.push(`frame ${label(id)}: the extension could not reach it; left empty`);
         children.set(id, null);
       } else if (depth + 1 > input.maxDepth) {
-        warnings.push(`frame ${child.snap.url}: nested deeper than ${input.maxDepth} frames; left empty`);
+        warnings.push(`frame ${frameName(child.snap.url)}: nested deeper than ${input.maxDepth} frames; left empty`);
         children.set(id, null);
       } else {
         children.set(id, node(child, depth + 1));

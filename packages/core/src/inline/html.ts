@@ -1,7 +1,8 @@
 import { allElements, createElement, detach, getAttr, isHtml, removeAttr, replaceWith, setAttr, setStyleText, SVG_NAMESPACE, textOf, tokens, type Document, type Element } from "../dom.ts";
+import { frameName } from "../frames.ts";
 import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
-import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, trimUrl, UNFETCHED_URL } from "./css.ts";
+import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, isHtmlPage, normalizeMime, toDataUri } from "./datauri.ts";
 import { getFile, getSheet } from "./file.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
@@ -24,7 +25,7 @@ async function inlineStylesheetLink(link: Element, ctx: HtmlContext): Promise<vo
   const href = data !== null ? trimUrl(raw!) : fetchable(raw, ctx.baseUrl);
   if (!href) return;
   if (rel.includes("alternate")) {
-    ctx.warn(`${sheetLabel(href)}: alternate stylesheet dropped`);
+    ctx.warn(`${frameName(href)}: alternate stylesheet dropped`);
     detach(link);
     return;
   }

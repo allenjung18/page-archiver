@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "@page-archiver/serializer";
 import { FRAME_DEADLINE_MS, SNAPSHOT_DEADLINE_MS } from "./answers.ts";
-import { FRAME_ATTRIBUTE, snapshotFrames, type FrameLike } from "./frames.ts";
+import { FRAME_ATTRIBUTE, frameName, snapshotFrames, type FrameLike } from "./frames.ts";
+
+const SECRET_FRAME = "data:text/html,<input value=s3cret>";
 
 interface Fake extends FrameLike {
   name: string;
@@ -139,4 +141,29 @@ describe("snapshotFrames", () => {
       ["f3", "ok"],
     ]);
   });
+
+  it.each<[string, Parameters<typeof frame>[2] & object, number, string]>([
+    ["could not be located", { noElement: true }, 5, "could not be located (detached)"],
+    ["is nested too deep", {}, 0, "nested deeper than 0 frames"],
+    ["never answers", { silent: true }, 5, "did not answer within 5 s"],
+    ["could not be captured", {}, 5, "could not be captured (Execution context was destroyed)"],
+  ])("leaves what a data: frame holds out of the warning that it %s", async (_, o, maxDepth, why) => {
+    vi.useFakeTimers();
+    const warnings: string[] = [];
+    const done = snapshotFrames(frame("top", [frame("broken", [], { ...o, url: SECRET_FRAME })]), snap, { maxDepth, warn: (m) => warnings.push(m) });
+    await vi.advanceTimersByTimeAsync(FRAME_DEADLINE_MS);
+    await done;
+    expect(warnings).toEqual([`frame data:text/html: ${why}; left empty`]);
+  });
+});
+
+it.each([
+  ["https://a.test/x?q=data:,y", "https://a.test/x?q=data:,y"],
+  ["/a,b", "/a,b"],
+  ["data:text/html;base64,c2VjcmV0", "data:text/html;base64"],
+  [" \u0001DATA:text/html,s3cret", "DATA:text/html"],
+  ["da\nta:text/html,s3cret", "data:text/html"],
+  ["data:s3cret", "data:"],
+])("names the frame %j in a warning as %j", (url, name) => {
+  expect(frameName(url)).toBe(name);
 });

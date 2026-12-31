@@ -1,6 +1,7 @@
 import type { Frame, Locator, Page } from "playwright";
 import { answeringFrames, answers, FRAME_DEADLINE_MS, inFrame, inTime } from "./answers.ts";
 import { UNANSWERED, UNHIDDEN, withSecretsHidden } from "./extras/shot.ts";
+import { frameName } from "./frames.ts";
 import { POSTER_FRAME_ATTRIBUTE, VIDEO_RATIO_ATTRIBUTE } from "./inline/media.ts";
 
 export const MAX_POSTER_FRAMES = 20;
@@ -66,7 +67,7 @@ async function posterFrame(frame: Frame, i: number, shoot: (video: Locator) => P
     return true;
   } catch (err) {
     const src = await video.evaluate((v: HTMLVideoElement) => v.currentSrc || v.src).catch(() => "");
-    warn(`video ${src || `#${i + 1}`}: no poster frame (${(err as Error).message.split("\n")[0]})`);
+    warn(`video ${frameName(src) || `#${i + 1}`}: no poster frame (${(err as Error).message.split("\n")[0]})`);
   }
   return false;
 }

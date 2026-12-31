@@ -72,7 +72,7 @@ function shown(taken: () => Promise<Buffer>) {
   return {
     isVisible: async () => true,
     boundingBox: async () => ({ width: 9, height: 9 }),
-    evaluate: async () => true,
+    evaluate: async () => "a.mp4",
     evaluateHandle: async () => ({ evaluate: async () => undefined, dispose: async () => undefined }),
     screenshot: taken,
   };
@@ -119,4 +119,16 @@ it("shows the fields of the page again before it goes on from a frame given up",
   await vi.advanceTimersByTimeAsync(3 * FRAME_DEADLINE_MS);
   await done;
   expect(seen).toEqual([0, 0]);
+});
+
+it.each([
+  ["data:video/mp4;base64,czNjcmV0", "video data:video/mp4;base64: no poster frame (no picture)"],
+  ["http://a.test/v.mp4", "video http://a.test/v.mp4: no poster frame (no picture)"],
+  ["", "video #1: no poster frame (no picture)"],
+])("names a video at %j without what a data: address holds", async (src, warning) => {
+  const video = { ...shown(() => Promise.reject(new Error("no picture"))), evaluate: async (ask: (v: object) => unknown) => ask({ readyState: 2, currentSrc: "", src }) || src };
+  const main = { ...frame(Promise.resolve(1), () => undefined), locator: () => ({ evaluateAll: async () => 1, nth: () => video }) } as unknown as Frame;
+  const warnings: string[] = [];
+  await capturePosterFrames({ frames: () => [main], mainFrame: () => main } as unknown as Page, BUNDLE, (m) => warnings.push(m));
+  expect(warnings).toEqual([warning]);
 });
