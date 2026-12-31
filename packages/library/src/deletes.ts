@@ -83,12 +83,18 @@ function moveHome(db: Database.Database, root: string, name: string, meta: PageM
   return existsSync(join(root, month)) ? `move it to ${place}` : `make the folder ${month} and move it to ${place}`;
 }
 
-const SIZE_OF: Record<string, keyof PageMeta["bytes"]> = { [ARCHIVE_FILE]: "archive", [READER_FILE]: "reader", [MHTML_FILE]: "mhtml", [PNG_FILE]: "png", [PDF_FILE]: "pdf" };
+const SIZE_OF = new Map<string, keyof PageMeta["bytes"]>([
+  [ARCHIVE_FILE, "archive"],
+  [READER_FILE, "reader"],
+  [MHTML_FILE, "mhtml"],
+  [PNG_FILE, "png"],
+  [PDF_FILE, "pdf"],
+]);
 
 function holdsFile(root: string, dir: string, name: string, bytes: Partial<PageMeta["bytes"]> | undefined): boolean {
   const file = statSync(join(root, dir, name), { throwIfNoEntry: false });
   if (!file?.isFile()) return false;
-  const kind = SIZE_OF[name];
+  const kind = SIZE_OF.get(name);
   return kind === undefined || (file.size > 0 && file.size === (bytes?.[kind] ?? file.size));
 }
 
@@ -204,7 +210,7 @@ function filesIn(root: string, dir: string | undefined): string[] {
 }
 
 const isLost = (root: string, from: string | undefined, to: string, name: string): boolean =>
-  from !== undefined && name !== META_FILE && !(name in SIZE_OF) && !readFileSync(join(root, from, name)).equals(readFileSync(join(root, to, name)));
+  from !== undefined && name !== META_FILE && !SIZE_OF.has(name) && !readFileSync(join(root, from, name)).equals(readFileSync(join(root, to, name)));
 
 function sameSource(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
   if (!meta.sourceSha256) return null;

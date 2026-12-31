@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
 import { LibraryError, uncheckable } from "./errors.ts";
 import { pathIn, RELISTED } from "./layout.ts";
+import { isPageId } from "./mark-names.ts";
 
 function idIn(root: string, dir: string): string {
   const { id } = JSON.parse(readFileSync(join(root, dir, META_FILE), "utf8")) as { id?: unknown };
-  if (typeof id !== "string") throw new Error("meta.json has no id");
+  if (typeof id !== "string" || !isPageId(id)) throw new Error("meta.json has no valid id");
   return id;
 }
 

@@ -45,6 +45,7 @@ describe("the path a page is opened at", () => {
   it.each([
     ["was renamed", () => renameSync(lib.pathOf(kelp, ""), join(lib.root, "2026/05/renamed")), "2026/05/renamed"],
     ["has a damaged meta.json", () => breakMeta(kelp), null],
+    ["has a malformed id in its meta.json", () => writeFileSync(lib.pathOf(kelp, META_FILE), '{ "id": "KELP" }'), null],
     ["has no meta.json", () => rmSync(lib.pathOf(kelp, META_FILE)), null],
     ["is gone", () => rmSync(lib.pathOf(kelp, ""), { recursive: true }), null],
   ])("is given when the page's own folder %s", (_, change, dir) => {

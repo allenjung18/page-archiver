@@ -343,6 +343,7 @@ describe("a delete that was killed", () => {
     it.each([
       ["only the old one has a file", PDF_FILE, null],
       ["a file put in by hand is not the same in the two", "notes.txt", "other notes"],
+      ["such a file is named like a property of every object", "constructor", "other notes"],
     ])("keeps both when %s", (_, name, theirs) => {
       const page = lib.search("zanzibarite")[0]!;
       const dir = saveAgain(page);
