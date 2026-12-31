@@ -239,9 +239,11 @@ describe("search in text written without spaces", () => {
     ["whelk OR 図鑑", "whelkの図鑑"],
     ["海 OR 図鑑", "図鑑の本"],
   ])("puts the page with the words in its title first when many pages in such text have them: %s, %s", (query, title) => {
-    for (let i = 0; i < 40; i++) add(`text${i}`, `貝 ${i}`, `貝と${["whelk cockle", "limpet", "whelk cockle", "limpet", "whelk limpet cockle"][i % 5]}の話。${"海".repeat(200)}`);
-    for (const name of ["a", "b"]) add(name, "Notes", `One whelk and one limpet. ${"clam ".repeat(300)}`);
-    add("titled", title, "Shells.");
+    lib.db.transaction(() => {
+      for (let i = 0; i < 40; i++) add(`text${i}`, `貝 ${i}`, `貝と${["whelk cockle", "limpet", "whelk cockle", "limpet", "whelk limpet cockle"][i % 5]}の話。${"海".repeat(200)}`);
+      for (const name of ["a", "b"]) add(name, "Notes", `One whelk and one limpet. ${"clam ".repeat(300)}`);
+      add("titled", title, "Shells.");
+    })();
     expect(lib.search(query, { limit: 1 }).map((h) => h.title)).toEqual([title]);
   });
 
@@ -259,7 +261,9 @@ describe("search in text written without spaces", () => {
 
   it("puts a page with the word in its title first, also when it is joined to such text", () => {
     add("weak", "Notes", `One mention of quahog. ${"clam ".repeat(200)}`);
-    for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝とquahogの話。${"海".repeat(200)}`);
+    lib.db.transaction(() => {
+      for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝とquahogの話。${"海".repeat(200)}`);
+    })();
     add("zenith", "quahogの入門", "貝の本");
     expect(lib.search("quahog", { limit: 1 }).map((h) => h.title)).toEqual(["quahogの入門"]);
     expect(lib.search("quahog")).toHaveLength(22);
