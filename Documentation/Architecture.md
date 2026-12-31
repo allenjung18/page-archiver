@@ -741,7 +741,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   next open (unless another process is using the index), by an open library that opens the index
   again, before each save or import, or by reindex: `.deleted-*` is erased, once the row of its page is gone
   if that page has no folder; `.deleting-*` is indexed if the index has lost it and then, once that is
-  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. The kept copy first takes the tags it lacks from the erased one (`passTagsOn`, with a `.tagging-` file as for `tag`), and the erased page first leaves the index if that still has it, as when the process was killed before the commit. One that cannot be put back,
+  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. The erased page leaves the index first, if that still has it, as when the process was killed before the commit; then the kept copy takes the tags it lacks (`passTagsOn`, with a `.tagging-` file as for `tag`), and only then is the old folder erased. One that cannot be put back,
   or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
   the cause is fixed.
 
