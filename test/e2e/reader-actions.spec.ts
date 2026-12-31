@@ -406,7 +406,7 @@ test("a re-capture that came with warnings lists them one to a line until a comp
   await button(page, "Re-capture").click();
   await captures.release((route) => route.fallback());
   const notice = page.getByRole("alert");
-  const lines = new RegExp(`^${SOURDOUGH}: the new version may be incomplete\nthe page answered HTTP 500\n--wait-for x+ never appeared$`);
+  const lines = new RegExp(`^${SOURDOUGH}: the new version is saved, with warnings\nthe page answered HTTP 500\n--wait-for x+ never appeared$`);
   await expect(notice).toHaveText(lines, { useInnerText: true });
   expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   await open(page, SOURDOUGH);

@@ -34,6 +34,8 @@ const tagsNote = (untagged: unknown): string => (untagged instanceof LibraryErro
 
 export const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
 
+export const causeOf = (err: unknown): string => firstLine(err).replace(/, \w+ '.*$/, "");
+
 export const isBusy = (err: unknown): boolean => String((err as { code?: unknown } | undefined)?.code ?? "").startsWith("SQLITE_BUSY");
 
 export const DELETE_AGAIN = "then delete the page again";

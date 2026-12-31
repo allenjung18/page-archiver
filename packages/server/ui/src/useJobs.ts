@@ -26,7 +26,7 @@ export function useJobs(refresh: () => void, follow: (id: string, next: string |
     setJobs((j) => ({ ...j, [key]: label }));
     try {
       const { next, warnings } = await job();
-      if (warnings) notify({ warnings: warnings.length > 0 ? [`${name}: the new version may be incomplete`, ...warnings].join("\n") : undefined });
+      if (warnings) notify({ warnings: warnings.length > 0 ? [`${name}: the new version is saved, with warnings`, ...warnings].join("\n") : undefined });
       follow(page.id, next);
     } catch (e) {
       notify({ error: `${name}: ${(e as Error).message}` });

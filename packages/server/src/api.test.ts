@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -424,8 +425,32 @@ describe("an error that leaves something to do", () => {
   });
 });
 
+const members = () => importHtml(save({ url: "https://members.example/notes", title: "Members' Notes", body: "Only for those signed in.", savedAt: "2026-10-20T07:00:00Z" }), { reader: false });
+
+describe("a save whose marks cannot be erased", () => {
+  it.each([
+    ["a page to capture", () => write("POST", "/api/save", { url: "https://new.example/" })],
+    ["a page the browser sends", () => write("POST", "/api/save", { url: "https://members.example/notes", html: members().html })],
+    ["a re-capture", () => write("POST", `/api/pages/${tides().id}/recapture`)],
+  ])("answers 201 with the page and a warning that it is in the list: %s", async (_, send) => {
+    const real = fs.rmSync;
+    vi.spyOn(fs, "rmSync").mockImplementation((path, options) => {
+      if (/\.saving-\w+-\d+$/.test(String(path))) throw new Error(`EACCES: permission denied, unlink '${String(path)}'`);
+      real(path, options);
+    });
+    syncBuiltinESMExports();
+    const res = await send();
+    vi.restoreAllMocks();
+    syncBuiltinESMExports();
+    expect(res.status).toBe(201);
+    const { page, warnings } = (await res.json()) as { page: PageRecord; warnings: string[] };
+    expect(lib.list().map((p) => p.id)).toContain(page.id);
+    expect(warnings.at(-1)).toMatch(/^the page is saved and in the list, but \.saving-\S+ .*could not be erased \(EACCES: permission denied\): once that is put right, pa reindex erases what is left \(stop pa serve first, if it runs\)$/);
+  });
+});
+
 describe("save with the archive's html (the Chrome extension)", () => {
-  const made = () => importHtml(save({ url: "https://members.example/notes", title: "Members' Notes", body: "Only for those signed in.", savedAt: "2026-10-20T07:00:00Z" }), { reader: false });
+  const made = members;
 
   it("adds it without capturing, sanitized again, and refuses the same bytes twice", async () => {
     const html = made().html.replace("</body>", '<script>steal()</script><img src="x" onerror="steal()"></body>');

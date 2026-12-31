@@ -4,10 +4,10 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
-import { firstLine, isBusy, readToSettle } from "./errors.ts";
+import { causeOf, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
-import { markName, type Mark } from "./mark-names.ts";
+import { carriedName, markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
@@ -78,7 +78,12 @@ function eraseDue(db: Database.Database, root: string, given: Given | undefined)
 
 export function endSave(db: Database.Database, root: string, dir: string | null, mark: string): void {
   const carried = readCarried(root, mark);
-  eraseMark(root, mark);
+  try {
+    eraseMark(root, mark);
+  } catch (err) {
+    const left = [mark, carriedName(mark)].filter((name) => existsSync(join(root, name)));
+    throw new Error(`${left.join(" and ") || mark} could not be erased (${causeOf(err)})`, { cause: err });
+  }
   eraseDue(db, root, carried?.given);
   if (dir && carried?.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
 }
@@ -190,6 +195,7 @@ function clearWork(folder: string): void {
 function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
   const dir = markedFolder(root, name, id);
   const running = isRunning(pid);
+  let isListed = false;
   if (dir && existsSync(join(root, dir, META_FILE))) {
     const meta = readToSettle(dir, () => readMeta(root, dir));
     refuseIfAnother(db, root, dir, id, meta);
@@ -197,8 +203,13 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
     if (!running) clearWork(join(root, dir));
     const { twin } = listSaved(db, root, dir, meta, name, running ? "running" : "gone");
     if (twin && running && isUnderWay(name, pid)) return eraseMarked(root, name);
+    isListed = true;
   } else if (running) return;
-  endSave(db, root, dir, name);
+  try {
+    endSave(db, root, dir, name);
+  } catch (err) {
+    throw new Error(`${isListed ? "its page is in the list, but " : ""}${firstLine(err)}; put that right, ${REINDEX_AGAIN}`, { cause: err });
+  }
 }
 
 function oldestFirst(root: string, marks: Mark[]): Mark[] {

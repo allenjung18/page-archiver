@@ -65,6 +65,8 @@ export interface Library {
   close(): void;
 }
 
+type Tell = (left: string) => void;
+
 function skipAdvice(root: string, { dir, usedBy }: Skipped): string {
   if (!usedBy) return `${REPAIR}, ${REINDEX_AGAIN}`;
   return existsSync(join(root, usedBy)) ? `${keepWhole(root, dir, usedBy)}, ${REINDEX_AGAIN}` : "that folder is gone now: run pa reindex again";
@@ -178,14 +180,14 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     if (refused) throw refused;
   }
 
-  async function store(archive: Archive, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
+  async function store(archive: Archive, carried?: Omit<Carried, "lost">, tell: Tell = (left) => void (archive.warnings = [...archive.warnings, left])): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
     if (existsSync(join(root, dir))) throw new Error(`${dir} already exists in the library`);
     const mark = markName("saving", archive.meta.id, process.pid);
-    return whileUnderWay(mark, () => storeMarked(archive, dir, mark, carried));
+    return whileUnderWay(mark, () => storeMarked(archive, dir, mark, tell, carried));
   }
 
-  async function storeMarked(archive: Archive, dir: string, mark: string, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
+  async function storeMarked(archive: Archive, dir: string, mark: string, tell: Tell, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
     const abs = join(root, dir);
     if (carried) writeCarried(root, mark, { ...carried, lost: [] });
     writeFlushed(join(root, mark), dir);
@@ -223,7 +225,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     try {
       endSave(index.db, root, dir, mark);
     } catch (err) {
-      throw listed instanceof AlreadySavedError ? listed : err;
+      if (!(listed instanceof AlreadySavedError)) tell(`the page is saved and in the list, but ${firstLine(err)}: once that is put right, pa reindex erases what is left (stop pa serve first, if it runs)`);
     }
     if (listed instanceof AlreadySavedError) throw listed;
     return listed;
@@ -231,7 +233,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
 
   const add = (archive: Archive): Promise<PageRecord> => store(archive);
 
-  async function importText(html: string, opts: ImportHtmlOptions & { sourceSha256?: string } = {}): Promise<{ archive: Archive; page: PageRecord }> {
+  async function importText(html: string, opts: ImportHtmlOptions & { sourceSha256?: string } = {}, tell?: Tell): Promise<{ archive: Archive; page: PageRecord }> {
     settlePending();
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
@@ -241,9 +243,9 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
     if (twinOf(archive.meta)) {
       await refuseIfStillListed(archive.meta, own);
-      return importText(html, opts);
+      return importText(html, opts, tell);
     }
-    return { archive, page: await store(archive, { had, own, from, fromLatest: false }) };
+    return { archive, page: await store(archive, { had, own, from, fromLatest: false }, tell) };
   }
 
   return {
@@ -262,9 +264,9 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     },
     async importFile(file, opts = {}) {
       const { html, ...source } = readSource(file);
-      return (await importText(html, { ...opts, ...source })).page;
+      return (await importText(html, { ...opts, ...source }, (left) => console.warn(left))).page;
     },
-    importHtml: importText,
+    importHtml: (html, opts) => importText(html, opts),
     list: (filters) => run((db) => listPages(db, filters)),
     search: (query, opts) => run((db) => searchPages(db, query, opts)),
     get: find,
