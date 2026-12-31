@@ -31,7 +31,7 @@ describe("what the badge shows and a popup is told", () => {
     f.tabs[1] = TWO;
     calls[0]!.end(saved(ONE));
     await settle();
-    expect(f.badges.get(1)).toBe("");
+    expect(f.badges.get(1)).toBeUndefined();
   });
 
   it("tells of a page that failed after the tab left it or closed, and keeps the ! until a popup has shown it", async () => {
@@ -106,10 +106,10 @@ describe("what the badge shows and a popup is told", () => {
     expect((await f.status(1)).others).toHaveLength(1);
   });
 
-  it.each<[string, SaveResult, string[], number, string]>([
+  it.each<[string, SaveResult, string[], number, string | undefined]>([
     ["a download", { kind: "downloaded", url: ONE, title: "T", filename: "x.html", downloadId: 1, reason: "r", warnings: [] }, [], 1, "•"],
     ["tags that came too late", saved(ONE), ["late"], 1, "•"],
-    ["a plain save", saved(ONE), [], 0, ""],
+    ["a plain save", saved(ONE), [], 0, undefined],
   ])("after the tab left a page that ended with %s", async (_, end, late, told, badge) => {
     const f = fakeChrome({ 1: ONE });
     const calls = held();
@@ -170,6 +170,32 @@ describe("what the badge shows and a popup is told", () => {
     expect((await f.status(4)).others).toMatchObject([{ error: "boom" }]);
     f.tabs[3] = TWO;
     expect((await f.status(3)).others).toMatchObject([{ error: "private" }]);
+  });
+
+  it.each<[string, number[], string | undefined]>([
+    ["a tab", [], "!"],
+    ["a private tab", [1], ""],
+  ])("when %s with a failed save closes, puts on the badge of no tab only what a normal window may be told", async (_, privateTabs, badge) => {
+    const record = { kind: "failed", url: ONE, error: "boom", since: 1, ...(privateTabs.length ? { incognito: true } : {}) };
+    const f = fakeChrome({ 1: ONE }, memoryStore({ [resultKey(1, ONE)]: record }), privateTabs);
+    await settle();
+    delete f.tabs[1];
+    f.fire("removed", 1);
+    await settle();
+    expect(f.badges.get(undefined)).toBe(badge);
+  });
+
+  it.each<[string, object, string | undefined]>([
+    ["changes its address", { status: "loading", url: TWO }, undefined],
+    ["only finishes loading", { status: "complete" }, "✓"],
+  ])("when a tab %s, its mark follows the page it shows", async (_, change, badge) => {
+    const f = fakeChrome({ 1: ONE }, memoryStore({ [resultKey(1, ONE)]: { ...saved(ONE), since: 1 } }));
+    await settle();
+    expect(f.badges.get(1)).toBe("✓");
+    f.tabs[1] = TWO;
+    f.fire("updated", 1, change);
+    await settle();
+    expect(f.badges.get(1)).toBe(badge);
   });
 
   it("keeps a user name and a password out of what it records and answers", async () => {

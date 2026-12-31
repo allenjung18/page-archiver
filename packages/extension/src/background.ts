@@ -1,9 +1,9 @@
-import type { Chrome, MessageSender, Port, Tab } from "./chrome.ts";
+import type { Browser, Chrome, MessageSender, Port, Tab } from "./chrome.ts";
 import { isSaveMessage, isSeenMessage, isStatusMessage, resultKey, samePage, withoutLogin, type Doubt, type SaveResult } from "./protocol.ts";
 import { cutOff, markSeen, prune, putRecord, recover, refreshBadge, statusOf, tabNow, type Shell } from "./records.ts";
 import { saveTab, type Env } from "./save.ts";
 
-declare const chrome: Chrome;
+declare const chrome: Browser;
 
 export const MENU_ID = "page-archiver-save";
 
@@ -105,7 +105,7 @@ async function refuse(c: Shell, tabId: number, url: string, error: string, incog
   return result;
 }
 
-export function install(c: Chrome, env: Env): (tabId: number, url: string, tags: readonly string[], incognito?: boolean) => Promise<SaveResult> {
+export function install(c: Browser, env: Env): (tabId: number, url: string, tags: readonly string[], incognito?: boolean) => Promise<SaveResult> {
   const running: Running = new Map();
   const ending = new Set<Job>();
   const ready = recover(c).catch(() => undefined);
@@ -142,6 +142,11 @@ export function install(c: Chrome, env: Env): (tabId: number, url: string, tags:
 
   c.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === MENU_ID && tab?.id !== undefined) void save(tab.id, tab.url ?? "", [], tab.incognito);
+  });
+
+  c.tabs.onRemoved.addListener((tabId) => void ready.then(() => refreshBadge(c, tabId)));
+  c.tabs.onUpdated.addListener((tabId, { url }) => {
+    if (url) void ready.then(() => refreshBadge(c, tabId));
   });
 
   c.runtime.onConnect.addListener((port) => {

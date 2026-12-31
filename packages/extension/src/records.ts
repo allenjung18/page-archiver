@@ -31,7 +31,7 @@ async function showBadge(c: Shell, kind: Badge, tabId?: number): Promise<void> {
   const { text, color } = BADGE[kind];
   const where = tabId === undefined ? {} : { tabId };
   if (color) await c.action.setBadgeBackgroundColor({ ...where, color }).catch(() => undefined);
-  await c.action.setBadgeText({ ...where, text }).catch(() => undefined);
+  await c.action.setBadgeText(tabId !== undefined && kind === "none" ? where : { ...where, text }).catch(() => undefined);
 }
 
 export const tabNow = (c: Shell, tabId: number) => c.tabs.get(tabId).catch(() => null);

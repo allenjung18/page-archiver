@@ -54,6 +54,13 @@ export interface Port {
   onDisconnect: Event<() => void>;
 }
 
+export interface TabEvents {
+  onRemoved: Event<(tabId: number) => void>;
+  onUpdated: Event<(tabId: number, change: { url?: string }) => void>;
+}
+
+export type Browser = Chrome & { tabs: TabEvents };
+
 export interface Chrome {
   runtime: {
     id: string;
@@ -78,7 +85,7 @@ export interface Chrome {
     onClicked: Event<(info: { menuItemId: string | number }, tab?: Tab) => void>;
   };
   action: {
-    setBadgeText(p: { tabId?: number; text: string }): Promise<void>;
+    setBadgeText(p: { tabId?: number; text?: string }): Promise<void>;
     setBadgeBackgroundColor(p: { tabId?: number; color: string }): Promise<void>;
   };
 }

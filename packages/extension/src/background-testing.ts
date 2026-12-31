@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { install } from "./background.ts";
-import type { Chrome } from "./chrome.ts";
+import type { Browser } from "./chrome.ts";
 import type { SaveResult, Seen, Status } from "./protocol.ts";
 import { saveTab, type Env } from "./save.ts";
 import { memoryStore } from "./testing.ts";
@@ -21,16 +21,18 @@ export function fakeChrome(tabs: Record<number, string>, session = memoryStore()
   const c = {
     runtime: { id: "extid", onInstalled: on("installed"), onMessage: on("message"), onConnect: on("connect"), getPlatformInfo: vi.fn(async () => ({})) },
     contextMenus: { create: (p: unknown) => menus.push(p), removeAll: (cb: () => void) => cb(), onClicked: on("clicked") },
-    action: { setBadgeText: async (p: { tabId?: number; text: string }) => void badges.set(p.tabId, p.text), setBadgeBackgroundColor: async () => undefined },
+    action: { setBadgeText: async (p: { tabId?: number; text?: string }) => void (p.text === undefined ? badges.delete(p.tabId) : badges.set(p.tabId, p.text)), setBadgeBackgroundColor: async () => undefined },
     storage: { local: memoryStore(), session },
     tabs: {
+      onRemoved: on("removed"),
+      onUpdated: on("updated"),
       get: async (id: number) => {
         if (!tabs[id]) throw new Error(`No tab with id: ${id}.`);
         return { id, url: tabs[id], ...(privateTabs.includes(id) ? { incognito: true } : {}) };
       },
     },
     scripting: { executeScript: vi.fn(async () => []) },
-  } as unknown as Chrome;
+  } as unknown as Browser;
   const fire = (name: string, ...args: unknown[]) => (listeners[name] ?? []).map((f) => (f as (...a: unknown[]) => unknown)(...args));
   const ask = <T>(message: unknown) => new Promise<T>((resolve) => void fire("message", message, POPUP, resolve));
   const status = (tabId: number, wait = false) => ask<Status>({ type: "page-archiver:status", tabId, wait });
