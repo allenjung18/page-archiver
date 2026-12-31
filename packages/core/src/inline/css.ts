@@ -250,13 +250,15 @@ function holdsCustomValue(decl: Declaration): boolean {
   return holdsSubstitutedValue(identAt(decl.prop, 0).name, blocks);
 }
 
+const parseReason = (err: unknown) => (err as Error).message.split("\n")[0]!.replace(/(: Unknown word) .*/, "$1");
+
 export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, stack: readonly string[] = []): Promise<string> {
   const label = frameName(sheetUrl);
   let root: Root;
   try {
     root = postcss.parse(css, { from: undefined });
   } catch (err) {
-    ctx.warn(`${label}: CSS did not parse (${(err as Error).message.split("\n")[0]}); url()s inlined, @import set aside`);
+    ctx.warn(`${label}: CSS did not parse (${parseReason(err)}); url()s inlined, @import set aside`);
     const urls = await inlineUrls(setImportsAside(css, sheetUrl), sheetUrl, ctx);
     return inlineCustomPropertyStrings(urls, sheetUrl, ctx, "list");
   }
@@ -320,8 +322,8 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
       text = decode(res.bytes);
     }
     const dropped = (err: unknown) => {
-      ctx.warn(`${frameName(url)}: CSS did not parse (${(err as Error).message.split("\n")[0]}); dropped, with the @import in ${label}`);
-      at.replaceWith(postcss.comment({ text: `page-archiver dropped @import: ${url.replace(/\*\//g, "*%2F")} (CSS did not parse)` }));
+      ctx.warn(`${frameName(url)}: CSS did not parse (${parseReason(err)}); dropped, with the @import in ${label}`);
+      at.replaceWith(postcss.comment({ text: `page-archiver dropped @import: ${frameName(url).replace(/\*\//g, "*%2F")} (CSS did not parse)` }));
     };
     try {
       postcss.parse(text, { from: undefined });

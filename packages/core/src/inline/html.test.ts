@@ -205,7 +205,7 @@ describe("inlineDocument", () => {
       `<video id="v" autoplay muted loop src="/clip.mp4"></video>` +
         `<video id="w" poster="/missing-poster.png"><source id="s1" src="https://cdn.test/a.webm" type="video/webm"><source id="s2" src="b.mp4"><track id="t" src="/subs.vtt"></video>` +
         `<audio id="a" src="blob:http://site.test/0b1c"></audio>` +
-        `<video id="d" src="data:video/webm;base64,AAAA"></video><video id="none"></video>`,
+        `<video id="d" src="data:video/webm;base64,AAAA"></video><video id="tab" src="da&#9;ta:video/webm;base64,AAAA"></video><video id="none"></video>`,
       {},
     );
     expect(out).not.toMatch(/\ssrc="(?!data:)/);
@@ -215,6 +215,7 @@ describe("inlineDocument", () => {
     expect(getAttr(byId(doc, "t"), MEDIA_SRC_ATTRIBUTE)).toBe("http://site.test/subs.vtt");
     expect(getAttr(byId(doc, "a"), MEDIA_SRC_ATTRIBUTE)).toBe("blob:http://site.test/0b1c");
     expect(getAttr(byId(doc, "d"), "src")).toBe("data:video/webm;base64,AAAA");
+    expect(getAttr(byId(doc, "tab"), "src")).toBe("data:video/webm;base64,AAAA");
     expect(warnings).toEqual([
       "video http://site.test/clip.mp4: media not archived; it has no poster frame",
       "video https://cdn.test/a.webm: media not archived; the poster frame is kept",

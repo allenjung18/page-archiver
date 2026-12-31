@@ -13,11 +13,11 @@ function setMediaAside(el: Element, base: string): string | null {
   removeAttr(el, "src");
   const v = src.trim();
   if (!v) return null;
-  if (/^data:/i.test(v)) {
-    setAttr(el, "src", src);
+  const url = absoluteLink(v, base);
+  if (/^data:/i.test(url)) {
+    setAttr(el, "src", url);
     return null;
   }
-  const url = absoluteLink(v, base);
   setAttr(el, MEDIA_SRC_ATTRIBUTE, url);
   return url;
 }

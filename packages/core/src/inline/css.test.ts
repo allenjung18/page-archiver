@@ -203,20 +203,21 @@ describe("the warnings about a data: sheet, or the CSS of a data: page", () => {
   const nested = (levels: number): string => (levels ? sheet(`@import "${nested(levels - 1)}";`) : sheet("s3cret{}"));
 
   it.each([
-    ["does not parse", "a{", PAGE, /^data:text\/html: CSS did not parse \(.*\); url\(\)s inlined, @import set aside$/],
+    ["does not parse", "a{s3cret}", PAGE, /^data:text\/html: CSS did not parse \(<css input>:1:3: Unknown word\); url\(\)s inlined, @import set aside$/],
     ["is not CSS", `@import url("data:text/plain,s3cret") print;`, PAGE, /^data:text\/html: @import url\("data:text\/plain not understood; dropped$/],
     ["is not CSS, in CSS escapes", `@import "\\64 a\\9 ta:text/plain,s3cret";`, PAGE, /^data:text\/html: @import "data:text\/plain not understood; dropped$/],
     ["imports itself", `@import "${sheet("s3cret{}")}";`, sheet("s3cret{}"), /^data:text\/css: @import data:text\/css is a cycle; dropped$/],
     ["is imported too deep", `@import "${nested(17)}";`, PAGE, /^data:text\/css: @import data:text\/css nested deeper than 16; dropped$/],
-    ["is an import that does not parse", `@import "${sheet("s3cret{")}";`, PAGE, /^data:text\/css: CSS did not parse \(.*\); dropped, with the @import in data:text\/html$/],
+    ["is an import that does not parse", `@import "${sheet("a{s3cret}")}";`, PAGE, /^data:text\/css: CSS did not parse \(<css input>:1:3: Unknown word\); dropped, with the @import in data:text\/html$/],
   ])("leave out what it holds when it %s", async (_, css, at, warning) => {
     const { ctx, warnings } = site({});
     await inlineCss(css, at, ctx);
     expect(warnings).toEqual([expect.stringMatching(warning)]);
   });
 
-  it("is left out of the comment on an @import set aside too", () => {
+  it("is left out of the comment on an @import set aside or dropped too", async () => {
     expect(setImportsAside(`@import " data:text/css,s3cret{}";`, PAGE)).toBe("/* page-archiver unfetched @import: data:text/css */");
+    expect(await inlineCss(`@import "${sheet("a{s3cret}")}";`, PAGE, site({}).ctx)).toBe("/* page-archiver dropped @import: data:text/css (CSS did not parse) */");
   });
 });
 
