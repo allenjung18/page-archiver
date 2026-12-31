@@ -56,8 +56,8 @@ describe("createResolver: a resource the browser did not keep", () => {
   });
 
   it.each([
-    ["counts once, in place of the page", held, 11, 7, { recorded: 1, fetched: 0 }, []],
-    ["is not used when it is over the total cap", held, 6, null, { recorded: 0, fetched: 1 }, []],
+    ["is used, and both count, since another caller may keep the page", held, 15, 7, { recorded: 1, fetched: 0 }, []],
+    ["is not used when the two are over the total cap", held, 11, null, { recorded: 0, fetched: 1 }, []],
     ["is not there when it was lost", heldLost, 11, null, { recorded: 0, fetched: 1 }, []],
   ])("an earlier answer a caller asks for after the fetch %s", async (_, found, totalCap, kept, stats, warnings) => {
     const resolver = createResolver({ recorder: { get: async (url) => (url === URL ? found : { kind: "miss", url }) }, fallback: async (url) => ({ status: 200, mime: "text/html", bytes: new Uint8Array(url === URL ? 5 : 4) }), totalCap });
@@ -67,6 +67,6 @@ describe("createResolver: a resource the browser did not keep", () => {
     expect(again).toBe(once);
     expect(resolver.stats).toMatchObject(stats);
     expect(resolver.warnings).toEqual(warnings);
-    if (kept) expect((await resolver.get("https://a.test/other"))?.bytes.byteLength, "the page's own bytes no longer count").toBe(4);
+    if (kept) expect(await resolver.get("https://a.test/other"), "the page's own bytes still count").toBeNull();
   });
 });

@@ -48,8 +48,7 @@ export function createResolver(opts: ResolverOptions): Resolver {
 
   async function insteadOf(fetched: Resource, earlier: Promise<Lookup | undefined>): Promise<Resource | null> {
     const kept = await earlier;
-    if (kept?.kind !== "hit" || total - fetched.bytes.byteLength + kept.bytes.byteLength > totalCap) return null;
-    total -= fetched.bytes.byteLength;
+    if (kept?.kind !== "hit" || !fits(kept.bytes)) return null;
     stats.fetched--;
     return useRecorded(fetched.url, kept);
   }
