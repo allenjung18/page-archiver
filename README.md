@@ -312,7 +312,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
 - A `save -d` that is killed can leave a `.page-archiver-…` folder there; when no `meta.json` is left
   beside that folder, the earlier capture's files are in its `earlier` folder, apart from any that
   had not been moved yet. The next save there keeps that folder, puts the files it takes away in a
-  second one, and names both in `warning:` lines: look in them, then delete them.
+  second one, and names both in `warning:` lines: look in them, then delete them. A next save that is
+  refused because the folder counts as a library page's names nothing.
 - A page that answers with an HTTP error (400 and up), or moves on to one that does, never replaces an
   earlier save: `save -o` and `save -d` are refused when something is saved at that path already. A
   page that first answers with an error and at once moves on to a good page is saved.

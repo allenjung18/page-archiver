@@ -168,6 +168,23 @@ describe("an answer with an HTTP error", () => {
     expect(readdirSync(dir)).toEqual(["page.html"]);
   });
 
+  it("does not replace a file saved where a link led when the writing began", async () => {
+    const led = join(dir, "led.html");
+    for (const empty of [led, join(dir, "other.html")]) writeFileSync(empty, "");
+    symlinkSync("led.html", file);
+    let asked = 0;
+    const checkOutFile = () => {
+      if (++asked !== 2) return;
+      rmSync(file);
+      symlinkSync("other.html", file);
+      writeFileSync(led, "earlier");
+    };
+    const output = openOutput({ outFile: file, checkOutFile });
+    output.answered(404);
+    await expect(output.write(next)).rejects.toThrow(/holds an earlier save/);
+    expect(readFileSync(led, "utf8")).toBe("earlier");
+  });
+
   it("does not take the place of a capture that a cut-off save set aside", async () => {
     const earlier = join(dir, ".page-archiver-AbC123", "earlier");
     mkdirSync(earlier, { recursive: true });
@@ -178,6 +195,14 @@ describe("an answer with an HTTP error", () => {
 });
 
 describe("a capture into a folder", () => {
+  it("makes nothing where a link on the way leads when the path goes back up from it", async () => {
+    mkdirSync(join(dir, "far", "deep"), { recursive: true });
+    symlinkSync(join("far", "deep"), join(dir, "link"));
+    await openOutput({ outDir: `${dir}/link/../new` }).write(next);
+    expect(readdirSync(join(dir, "far"))).toEqual(["deep"]);
+    expect(readdirSync(join(dir, "new"))).toContain("archive.html");
+  });
+
   it("fails when another save finished there after it began, and leaves that one's files", async () => {
     const output = openOutput({ outDir: dir });
     const other = page("Kelp");
