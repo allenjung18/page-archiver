@@ -198,13 +198,12 @@ describe("what the badge shows and a popup is told", () => {
     expect(f.badges.get(1)).toBe(badge);
   });
 
-  it.each<[string, Record<string, unknown>, string]>([
-    ["no closed tab has news", {}, "#8a6d00"],
-    ["a closed tab has a failure", { [resultKey(2, TWO)]: { kind: "failed", url: TWO, error: "boom", since: 1 } }, "#b3261e"],
-  ])("when a marked page is left and %s, the tab does not keep the mark's colour", async (_, more, color) => {
-    const f = fakeChrome({ 1: ONE }, memoryStore({ [resultKey(1, ONE)]: { ...saved(ONE), since: 1 }, ...more }));
+  it.each<[string, Record<string, unknown>, string | undefined]>([
+    ["had a mark is left, the tab takes the colour of a failure, which news may bring later", { [resultKey(1, ONE)]: { ...saved(ONE), since: 1 } }, "#b3261e"],
+    ["never had one is left, the tab takes no colour of its own", {}, undefined],
+  ])("when a page that %s", async (_, records, color) => {
+    const f = fakeChrome({ 1: ONE }, memoryStore(records));
     await settle();
-    expect(f.colors.get(1)).toBe("#2f7d32");
     f.tabs[1] = TWO;
     f.fire("updated", 1, { url: TWO });
     await settle();
