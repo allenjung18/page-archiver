@@ -1,5 +1,6 @@
 import type { AtRule } from "postcss";
 import type { FontFaceInfo } from "@page-archiver/serializer";
+import { functionAt, identAt, skipSpaceAndComments, stringAt, unescapeCss, urlAt } from "./css-scan.ts";
 
 export type { FontFaceInfo };
 
@@ -140,12 +141,38 @@ export function isFontFile(bytes: Uint8Array): boolean {
   return FONT_STARTS.includes(String.fromCharCode(...bytes.subarray(0, 4)));
 }
 
-const FORMAT = /format\(\s*(["']?)([^"')]*)\1\s*\)(?:\s*tech\([^)]*\))?$/i;
-const KNOWN_FORMAT = /^(?:(?:woff2?|truetype|opentype)(?:-variations)?|collection)$/i;
+type Known = (word: string, quoted: boolean) => boolean;
 
-function hasKnownFormat(entry: string): boolean {
-  const format = FORMAT.exec(entry)?.[2];
-  return format === undefined || KNOWN_FORMAT.test(format.trim());
+const KNOWN_TECHS = new Set(["features-opentype", "features-aat", "color-colrv0", "color-colrv1", "color-sbix", "color-cbdt", "variations", "palettes"]);
+
+const isKnownFormat: Known = (word, quoted) => /^(?:woff2?|truetype|opentype|collection)$/.test(word) || (quoted && /^(?:woff2?|truetype|opentype)-variations$/.test(word));
+const isKnownTech: Known = (word, quoted) => !quoted && KNOWN_TECHS.has(word);
+
+function wordAt(text: string, i: number): { word: string; quoted: boolean; end: number } {
+  if (text[i] === '"' || text[i] === "'") {
+    const string = stringAt(text, i);
+    return { word: unescapeCss(string.raw).toLowerCase(), quoted: true, end: string.end };
+  }
+  const ident = identAt(text, i);
+  return { word: ident.name.toLowerCase(), quoted: false, end: ident.end };
+}
+
+function afterKnown(name: "format" | "tech", known: Known, text: string, from: number): number | null {
+  const start = skipSpaceAndComments(text, from);
+  const fn = functionAt(text, start);
+  if (fn?.name !== name) return start;
+  let i = fn.open;
+  do {
+    const { word, quoted, end } = wordAt(text, skipSpaceAndComments(text, i + 1));
+    if (!known(word, quoted)) return null;
+    i = skipSpaceAndComments(text, end);
+  } while (name === "tech" && text[i] === ",");
+  return text[i] === ")" ? skipSpaceAndComments(text, i + 1) : null;
+}
+
+function chromiumTries(entry: string): boolean {
+  const afterFormat = afterKnown("format", isKnownFormat, entry, urlAt(entry, 0)!.length);
+  return afterFormat !== null && afterKnown("tech", isKnownTech, entry, afterFormat) === entry.length;
 }
 
 export interface FontSrcCheck {
@@ -157,7 +184,7 @@ export interface FontSrcCheck {
 export async function pruneFontSrc(value: string, check: FontSrcCheck): Promise<string> {
   const entries = splitSrc(value);
   const fetched = entries.filter((e) => check.isUrl(e) && check.fetched(e));
-  const tried = fetched.filter(hasKnownFormat);
+  const tried = fetched.filter(chromiumTries);
   let chosen = tried[0] ?? fetched[0];
   if (!chosen) return value;
   if (tried.length > 1) {

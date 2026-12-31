@@ -137,6 +137,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
 - **`same-look.spec.ts`**: a captured page opened from disk with script off gives the same screenshot
   as the live page: open popovers and modal dialogs, boxes scrolled from the right or the bottom,
   and a `<pre>` or `<textarea>` that starts with a blank line.
+- **`font-entries.spec.ts`**: which forms of a font's `src` entry Chromium tries and which it passes over, the table
+  (`font-entries.ts`) that the unit test of `pruneFontSrc` uses too.
 - **`archive-offline.spec.ts`**: a captured page opened from disk with no CSP asks the network for nothing,
   whatever a picture's `Content-Type` says, whatever a `<picture>` in a sprite names, and whichever
   tree the target of an SVG animation is in.

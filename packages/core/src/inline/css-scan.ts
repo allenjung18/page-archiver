@@ -65,7 +65,7 @@ export function isNameChar(c: string | undefined): boolean {
   return c !== undefined && (/[\w\-\\]/.test(c) || c.charCodeAt(0) >= 0x80);
 }
 
-function functionAt(text: string, i: number): { name: string; open: number } | null {
+export function functionAt(text: string, i: number): { name: string; open: number } | null {
   const id = identAt(text, i);
   return id.name && text[id.end] === "(" ? { name: id.name.toLowerCase(), open: id.end } : null;
 }

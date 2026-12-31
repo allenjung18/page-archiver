@@ -5,6 +5,7 @@ import { inlineCss, type CssContext } from "./css.ts";
 import { isUrlEntry } from "./css-scan.ts";
 import { toDataUri } from "./datauri.ts";
 import { createFontFilter, faceKey, isFontFile, normalizeUnicodeRange, normalizeWeight, pruneFontSrc, splitSrc, type FontFaceInfo } from "./fonts.ts";
+import { FONT_ENTRIES } from "../../../../test/e2e/font-entries.ts";
 
 const WOFF2 = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 0, 0, 0]);
 
@@ -116,21 +117,18 @@ it.each([
   expect(out).toBe(`@font-face{src:url("${toDataUri(bytes, mime)}")}`);
 });
 
-it.each([
-  [`url(f.woff2) format("woff2 supports variations")`, `url(f.woff2) format("woff2-variations")`],
-  [`url(f.ttf#x) format("svg")`, `url("f.ttf?format(svg)") format( truetype )`],
-  [`url(f.ttf#iefix) FORMAT( 'embedded-opentype' )`, `url(f.ttf)`],
-  [`url(f.ttc) format("nope") tech(variations)`, `url(f.ttc) format("collection") tech(variations)`],
-])("of two entries for one fetched file passes over %s, whose format() Chromium does not know", async (refused, used) => {
+describe("of two entries for one fetched file", () => {
   const check = { isUrl: isUrlEntry, fetched: () => true, isFont: async () => true };
-  expect(await pruneFontSrc(`${refused}, ${used}`, check)).toBe(used);
-  const onlyRefused = { ...check, fetched: (entry: string) => entry !== used };
-  expect(await pruneFontSrc(`${refused}, ${used}`, onlyRefused), "never a file the page did not fetch").toBe(refused);
-});
 
-it.each(["woff2", "WOFF", "truetype", "opentype", "collection", "woff-variations", "truetype-variations", "opentype-variations"])("knows the format %s", async (format) => {
-  const first = `url(a) format("${format}")`;
-  expect(await pruneFontSrc(`${first}, url(b)`, { isUrl: isUrlEntry, fetched: () => true, isFont: async () => true })).toBe(first);
+  it.each(FONT_ENTRIES)("judges %j as Chromium does (takes it: %s)", async (entry, takes) => {
+    const first = entry.replace("$U", "f.woff2");
+    expect(await pruneFontSrc(`${first}, url(g.woff2)`, check)).toBe(takes ? first : "url(g.woff2)");
+  });
+
+  it("keeps the fetched one Chromium passes over, never a file the page did not fetch", async () => {
+    const passedOver = `url(f.svg) format("svg")`;
+    expect(await pruneFontSrc(`url(g.woff2), ${passedOver}`, { ...check, fetched: (entry) => entry === passedOver })).toBe(passedOver);
+  });
 });
 
 it.each(["wOFF", "wOF2", "OTTO", "true", "ttcf", "\0\x01\0\0"])("knows a font file by its first bytes, %j", (start) => {
