@@ -74,6 +74,8 @@ describe("trackNetwork", () => {
     ["so does one that arrived whole before it showed", [["asks", "https://a.example/1"], ["asks", "https://a.example/2"], ["ends", "https://a.example/2"], ["shows", "https://a.example/2"]], 0],
     ["so does the same address asked for again", [["asks", "https://a.example/1"], ["asks", "https://a.example/1"], ["shows", "https://a.example/1"]], 1],
     ["so does a blank page", [["asks", "https://a.example/1"], ["shows", "https://a.example/1"], ["shows", "about:blank"]], 0],
+    ["so does a blank page after the second of two", [["asks", "https://a.example/1"], ["shows", "https://a.example/1"], ["asks", "https://a.example/2"], ["shows", "https://a.example/2"], ["shows", "about:blank"]], 0],
+    ["so does one after a document that took the address of a request before it", [["asks", "https://a.example/none"], ["ends", "https://a.example/none"], ["asks", "https://a.example/1"], ["shows", "https://a.example/1"], ["shows", "https://a.example/none"], ["shows", "about:blank"]], 0],
     ["a document still on its way is waited for when a blank page moves to a fragment", [["shows", "about:blank"], ["asks", "https://a.example/1"], ["shows", "about:blank#part"]], 1],
     ["so is one on its way when the blank page took the place of another", [["asks", "https://a.example/1"], ["shows", "https://a.example/1"], ["shows", "about:blank"], ["asks", "https://a.example/2"], ["shows", "about:blank#part"]], 1],
     ["so is one asked for after the document that moves to a fragment", [["asks", "https://a.example/1"], ["asks", "https://a.example/2"], ["shows", "https://a.example/1#part"]], 2],

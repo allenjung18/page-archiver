@@ -226,6 +226,18 @@ test("a page is not waited for when all that is left to arrive are documents its
   expect(warnings).toEqual([]);
 });
 
+test("a page is not waited for either when its frame had taken the address of an earlier 204 before it moved on", async ({ browser }) => {
+  first = `<iframe src="/none"></iframe><script>addEventListener("load", () => {
+    const f = document.querySelector("iframe");
+    f.src = "/unfinished-frame#stay";
+    setTimeout(() => f.contentWindow.history.replaceState(null, "", "/none"), 200);
+    setTimeout(() => { f.src = "about:blank"; }, 400);
+  })</script>`;
+  const { html, warnings } = await capture(origin, { browser, idleCapMs: 5000 });
+  expect(html).not.toContain("Not all of it.");
+  expect(warnings).toEqual([]);
+});
+
 test("a page is waited for when it is still on its way to a frame whose blank page moves to a fragment", async ({ browser }) => {
   first = `<iframe></iframe><script>addEventListener("load", () => {
     const f = document.querySelector("iframe");

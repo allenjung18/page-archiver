@@ -45,8 +45,9 @@ function trackDocuments() {
     replacedIn(frame: FrameLike): RequestLike[] {
       const requests = asked.get(frame) ?? [];
       const address = resourceKey(frame.url());
-      const shown = requests.findLastIndex((r) => resourceKey(r.url!()) === address);
-      if (shown < 0) return /^https?:/i.test(address) ? [] : requests.slice(0, (showing.get(frame) ?? -1) + 1);
+      const before = showing.get(frame) ?? -1;
+      const shown = requests.findLastIndex((r, i) => i > before && resourceKey(r.url!()) === address);
+      if (shown < 0) return /^https?:/i.test(address) ? [] : requests.slice(0, before + 1);
       showing.set(frame, shown);
       return requests.slice(0, shown);
     },
