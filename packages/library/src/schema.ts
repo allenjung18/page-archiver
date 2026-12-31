@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { APPLICATION_ID, isSqlError, TEXT_INDEX, TEXT_INDEXES, UNSPACED_INDEX } from "./index-file.ts";
 import { listedCanonical, storedBytes, type FolderEntry } from "./layout.ts";
+import { listedUrl } from "./nested-login.ts";
 import { assertCurrent, SCHEMA_VERSION } from "./shape.ts";
 import { isUnspaced, spread, wordMarks } from "./unspaced.ts";
 import { isWhole, urlKey, VERSIONS_VIEW } from "./versions.ts";
@@ -127,7 +128,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
       .run(
         m.id,
         entry.dir,
-        m.url,
+        listedUrl(m.url),
         urlKey(m.url),
         hostOf(m.url),
         listedCanonical(m),

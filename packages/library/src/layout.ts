@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { ARCHIVE_FILE, captureDate, META_FILE, pageUrl, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { LibraryError } from "./errors.ts";
 import { isPageId, looksLikeMark } from "./mark-names.ts";
+import { hidesLogin } from "./nested-login.ts";
 import { archiveText, readerText } from "./text.ts";
 
 export const DEFAULT_LIBRARY_DIR = "~/Archive/pages";
@@ -48,7 +49,7 @@ export interface Skipped {
   usedBy?: string;
 }
 
-const isDir = (p: string): boolean => {
+export const isDir = (p: string): boolean => {
   try {
     return statSync(p).isDirectory();
   } catch {
@@ -120,7 +121,7 @@ function checkFields(m: PageMeta): void {
 }
 
 export function listedCanonical({ url, canonicalUrl }: PageMeta): string | null {
-  if (!canonicalUrl) return null;
+  if (!canonicalUrl || hidesLogin(canonicalUrl)) return null;
   try {
     pageUrl(new URL(canonicalUrl, url).href);
     if (URL.canParse(canonicalUrl)) pageUrl(canonicalUrl);

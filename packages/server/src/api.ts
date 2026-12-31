@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { pageUrl, printableLines, RefusedUrlError, STOPPED, summarizeWarnings, UnsettledHtmlError } from "@page-archiver/core";
-import { AlreadySavedError, isBusy, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
+import { AlreadySavedError, isBusy, LibraryError, QueryError, readCaptureFolder, urlKey, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
 export const DEFAULT_UI_DIR = fileURLToPath(new URL("../dist/ui/", import.meta.url));
@@ -97,6 +97,18 @@ function orNotFound<T>(read: () => T): T {
   } catch (err) {
     if (err instanceof QueryError) throw new HttpError(404, err.message);
     throw err;
+  }
+}
+
+const LISTED_ADDRESS = "the address is the one in the list, which leaves out a login inside it: the meta.json of the version before this one cannot be read, or has another address";
+
+function savedFrom(lib: Library, page: PageRecord): { url: string; warnings: string[] } {
+  const listed = { url: page.url, warnings: [LISTED_ADDRESS] };
+  try {
+    const { meta } = readCaptureFolder(lib.root, page.dir);
+    return meta.id === page.id && urlKey(meta.url) === urlKey(page.url) ? { url: meta.url, warnings: [] } : listed;
+  } catch {
+    return listed;
   }
 }
 
@@ -218,9 +230,9 @@ export function createApp(opts: AppOptions): Hono {
   });
 
   app.post("/api/pages/:id/recapture", write, countSave, async (c) => {
-    const old = pageOf(lib, c.req.param("id"));
-    const { page, archive } = await lib.save(httpUrl(old.url, ownUrl()), { server: ownUrl(), keepOnSignal: true });
-    return c.json({ page, warnings: summarizeWarnings(archive.warnings) }, 201);
+    const { url, warnings } = savedFrom(lib, pageOf(lib, c.req.param("id")));
+    const { page, archive } = await lib.save(httpUrl(url, ownUrl()), { server: ownUrl(), keepOnSignal: true });
+    return c.json({ page, warnings: [...warnings, ...summarizeWarnings(archive.warnings)] }, 201);
   });
 
   app.post("/api/pages/:id/tags", write, async (c) => {

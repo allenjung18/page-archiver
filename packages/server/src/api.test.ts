@@ -231,6 +231,39 @@ describe("writes", () => {
     expect(page).toMatchObject({ url: kelp.url, version: 2, versions: 2, versionOf: kelp.id, tags: ["sea"] });
   });
 
+  describe("re-captures a page whose url has a login inside it", () => {
+    const NESTED = "https://archive.example/2026/https://reader:s3cret@blog.example/kelp";
+    const LISTED = "https://archive.example/2026/https://blog.example/kelp";
+    let kelp: PageRecord;
+
+    beforeEach(() => {
+      kelp = lib.search("zanzibarite")[0]!;
+      const path = lib.pathOf(kelp, "meta.json");
+      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), url: NESTED }));
+      lib.reindex();
+    });
+
+    it("from the address it was saved from, as its next version, and answers without the login", async () => {
+      const res = await write("POST", `/api/pages/${kelp.id}/recapture`);
+      expect(captured).toEqual([NESTED]);
+      const { page, warnings } = (await res.json()) as { page: PageRecord; warnings: string[] };
+      expect(page).toMatchObject({ url: LISTED, version: 2, versionOf: kelp.id });
+      expect(warnings).toEqual(["2 resources could not be loaded, set aside"]);
+    });
+
+    it.each([
+      ["cannot be read", "{ not json"],
+      ["has another address", JSON.stringify({ id: "PAGE", url: "https://else.example/", title: "Kelp in Winter", capturedAt: "2026-05-01T08:30:00Z" })],
+      ["names another page", JSON.stringify({ id: "zzzzzzzzzzzz", url: NESTED, title: "Else", capturedAt: "2026-05-01T08:30:00Z" })],
+    ])("from the listed address, with a warning, when its meta.json %s", async (_, text) => {
+      writeFileSync(lib.pathOf(kelp, "meta.json"), text.replace("PAGE", kelp.id));
+      const res = await write("POST", `/api/pages/${kelp.id}/recapture`);
+      expect(res.status).toBe(201);
+      expect(captured).toEqual([LISTED]);
+      expect(((await res.json()) as { warnings: string[] }).warnings).toContain("the address is the one in the list, which leaves out a login inside it: the meta.json of the version before this one cannot be read, or has another address");
+    });
+  });
+
   it("answers 409 with the listed page's id when a capture is the same as one in the library", async () => {
     const url = "https://new.example/page";
     const { page } = (await (await write("POST", "/api/save", { url })).json()) as { page: PageRecord };

@@ -41,6 +41,10 @@ describe("the canonicalUrl of meta.json", () => {
     ["a login after a scheme with no slash", "https:reader:s3cret@blog.example/kelp"],
     ["a login after a scheme with one slash", "https:/reader:s3cret@blog.example/kelp"],
     ["a login in no valid URL", "https://reader:s3cret@blog example/kelp"],
+    ["a login in an address inside it", "https://archive.example/2026/https://reader:s3cret@blog.example/kelp"],
+    ["a login and no scheme or slashes", "reader:s3cret@blog.example/kelp"],
+    ["a login and no scheme, with a user name that is no scheme", "first_reader:s3cret@blog.example/kelp"],
+    ["an encoded login and no scheme", "first_reader%3As3cret%40blog.example/kelp"],
   ])("is left out of the list and the search when it has %s, and the page and its meta.json stay", (_, url) => {
     const written = claim(url);
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
@@ -49,7 +53,7 @@ describe("the canonicalUrl of meta.json", () => {
     expect(readFileSync(lib.pathOf(page, META_FILE), "utf8")).toBe(written);
   });
 
-  it.each(["https://blog.example/kelp?by=a@b", "/kelp", "kelp?by=a@b"])("is listed as it is written when it has no login: %s", (url) => {
+  it.each(["https://blog.example/kelp?by=a@b", "/kelp", "kelp?by=a@b", "kelp?by=a:b@c", "/a:b@c", "reader@/kelp", "lodash@4.17/index.html", "https://blog.example/@reader/kelp"])("is listed as it is written when it has no login: %s", (url) => {
     claim(url);
     lib.reindex();
     expect(lib.get(page.id).canonicalUrl).toBe(url);
