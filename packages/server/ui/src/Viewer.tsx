@@ -17,7 +17,8 @@ function Copy({ src, title, generation }: { src: string; title: string; generati
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const isRefused = useRef(false);
-  const wasRetried = useRef(false);
+  const refusal = useRef<HTMLParagraphElement>(null);
+  const hadFocus = useRef(false);
   const turn = `${attempt}/${tries}`;
 
   useEffect(() => {
@@ -28,6 +29,7 @@ function Copy({ src, title, generation }: { src: string; title: string; generati
       .then(() => {
         if (!live) return;
         isRefused.current = false;
+        hadFocus.current = refusal.current?.contains(document.activeElement) ?? false;
         setAllowed(turn);
         setFailure(null);
       })
@@ -46,8 +48,8 @@ function Copy({ src, title, generation }: { src: string; title: string; generati
   }, [generation]);
 
   useEffect(() => {
-    if (!loaded || !wasRetried.current) return;
-    wasRetried.current = false;
+    if (!loaded || !hadFocus.current) return;
+    hadFocus.current = false;
     if (document.activeElement === document.body) frame.current?.focus();
   }, [loaded]);
 
@@ -56,16 +58,12 @@ function Copy({ src, title, generation }: { src: string; title: string; generati
     if (loaded) setAttempt((n) => n + 1);
     setLoaded(!loaded);
   };
-  const onRetry = () => {
-    wasRetried.current = true;
-    setTries((n) => n + 1);
-  };
   return (
     <>
       <p className="hint copy-note" role="status">
         {attempt > 0 && isShown && "Links do not open inside a saved copy, so it was loaded again. The page's own address is above."}
       </p>
-      {failure && <Failure error={failure} what="This copy cannot be shown" onRetry={onRetry} />}
+      {failure && <Failure error={failure} what="This copy cannot be shown" boxRef={refusal} onRetry={() => setTries((n) => n + 1)} />}
       {isShown && <iframe key={turn} ref={frame} inert={!loaded} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />}
     </>
   );

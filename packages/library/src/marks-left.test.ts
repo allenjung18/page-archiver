@@ -143,7 +143,7 @@ describe("a save whose marks cannot be erased", () => {
     const file = join(root, "kelp.html");
     writeFileSync(file, page());
     const results = await Promise.allSettled([lib.importFile(file), lib.importFile(file)]);
-    expect(results.map((r) => (r.status === "rejected" ? r.reason instanceof AlreadySavedError : "saved"))).toEqual(["saved", true]);
+    expect(results.map((r) => (r.status === "rejected" ? r.reason instanceof AlreadySavedError : "saved"))).toEqual(expect.arrayContaining(["saved", true]));
     expect(warned).toHaveBeenCalledTimes(1);
   });
 

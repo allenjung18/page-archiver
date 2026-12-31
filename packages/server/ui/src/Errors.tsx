@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type { Notice } from "./useJobs.ts";
 
 export interface LoadError {
@@ -11,11 +11,12 @@ export interface LoadError {
 
 export const retrying = <E extends LoadError>(error: E | null) => error && { ...error, retrying: true };
 
-export function Failure({ error, what, onRetry }: { error: LoadError; what?: string; onRetry: () => void }) {
-  const box = useRef<HTMLParagraphElement>(null);
+export function Failure({ error, what, onRetry, boxRef }: { error: LoadError; what?: string; onRetry: () => void; boxRef?: RefObject<HTMLParagraphElement | null> }) {
+  const ownBox = useRef<HTMLParagraphElement>(null);
+  const box = boxRef ?? ownBox;
   useEffect(() => {
     if (error.takesFocus) box.current?.focus();
-  }, [error.takesFocus]);
+  }, [box, error.takesFocus]);
   return (
     <p className="error" ref={box} tabIndex={-1}>
       <span key={error.attempt} role="alert">

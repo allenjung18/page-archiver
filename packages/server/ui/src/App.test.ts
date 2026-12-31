@@ -197,12 +197,13 @@ test("a refused copy is asked for again when its page is opened again, and a sho
 });
 
 test.each([
-  ["goes to the copy that Try again brought", false],
-  ["stays in a field that was chosen meanwhile", true],
-])("the focus %s", async (_, moves) => {
+  ["goes to the copy that Try again brought", "Try again", false],
+  ["goes from Try again to the copy that opening the page again brought", "Kelp", false],
+  ["stays in a field that was chosen meanwhile", "Try again", true],
+])("the focus %s", async (_, pressed, moves) => {
   await openRefused();
   button("Try again")!.focus();
-  await press("Try again");
+  await press(pressed);
   if (moves) draft().focus();
   await loadCopy();
   expect(document.activeElement).toBe(moves ? draft() : box.querySelector("iframe"));
