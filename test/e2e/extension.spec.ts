@@ -223,6 +223,42 @@ for (const fixture of Object.keys(CHECKS)) {
   });
 }
 
+test("a file the page fetched under another fragment is one the page fetched", async () => {
+  test.setTimeout(120_000);
+  const font = readFileSync(new URL("../../fixtures/assets/fonts/pacifico-latin-400-normal.woff2", import.meta.url));
+  const asked: string[] = [];
+  const origin = createHttpServer((req, res) => {
+    asked.push(req.url!);
+    if (req.url === "/f.woff2") return res.writeHead(200, { "content-type": "font/woff2" }).end(font);
+    if (req.url === "/i.svg") return res.writeHead(200, { "content-type": "image/svg+xml" }).end('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    if (req.url !== "/") return res.writeHead(404).end();
+    return res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Fragments</title><link rel="preload" as="font" crossorigin href="/f.woff2"><style>
+      @font-face { font-family: F; src: url(/f.eot) format("embedded-opentype"), url(/f.woff2#iefix) format("woff2") }
+      :root { --a: "/i.svg#a"; --b: "/i.svg#b" }
+      p { font-family: F; background: image-set(var(--a) 1x) } div { background: image-set(var(--b) 1x) }</style><p>Text</p><div>Text</div>`);
+  });
+  await new Promise<void>((resolve) => origin.listen(0, "127.0.0.1", resolve));
+  const server = await startServer({ library: test.info().outputPath("library"), port: 0 });
+  const ext = await launchWithExtension();
+  try {
+    await ext.setServer(server.url);
+    const page = await ext.context.newPage();
+    await page.goto(`http://127.0.0.1:${(origin.address() as { port: number }).port}/`);
+    const popup = await ext.openPopup(await ext.tabId(page));
+    await popup.locator("#save").click();
+    await expect(popup.locator("#status")).toHaveText(/^Saved ✓/, { timeout: 60_000 });
+    const html = readFileSync(server.library.pathOf(server.library.list()[0]!), "utf8");
+    expect(html).toContain(`src: url("data:font/woff2;base64,${font.toString("base64")}") format("woff2") }`);
+    expect(html).toMatch(/--a: "data:image\/svg\+xml[^"]*#a"; --b: "data:image\/svg\+xml[^"]*#b"/);
+    expect(asked).not.toContain("/f.eot");
+  } finally {
+    await ext.close();
+    await server.close();
+    origin.close();
+    origin.closeAllConnections();
+  }
+});
+
 test("a save Chrome cuts off by stopping the extension is reported on the badge and in the popup", async () => {
   test.setTimeout(120_000);
   const origin = createHttpServer((req, res) => {

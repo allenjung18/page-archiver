@@ -1,4 +1,4 @@
-import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, pageUrl, refuseEnd } from "@page-archiver/core/portable";
+import { assemble, base64, createResolver, DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, MAX_FRAME_DEPTH, pageUrl, refuseEnd, resourceKey } from "@page-archiver/core/portable";
 import type { Chrome, InjectionResult, Tab } from "./chrome.ts";
 import { credentialsFor, refusal } from "./hosts.ts";
 import { samePage, type ContentApi, type Doubt, type FrameReport, type MarkedFrame, type SaveResult } from "./protocol.ts";
@@ -144,7 +144,8 @@ export async function saveTab(env: Env, tab: Tab & { id: number }, tags: () => s
       resourceCap: DEFAULT_RESOURCE_CAP,
       totalCap: DEFAULT_TOTAL_CAP,
     });
-    const archive = await assemble({ tree, sourceUrl: url, capturedAt, resolver, fetched: (u) => loaded.has(u), warnings });
+    const fetched = new Set([...loaded].map(resourceKey));
+    const archive = await assemble({ tree, sourceUrl: url, capturedAt, resolver, fetched: (u) => fetched.has(resourceKey(u)), warnings });
     const title = tree.snap.title.trim() || tab.title || url;
 
     const sent = await deliver(env.fetch, env.storage.local, { url, html: archive.html, tags: tags() }, () => admit(env, { text: `the page was already on its way to the library server, so ${MAY_HAVE_SAVED}`, look: LIBRARY }));

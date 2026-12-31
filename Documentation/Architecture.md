@@ -319,7 +319,8 @@ element that was not in that place as the clone was made, or one tree ends befor
   property holds font names and `content` text as often as images, a fallback or an `if()` branch
   may never be the value, and only the browser's fetch tells them apart. `capture()` (the CLI and the server) passes `fetched` from the recorder (a 2xx
   response, but not one that broke off with no whole one before it) and `requested` from it too (any response). The extension passes `fetched` from each
-  frame's resource timing entries, which hold an HTTP error too (its own fetch of one then fails
+  frame's resource timing entries, compared without their `#fragment` (`resourceKey`), since Chromium lists a file it
+  fetched once under the first fragment it was asked for with. They hold an HTTP error too (its own fetch of one then fails
   and sets it aside); that buffer keeps 250 entries unless a page enlarges it, and a page can
   clear it, so on a page past 250 resources an image loaded after it filled is not seen and its
   string is kept as written. A caller that passes no `fetched` (`inlineDocument` or `inlineCss`

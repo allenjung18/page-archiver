@@ -22,7 +22,7 @@ const snap: Snapshot = {
   warnings: [],
 };
 
-function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Partial<DownloadItem>>; loseAnswer?: boolean; url?: string; movedTo?: string; html?: string; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
+function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Partial<DownloadItem>>; loseAnswer?: boolean; url?: string; movedTo?: string; html?: string; loaded?: string[]; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
   const api: ContentApi = {
     mark: (nonce) => {
       marked.push(nonce);
@@ -30,7 +30,7 @@ function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Parti
       return [];
     },
     frameId: () => null,
-    snapshot: async (): Promise<FrameReport> => ({ snap: { ...snap, html: opts.html ?? snap.html, url: opts.movedTo ?? snap.url }, id: null, loaded: [] }),
+    snapshot: async (): Promise<FrameReport> => ({ snap: { ...snap, html: opts.html ?? snap.html, url: opts.movedTo ?? snap.url }, id: null, loaded: opts.loaded ?? [] }),
     unmark: (nonce) => void unmarked.push(nonce),
   };
   const marked: string[] = [];
@@ -121,6 +121,19 @@ describe("saveTab", () => {
     const archive = Buffer.from(t.downloads[0]!.url.split(",")[1]!, "base64").toString("utf8");
     expect(archive, "the server's token is not in the archive").not.toContain(TOKEN);
     for (const u of refused) expect(archive).toContain(`data-page-archiver-unfetched-src="${u}"`);
+  });
+
+  it.each([
+    ["/f.woff2", "/f.woff2#iefix"],
+    ["/f.woff2#iefix", "/f.woff2"],
+    ["/f.woff2#a", "/f.woff2#b"],
+  ])("knows the page fetched a file as %s when a stylesheet names it %s", async (loaded, named) => {
+    const html = `<!doctype html><style>@font-face { font-family: F; src: url(/f.eot), url(${named}) }</style>`;
+    const font = () => new Response("wOF2", { headers: { "content-type": "font/woff2" } });
+    const t = env({ serverUp: true, html, loaded: [`https://site.test${loaded}`], responses: { [`https://site.test${named}`]: font } });
+    await saveTab(t.env, t.tab, () => []);
+    expect(t.fetched).toEqual([`https://site.test${named}`]);
+    expect(t.posted[0]!.html).toContain('src: url("data:font/woff2;base64,d09GMg==") }');
   });
 
   it("follows a redirect only without the reader's cookies", async () => {

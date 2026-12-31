@@ -5,6 +5,6 @@ export { FRAME_ATTRIBUTE, frameName, MAX_FRAME_DEPTH, type FrameCapture } from "
 export { credentialsFor, hostClass, refusal, type HostClass } from "./hosts.ts";
 export { pageUrl, refuseEnd } from "./page-url.ts";
 export { createResolver, type FallbackFetch, type Resolver, type Resource } from "./resources.ts";
-export { DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP } from "./recorder.ts";
+export { DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, resourceKey } from "./recorder.ts";
 export { verifyStamp } from "./stamp.ts";
 export { FONTS_CAP_MS, fontsWarning } from "./warnings.ts";
