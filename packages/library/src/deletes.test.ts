@@ -370,14 +370,14 @@ describe("remove", () => {
   });
 
   it.each([
-    ["moved", 0o555],
-    ["looked into", 0o444],
-  ])("fails and keeps the page listed when its folder cannot be %s", (_, mode) => {
+    ["moved", 0o555, /^EACCES(?!.*still in)/],
+    ["looked into", 0o444, /^2026\/05\/kelp-in-winter-\w+ cannot be read \(EACCES: permission denied\), and may hold the page: not deleted; put that right/],
+  ])("fails and keeps the page listed when its folder cannot be %s", (_, mode, said) => {
     const page = lib.search("zanzibarite")[0]!;
     const month = join(lib.root, "2026/05");
     chmodSync(month, mode);
     try {
-      expect(() => lib.remove(page.id)).toThrow(/^EACCES(?!.*still in)/);
+      expect(() => lib.remove(page.id)).toThrow(said);
     } finally {
       chmodSync(month, 0o755);
     }

@@ -35,6 +35,8 @@ function isNamed(path: string): boolean {
   }
 }
 
+export const isUnreached = (path: string): boolean => !existsSync(path) && isNamed(path);
+
 export function unreachedFolders(root: string, dir = "", [names, ...below] = FOLDER_LEVELS): string[] {
   if (!names) return [];
   return readdirSync(join(root, dir))
@@ -43,7 +45,7 @@ export function unreachedFolders(root: string, dir = "", [names, ...below] = FOL
       const inner = dir ? `${dir}/${name}` : name;
       const path = join(root, inner);
       if (isDir(path)) return unreachedFolders(root, inner, below);
-      return !existsSync(path) && isNamed(path) ? [inner] : [];
+      return isUnreached(path) ? [inner] : [];
     });
 }
 

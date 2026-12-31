@@ -7,6 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { causeOf, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { isAcrossDisks, moveBack, waitForFolder } from "./linked-folders.ts";
 import { carriedName, markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -135,8 +136,9 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   let passedOn: string | null = null;
   let tagged = false;
   let untaggable = false;
+  let isKept = false;
   const list = db.transaction(() => {
-    const twin = listedTwin(db, root, meta, dir);
+    const twin = isKept ? null : listedTwin(db, root, meta, dir);
     if (!twin) {
       carryOver(db, root, dir, mark, saver);
       const listed = entry ? { ...entry, meta: readMeta(root, dir) } : readCaptureFolder(root, dir);
@@ -169,7 +171,11 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     try {
       return list.immediate();
     } catch (err) {
-      if (existsSync(join(root, dropped))) renameSync(join(root, dropped), join(root, dir));
+      if (isAcrossDisks(err)) {
+        isKept = true;
+        return list.immediate();
+      }
+      if (existsSync(join(root, dropped))) moveBack(root, dropped, dir, `, ${REINDEX_AGAIN}`);
       if (saver !== "here" || !passedOn || isBusy(err)) throw err;
       untaggable = true;
       return null;
@@ -196,6 +202,7 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
   const dir = markedFolder(root, name, id);
   const running = isRunning(pid);
   let isListed = false;
+  if (dir) waitForFolder(root, `${dir}/${META_FILE}`, `, ${REINDEX_AGAIN}`);
   if (dir && existsSync(join(root, dir, META_FILE))) {
     const meta = readToSettle(dir, () => readMeta(root, dir));
     refuseIfAnother(db, root, dir, id, meta);

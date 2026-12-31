@@ -262,6 +262,12 @@ however many pages are behind it. If the disk goes away after the index was buil
 of folders left out is kept until the disk is back. Only a link shows that a disk is away: one mounted right on a year or
 month folder can leave an empty folder there, and an index built then drops its pages with no message.
 
+If a delete or a save was cut off, and the disk of its year or month is away when the next command settles it, nothing is
+lost: `pa reindex` names the link and what to do, and settles it once the disk is back. A page that a cut-off delete left in
+the library's own folder (`.deleting-...`) cannot be moved to another disk by itself: `pa reindex` says where to move it.
+A page saved again unchanged is not saved twice, except when its folder is on another disk than the library: there the new
+copy stays, as a version of its own.
+
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by
 the next command that opens it while nothing else uses it, or by the next delete. While that cannot be done
@@ -406,9 +412,9 @@ search (hits highlighted in a snippet), narrow by site, tag and capture date, or
 version. Choosing a page shows it with an **Original / Reader** toggle, its tags (add and
 remove), **Re-capture** (saves the URL again as the page's next version) and **Delete**
 (removes that capture's folder, after a confirmation; in a year or month folder that is a link, the
-one behind the link, unless that is on another disk or in another library; while a year, month or
-page folder is a link that leads nowhere, a page whose folder is not found is not deleted: connect
-the disk, or repair or remove the link). Its dates, and From and To, are days in
+one behind the link, unless that is on another disk or in another library; a page is not deleted while
+its folder is behind a link that leads nowhere or that may not be read, nor while it is not found and
+the library has such a link: connect the disk, repair or remove the link, or allow the reading). Its dates, and From and To, are days in
 your own time zone; the date written inside a reader copy is the UTC day. Links to other pages
 do not open inside a saved copy: clicking one loads the copy again, with a note, and one meant
 for a new tab or the whole window does nothing. Links within the page work when the site wrote

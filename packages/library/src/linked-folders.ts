@@ -1,38 +1,79 @@
-import { lstatSync, readdirSync, readlinkSync, realpathSync, renameSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
-import { DELETE_AGAIN, LibraryError, MOVE_OUT } from "./errors.ts";
+import { lstatSync, mkdirSync, readlinkSync, realpathSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { causeOf, DELETE_AGAIN, LibraryError, MOVE_OUT } from "./errors.ts";
 import { mayBeIndex } from "./index-file.ts";
-import { DB_FILE, isCaptureDir, isDir } from "./layout.ts";
+import { DB_FILE, isCaptureDir } from "./layout.ts";
+import { isUnreached, unreachedFolders } from "./left-out.ts";
 
-const LEVELS = [/^\d{4}$/, /^\d{2}$/, /^[^.]/];
 const MONTH_DIR = /[\\/]\d{4}[\\/]\d{2}$/;
+const GONE = ["ENOENT", "ENOTDIR", "ELOOP"];
 
-export function isThere(path: string): boolean {
-  try {
-    return statSync(path, { throwIfNoEntry: false }) !== undefined;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ELOOP") return false;
-    throw err;
-  }
+interface Barrier {
+  why: string;
+  remedy: string;
 }
 
+const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code ?? "";
 const isLink = (path: string): boolean => lstatSync(path).isSymbolicLink();
+const unreadable = (dir: string, err: unknown): Barrier => ({ why: `${dir} cannot be read (${causeOf(err)})`, remedy: "put that right" });
 
-function brokenLink(root: string, dir = "", [pattern, ...deeper] = LEVELS): string | null {
-  if (!pattern) return null;
-  for (const name of readdirSync(join(root, dir)).filter((n) => pattern.test(n))) {
-    const inner = dir ? `${dir}/${name}` : name;
-    const path = join(root, inner);
-    const broken = isDir(path) ? brokenLink(root, inner, deeper) : isLink(path) && !isThere(path) && inner;
-    if (broken) return broken;
+function barrierAt(root: string, dir: string): Barrier {
+  try {
+    statSync(join(root, dir));
+  } catch (err) {
+    if (!GONE.includes(codeOf(err))) return unreadable(dir, err);
+  }
+  return { why: `${dir} is a link to a folder that is not there`, remedy: "connect its disk, or repair or remove the link" };
+}
+
+function barrierTo(root: string, path: string): Barrier | null {
+  const names = path.split("/");
+  for (let n = 1; n <= names.length; n++) {
+    const dir = names.slice(0, n).join("/");
+    if (isUnreached(join(root, dir))) return barrierAt(root, dir);
   }
   return null;
 }
 
-export function refuseBrokenLink(root: string): void {
-  const link = brokenLink(root);
-  if (link) throw new LibraryError("delete-unreadable", `${link} is a link to a folder that is not there, and may hold the page: not deleted; connect its disk, or repair or remove the link, ${DELETE_AGAIN}`);
+const mayHold = ({ why, remedy }: Barrier, cause?: unknown) =>
+  new LibraryError("delete-unreadable", `${why}, and may hold the page: not deleted; ${remedy}, ${DELETE_AGAIN}`, { cause });
+
+export function refuseIfUnreached(root: string, dir: string): void {
+  const barrier = barrierTo(root, dir);
+  if (barrier) throw mayHold(barrier);
 }
+
+export function whileLooking<T>(root: string, look: () => T): T {
+  try {
+    return look();
+  } catch (err) {
+    const { path } = err as { path: string };
+    throw mayHold(unreadable(relative(root, path), err), err);
+  }
+}
+
+export function refuseIfAnyUnreached(root: string): void {
+  const [dir] = whileLooking(root, () => unreachedFolders(root));
+  if (dir !== undefined) throw mayHold(barrierAt(root, dir));
+}
+
+export function waitForFolder(root: string, path: string, next: string): void {
+  const barrier = barrierTo(root, path);
+  if (barrier) throw new Error(`${barrier.why}; ${barrier.remedy}${next}`);
+}
+
+export function moveBack(root: string, name: string, dir: string, next = ""): void {
+  waitForFolder(root, dir, next);
+  try {
+    mkdirSync(dirname(join(root, dir)), { recursive: true });
+    renameSync(join(root, name), join(root, dir));
+  } catch (err) {
+    const why = isAcrossDisks(err) ? `${dir} is on another disk than the library; move ${name} to ${dir}` : `${name} cannot be moved to ${dir} (${causeOf(err)}); put that right`;
+    throw new Error(`${why}${next}`, { cause: err });
+  }
+}
+
+export const isAcrossDisks = (err: unknown): boolean => codeOf(err) === "EXDEV";
 
 function isSameFolder(a: string, b: string): boolean {
   const [one, other] = [statSync(a), statSync(b)];
@@ -64,7 +105,7 @@ export function moveAside(root: string, dir: string, trash: string): void {
   try {
     renameSync(join(root, dir), join(root, trash));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
+    if (!isAcrossDisks(err)) throw err;
     throw new LibraryError("delete-elsewhere", `${dir} is on another disk than the library: not deleted; ${MOVE_OUT}, ${DELETE_AGAIN}`, { cause: err });
   }
 }

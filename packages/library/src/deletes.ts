@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ARCHIVE_FILE, META_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
@@ -7,7 +7,7 @@ import { clearOnce, emptyLog, warnNotCleared } from "./erase.ts";
 import { causeOf, DELETE_AGAIN, firstLine, isBusy, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
-import { isThere, moveAside, refuseBrokenLink } from "./linked-folders.ts";
+import { moveAside, moveBack, refuseIfAnyUnreached, refuseIfUnreached, whileLooking } from "./linked-folders.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -24,10 +24,11 @@ function foldersOf(root: string, page: { id: string; dir: string }): string[] {
       return false;
     }
   };
-  const inPlace = isCaptureDir(page.dir) && isThere(join(root, page.dir));
+  refuseIfUnreached(root, page.dir);
+  const inPlace = isCaptureDir(page.dir) && existsSync(join(root, page.dir));
   if (inPlace && holdsPage(page.dir)) return [page.dir];
   const writing = beingWritten(root);
-  const found = listCaptureFolders(root).filter(holdsPage);
+  const found = whileLooking(root, () => listCaptureFolders(root)).filter(holdsPage);
   const suspect = unreadable.find(({ dir }) => !found.length || dir === page.dir || dir.endsWith(`-${page.id}`));
   if (suspect && [writing, beingWritten(root)].some((dirs) => dirs.has(suspect.dir))) {
     throw new LibraryError("delete-saving", `${suspect.dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
@@ -167,8 +168,7 @@ function putBack(db: Database.Database, root: string, name: string, id: string):
   const meta = metaOrNull(root, name);
   const twin = meta && listedTwin(db, root, meta, name);
   if (twin) return yieldTo(db, root, name, meta, twin);
-  mkdirSync(dirname(join(root, dir)), { recursive: true });
-  renameSync(join(root, name), join(root, dir));
+  moveBack(root, name, dir, `, ${REINDEX_AGAIN}`);
 }
 
 function unlistMissing(db: Database.Database, root: string, id: string): void {
@@ -260,14 +260,14 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
     if (holder) {
       moveAside(root, holder, trash);
       movedFrom = holder;
-    } else refuseBrokenLink(root);
+    } else refuseIfAnyUnreached(root);
     removeIndexed(db, id);
     db.exec("COMMIT");
     return { page, trash: movedFrom && trash };
   } catch (err) {
     try {
       if (movedFrom && existsSync(join(root, trash))) {
-        renameSync(join(root, trash), join(root, movedFrom));
+        moveBack(root, trash, movedFrom);
         onUndo(movedFrom);
       }
     } catch (undo) {
