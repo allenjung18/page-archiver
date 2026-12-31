@@ -98,26 +98,26 @@ async function join(c: Shell, job: Job, tags: readonly string[]): Promise<void> 
   await writeSaving(c, job).catch(() => undefined);
 }
 
-async function refuse(c: Shell, tabId: number, url: string, error: string): Promise<SaveResult> {
+async function refuse(c: Shell, tabId: number, url: string, error: string, incognito: boolean): Promise<SaveResult> {
   const result: SaveResult = { kind: "failed", url: withoutLogin(url), error };
-  await putRecord(c, resultKey(tabId, url), { ...result, since: Date.now() }).catch(() => undefined);
+  await putRecord(c, resultKey(tabId, url), { ...result, since: Date.now(), ...(incognito ? { incognito } : {}) }).catch(() => undefined);
   await refreshBadge(c, tabId);
   return result;
 }
 
-export function install(c: Chrome, env: Env): (tabId: number, url: string, tags: readonly string[]) => Promise<SaveResult> {
+export function install(c: Chrome, env: Env): (tabId: number, url: string, tags: readonly string[], incognito?: boolean) => Promise<SaveResult> {
   const running: Running = new Map();
   const ending = new Set<Job>();
   const ready = recover(c).catch(() => undefined);
 
-  const save = async (tabId: number, url: string, tags: readonly string[]): Promise<SaveResult> => {
+  const save = async (tabId: number, url: string, tags: readonly string[], incognito = false): Promise<SaveResult> => {
     await ready;
     const tab = await tabNow(c, tabId);
     const key = resultKey(tabId, url);
     let job = running.get(key);
     if (job) await join(c, job, tags);
-    else if (!tab) return refuse(c, tabId, url, "the tab was closed before the page was read");
-    else if (!samePage(tab.url ?? "", url)) return refuse(c, tabId, url, `the tab moved on to ${withoutLogin(tab.url ?? "")} before the page was read; reopen this popup to save that page`);
+    else if (!tab) return refuse(c, tabId, url, "the tab was closed before the page was read", incognito);
+    else if (!samePage(tab.url ?? "", url)) return refuse(c, tabId, url, `the tab moved on to ${withoutLogin(tab.url ?? "")} before the page was read; reopen this popup to save that page`, incognito);
     else {
       const started = (job = start(c, env, running, key, { ...tab, id: tabId }, tags));
       ending.add(started);
@@ -141,7 +141,7 @@ export function install(c: Chrome, env: Env): (tabId: number, url: string, tags:
   });
 
   c.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId === MENU_ID && tab?.id !== undefined) void save(tab.id, tab.url ?? "", []);
+    if (info.menuItemId === MENU_ID && tab?.id !== undefined) void save(tab.id, tab.url ?? "", [], tab.incognito);
   });
 
   c.runtime.onConnect.addListener((port) => {
@@ -152,7 +152,7 @@ export function install(c: Chrome, env: Env): (tabId: number, url: string, tags:
 
   c.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!fromOwnPage(c, sender)) return undefined;
-    if (isSaveMessage(message)) void save(message.tabId, message.url, message.tags).then(sendResponse);
+    if (isSaveMessage(message)) void save(message.tabId, message.url, message.tags, message.incognito).then(sendResponse);
     else if (isStatusMessage(message)) status(message.tabId, message.wait).then(sendResponse, () => sendResponse({ page: null, others: [] }));
     else {
       if (isSeenMessage(message)) void ready.then(() => markSeen(c, message.tabId, message.seen)).catch(() => undefined);

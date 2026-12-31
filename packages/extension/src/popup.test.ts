@@ -37,20 +37,21 @@ describe("the popup's page", () => {
 
   type Asked = { type: string; wait?: boolean; seen?: Seen[] };
 
-  async function open(answer: (message: Asked) => Promise<unknown>, url = URL_) {
+  async function open(answer: (message: Asked) => Promise<unknown>, url = URL_, opts: { incognito?: boolean; store?: ReturnType<typeof memoryStore> } = {}) {
+    const store = opts.store ?? memoryStore();
     const seen: Seen[] = [];
     vi.resetModules();
     document.body.innerHTML = /<main>.*<\/main>/s.exec(readFileSync(join(import.meta.dirname, "../static/popup.html"), "utf8"))![0];
     vi.stubGlobal("chrome", {
       runtime: { id: "extid", sendMessage: async (m: Asked) => (m.type === "page-archiver:seen" ? void seen.push(...m.seen!) : answer(m)) },
-      tabs: { query: async () => [{ id: 1, url, title: "One" }] },
-      storage: { local: memoryStore() },
+      tabs: { query: async () => [{ id: 1, url, title: "One", incognito: opts.incognito }] },
+      storage: { local: store },
     });
     await import("./popup.ts");
-    await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>("#server")!.value).not.toBe(""));
+    if (!opts.store) await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>("#server")!.value).not.toBe(""));
     const text = () => document.querySelector("#status")!.textContent;
     const button = document.querySelector<HTMLButtonElement>("#save")!;
-    return { text, seen, button, save: () => button.click() };
+    return { text, seen, button, store, save: () => button.click() };
   }
 
   const none: Status = { page: null, others: [] };
@@ -140,4 +141,60 @@ describe("the popup's page", () => {
     await vi.waitFor(() => expect(p.text()).toBe("Not saved: the extension's service worker did not answer"));
     expect(p.button.disabled).toBe(false);
   });
+
+  const asks = () => {
+    const saves: Asked[] = [];
+    let end: (r: SaveResult) => void = () => undefined;
+    const answer = (m: Asked) => (m.type === "page-archiver:save" ? (saves.push(m), new Promise<SaveResult>((r) => (end = r))) : Promise.resolve(none));
+    return { saves, answer, end: () => end(saved) };
+  };
+
+  it("cannot be asked to save before it is ready to", async () => {
+    const store = memoryStore();
+    let read: () => void = () => undefined;
+    const get = store.get.bind(store);
+    store.get = async (keys) => (await new Promise<void>((r) => (read = r)), get(keys));
+    const a = asks();
+    const p = await open(a.answer, URL_, { store });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(p.button.disabled).toBe(true);
+    read();
+    await vi.waitFor(() => expect(p.button.disabled).toBe(false));
+    p.save();
+    expect(a.saves).toHaveLength(1);
+  });
+
+  it.each<[string, KeyboardEventInit, number]>([
+    ["Enter", { key: "Enter" }, 1],
+    ["Enter that ends a composition", { key: "Enter", isComposing: true }, 0],
+    ["another key", { key: "a" }, 0],
+  ])("in the tags field, %s saves %s time(s)", async (_, init, count) => {
+    const a = asks();
+    await open(a.answer);
+    const tags = document.querySelector<HTMLInputElement>("#tags")!;
+    tags.value = "a, b";
+    tags.dispatchEvent(new KeyboardEvent("keydown", init));
+    tags.dispatchEvent(new KeyboardEvent("keydown", init));
+    expect(a.saves).toHaveLength(count);
+    if (count) expect(a.saves[0]).toMatchObject({ tags: ["a", "b"] });
+  });
+
+  it("says it is busy only while its save runs", async () => {
+    const a = asks();
+    const p = await open(a.answer);
+    const busy = () => p.button.getAttribute("aria-busy") === "true";
+    expect(busy()).toBe(false);
+    p.save();
+    expect(busy()).toBe(true);
+    a.end();
+    await vi.waitFor(() => expect(busy()).toBe(false));
+  });
+
+  it("says that a save is asked for from a private window", async () => {
+    const a = asks();
+    const p = await open(a.answer, URL_, { incognito: true });
+    p.save();
+    expect(a.saves[0]).toMatchObject({ incognito: true });
+  });
+
 });

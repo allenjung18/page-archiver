@@ -28,9 +28,10 @@ h1 { font-size: 15px; margin: 0; }
 label { font-weight: 600; }
 input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 button { font: inherit; cursor: pointer; border-radius: 6px; padding: 7px 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); }
-button:disabled { opacity: 0.6; cursor: progress; }
+button:disabled { opacity: 0.6; cursor: default; }
+button[aria-busy="true"] { cursor: progress; }
 button.link { background: none; color: var(--accent); border: none; padding: 0; text-align: left; text-decoration: underline; }
-#status { margin: 0; min-height: 1.4em; }
+#status { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
 #status[data-kind="saved"] { color: var(--ok); }
 #status[data-kind="downloaded"] { color: var(--warn); }
 #status[data-kind="failed"] { color: var(--bad); }

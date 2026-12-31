@@ -5,6 +5,7 @@ export interface SaveMessage {
   tabId: number;
   url: string;
   tags: string[];
+  incognito?: boolean | undefined;
 }
 
 export function isSaveMessage(m: unknown): m is SaveMessage {

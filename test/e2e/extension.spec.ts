@@ -14,6 +14,9 @@ import { openOffline } from "./offline.ts";
 
 const MAX_DIFF = 0.01;
 
+type Area = { get(k: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void> };
+type Session = { chrome: { storage: { local: Area; session: Area }; tabs: { query(q: { active: boolean }): Promise<{ id: number }[]> } } };
+
 async function closedPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = createServer();
@@ -285,5 +288,48 @@ test("a page the server may not keep is not saved, and nothing is downloaded, wi
   } finally {
     await ext.close();
     if (running) await server.close();
+  }
+});
+
+test("the popup takes a corrected server address, wraps a long message and looks busy only while a save runs", async () => {
+  test.setTimeout(120_000);
+  const origin = createHttpServer((req, res) => {
+    if (req.url !== "/") return;
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end('<!doctype html><title>Slow</title><img src="/never.png" loading="lazy" style="margin-top:9000px">');
+  });
+  await new Promise<void>((resolve) => origin.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(origin.address() as { port: number }).port}/`;
+  const ext = await launchWithExtension();
+  try {
+    await (await ext.context.newPage()).goto("data:text/html,no address to save");
+    const dataTab = await ext.worker.evaluate(async () => (await (globalThis as unknown as Session).chrome.tabs.query({ active: true }))[0]!.id);
+    const never = await ext.openPopup(dataTab);
+    await expect(never.locator("#save")).toBeDisabled();
+    await expect(never.locator("#save")).toHaveCSS("cursor", "default");
+
+    await never.locator("summary").click();
+    await never.locator("#server").fill("localhost:47781");
+    await never.getByRole("button", { name: "Set" }).click();
+    await never.locator("#server").fill("http://127.0.0.1:47781/");
+    await never.locator("#server").press("Enter");
+    await expect.poll(() => ext.worker.evaluate(async () => (await (globalThis as unknown as Session).chrome.storage.local.get("server"))["server"])).toBe("http://127.0.0.1:47781/");
+
+    const page = await ext.context.newPage();
+    await page.goto(url);
+    const tabId = await ext.tabId(page);
+    await ext.worker.evaluate(async (key) => (globalThis as unknown as Session).chrome.storage.session.set({ [key]: { kind: "failed", url: "", error: "x".repeat(200), since: 1 } }), resultKey(tabId, url));
+    const popup = await ext.openPopup(tabId);
+    await expect(popup.locator("#status")).toContainText("xxxx");
+    expect(await popup.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(332);
+
+    const asked = new Promise<void>((resolve) => origin.on("request", (req) => req.url === "/never.png" && resolve()));
+    await popup.locator("#tags").press("Enter");
+    await asked;
+    await expect(popup.locator("#save")).toHaveCSS("cursor", "progress");
+  } finally {
+    await ext.close();
+    origin.close();
+    origin.closeAllConnections();
   }
 });

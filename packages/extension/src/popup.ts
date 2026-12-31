@@ -31,7 +31,7 @@ function seen(tabId: number | undefined, told: Seen[]): void {
 
 async function requestSave(tab: Tab & { id: number }, tags: string[]): Promise<{ result: SaveResult; others: Status["others"] }> {
   const clicked = Date.now();
-  const message: SaveMessage = { type: "page-archiver:save", tabId: tab.id, url: tab.url ?? "", tags };
+  const message: SaveMessage = { type: "page-archiver:save", tabId: tab.id, url: tab.url ?? "", tags, incognito: tab.incognito };
   let error = "the extension's service worker did not answer";
   try {
     const result = (await chrome.runtime.sendMessage(message)) as SaveResult | undefined;
@@ -50,6 +50,23 @@ async function targetTab(): Promise<Tab | undefined> {
   if (param && /^\d+$/.test(param)) return chrome.tabs.get(Number(param));
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
+}
+
+async function serverSetting(form: HTMLFormElement, server: HTMLInputElement): Promise<void> {
+  const stored = (await chrome.storage.local.get(SERVER_KEY))[SERVER_KEY];
+  server.value = typeof stored === "string" && stored ? stored : DEFAULT_SERVER;
+  server.addEventListener("input", () => server.setCustomValidity(""));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const value = normalizeServer(server.value);
+    if (!value) {
+      server.setCustomValidity("An http:// address, such as " + DEFAULT_SERVER);
+      server.reportValidity();
+      return;
+    }
+    server.value = value;
+    void chrome.storage.local.set({ [SERVER_KEY]: value });
+  });
 }
 
 async function main(): Promise<void> {
@@ -80,7 +97,6 @@ async function main(): Promise<void> {
     if (result.kind === "saved") open.onclick = () => void chrome.tabs.create({ url: result.libraryUrl });
   };
   if (!savable) {
-    saveButton.disabled = true;
     say("Only http and https pages can be saved.");
   }
 
@@ -103,25 +119,13 @@ async function main(): Promise<void> {
   };
   if (tab?.id !== undefined) void showEarlier(tab.id, false).catch(() => undefined);
 
-  const stored = (await chrome.storage.local.get(SERVER_KEY))[SERVER_KEY];
-  server.value = typeof stored === "string" && stored ? stored : DEFAULT_SERVER;
-  $<HTMLFormElement>("server-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const value = normalizeServer(server.value);
-    if (!value) {
-      server.setCustomValidity("An http:// address, such as " + DEFAULT_SERVER);
-      server.reportValidity();
-      return;
-    }
-    server.setCustomValidity("");
-    server.value = value;
-    void chrome.storage.local.set({ [SERVER_KEY]: value });
-  });
+  await serverSetting($<HTMLFormElement>("server-form"), server);
 
   saveButton.addEventListener("click", async () => {
     if (!savable) return;
     clicked = true;
     saveButton.disabled = true;
+    saveButton.setAttribute("aria-busy", "true");
     open.hidden = true;
     say("Saving…");
     const { result, others } = await requestSave({ ...tab, id: tab.id! }, parseTags(tagsInput.value));
@@ -129,7 +133,12 @@ async function main(): Promise<void> {
     tellOthers(others);
     seen(tab.id, [{ url: result.url, since: Date.now() }]);
     saveButton.disabled = false;
+    saveButton.removeAttribute("aria-busy");
   });
+  tagsInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) saveButton.click();
+  });
+  saveButton.disabled = !savable;
 }
 
 if (typeof chrome !== "undefined" && chrome.runtime?.id) void main();

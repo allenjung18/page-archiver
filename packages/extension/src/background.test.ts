@@ -241,6 +241,23 @@ describe("the service worker", () => {
     expect(f.badges.get(url ? 1 : undefined)).toBe("!");
   });
 
+  it.each<[string, "menu" | "popup", string | undefined]>([
+    ["from the menu, its tab closed", "menu", undefined],
+    ["from the popup, its tab closed", "popup", undefined],
+    ["from the menu, its tab moved on and then closed", "menu", TWO],
+  ])("tells a private window's refused page in private windows only, asked %s", async (_, by, now) => {
+    const f = fakeChrome({ 1: ONE, 2: TWO, 3: TWO }, undefined, [1, 3]);
+    if (now) f.tabs[1] = now;
+    else delete f.tabs[1];
+    if (by === "menu") f.fire("clicked", { menuItemId: MENU_ID }, { id: 1, url: ONE, incognito: true });
+    else await f.ask({ type: "page-archiver:save", tabId: 1, url: ONE, tags: [], incognito: true });
+    await settle();
+    delete f.tabs[1];
+    expect((await f.status(2)).others).toEqual([]);
+    expect((await f.status(3)).others).toMatchObject([{ kind: "failed", url: ONE }]);
+    expect(f.badges.get(undefined) ?? "").toBe("");
+  });
+
   it("adds a click's tags to the save of the page it was made for, though the tab moved on", async () => {
     const f = fakeChrome({ 1: ONE });
     const calls = held();
