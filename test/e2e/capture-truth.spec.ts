@@ -18,7 +18,7 @@ let cutLater: ServerResponse | undefined;
 let slowAsked: number;
 let onceAsked: number;
 let onceIsPage: boolean;
-let cutOnce: boolean;
+let cutOnce: Set<string>;
 
 const copyWarnings = (warnings: string[]) => warnings.filter((w) => !w.startsWith("network not idle"));
 const picture = (res: ServerResponse) => res.writeHead(200, { "Content-Type": "image/png" }).end(PIXEL);
@@ -57,11 +57,13 @@ const server = createServer((req, res) => {
   } else if (req.url === "/cut-later-frame") {
     cutLater = res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 });
     res.write("<p>As far as it came.</p>");
-  } else if (req.url === "/cut-then-none" && cutOnce) {
-    res.writeHead(204).end();
-  } else if (req.url?.startsWith("/cut-frame") || req.url === "/cut-then-none") {
-    if (req.url === "/cut-then-none") cutOnce = true;
-    const next = req.url === "/cut-then-none" ? req.url : (new URL(req.url, origin).searchParams.get("next") ?? "");
+  } else if (req.url?.startsWith("/cut-then-") && cutOnce.has(req.url)) {
+    if (req.url === "/cut-then-none") res.writeHead(204).end();
+    else res.writeHead(200, req.url === "/cut-then-file" ? { "Content-Type": "text/html", "Content-Disposition": "attachment" } : { "Content-Type": "application/zip" }).end("PK");
+  } else if (req.url?.startsWith("/cut-frame") || req.url?.startsWith("/cut-then-")) {
+    const again = req.url.startsWith("/cut-then-");
+    if (again) cutOnce.add(req.url);
+    const next = again ? req.url : (new URL(req.url, origin).searchParams.get("next") ?? "");
     res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 }).write(`<!doctype html><p>As far as it came.</p><script>${next && `setTimeout(() => location.assign("${next}"), 400)`}</script>`);
     setTimeout(() => res.destroy(), 200);
   } else if (req.url === "/none") {
@@ -94,7 +96,7 @@ test.beforeEach(() => {
   slowAsked = 0;
   onceAsked = 0;
   onceIsPage = false;
-  cutOnce = false;
+  cutOnce = new Set();
 });
 
 test.afterAll(() => {
@@ -185,6 +187,13 @@ test("a frame whose own HTML breaks off is archived as far as it came, with a wa
   expect(html).toContain("Mended.");
   const broken = ["cut-frame", "cut-frame?inner", "cut-frame?next=/cut-file", "cut-frame?next=/none", "cut-then-none", "new-address"];
   expect(warnings.filter((w) => w.includes("broke off")).sort()).toEqual(broken.map((at) => `frame ${origin}${at}: its HTML broke off; archived as far as it came`));
+});
+
+test("a frame that broke off keeps its warning when its own address then answers with a download", async ({ browser }) => {
+  first = '<iframe src="/cut-then-file"></iframe><iframe src="/cut-then-zip"></iframe>';
+  const { html, warnings } = await capture(origin, { browser });
+  expect(html.split("As far as it came.")).toHaveLength(3);
+  expect(warnings).toEqual(["cut-then-file", "cut-then-zip"].map((at) => `frame ${origin}${at}: its HTML broke off; archived as far as it came`));
 });
 
 test("a frame that breaks off while the archive is made has the warning too", async ({ browser }) => {

@@ -94,7 +94,7 @@ describe("recorder", () => {
     emit(response("http://a.test/a", { body: Buffer.from("good") }));
     emit(response("http://a.test/a", { status: 500 }));
     emit(response("http://a.test/b", { status: 404 }));
-    expect((await rec.get("http://a.test/b"))).toMatchObject({ kind: "unusable", reason: "HTTP 404", refetch: false });
+    expect(await rec.get("http://a.test/b"), "a lone error has no earlier answer to offer").toEqual({ kind: "unusable", url: "http://a.test/b", reason: "HTTP 404", refetch: false });
     emit(response("http://a.test/b", { body: Buffer.from("later") }));
     const a = await rec.get("http://a.test/a");
     const b = await rec.get("http://a.test/b");
@@ -247,6 +247,7 @@ describe("recorder", () => {
       ["is not so when it was loaded again, whole", [["fail", from(true)], ["finish", from(true)]], false],
       ["is so when its own address then answered 204", [["fail", from(true)], ["fail", from(true, "net::ERR_ABORTED", 204)]], true],
       ["is so when its own address then answered 205", [["fail", from(true)], ["fail", from(true, "net::ERR_ABORTED", 205)]], true],
+      ["is so when its own address then answered with two downloads", [["fail", from(true)], ["fail", from(true, "net::ERR_ABORTED")], ["fail", from(true, "net::ERR_ABORTED")]], true],
     ])("%s", (_, answers, expected) => {
       const { page, start, finish, fail } = fakePage();
       const rec = createRecorder(page);

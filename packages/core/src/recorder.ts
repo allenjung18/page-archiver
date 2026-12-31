@@ -175,17 +175,27 @@ function trackEnds() {
 
 const KEEPS_THE_DOCUMENT = [204, 205];
 
+const failure = (response: ResponseLike) => response.request().failure?.()?.errorText ?? "";
+
+const aborted = (response: ResponseLike) => failure(response).includes("ERR_ABORTED");
+
 function trackDocuments(brokeOff: (response: ResponseLike) => boolean) {
-  const documents = new WeakMap<Frame, Map<string, ResponseLike>>();
+  const documents = new WeakMap<Frame, Map<string, ResponseLike[]>>();
   return {
     onResponse(response: ResponseLike) {
       if (KEEPS_THE_DOCUMENT.includes(response.status())) return;
       const frame = response.request().isNavigationRequest?.() ? childFrameOf(response) : undefined;
-      if (frame) documents.set(frame, new Map(documents.get(frame)).set(resourceKey(response.url()), response));
+      if (!frame) return;
+      const key = resourceKey(response.url());
+      const shown = documents.get(frame)?.get(key)?.filter((r) => !aborted(r)) ?? [];
+      documents.set(frame, new Map(documents.get(frame)).set(key, [...shown.slice(-1), response]));
     },
     breaks(frame: Frame, address: string): () => boolean {
-      const response = documents.get(frame)?.get(resourceKey(address));
-      return () => !!response && brokeOff(response) && !/ERR_(ABORTED|BLOCKED)/.test(response.request().failure?.()?.errorText ?? "");
+      const responses = documents.get(frame)?.get(resourceKey(address)) ?? [];
+      return () => {
+        const response = responses.findLast((r) => !aborted(r));
+        return !!response && brokeOff(response) && !failure(response).includes("ERR_BLOCKED");
+      };
     },
   };
 }
