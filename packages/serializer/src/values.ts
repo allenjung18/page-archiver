@@ -1,12 +1,14 @@
 import { secretFields, type SecretMask } from "./mask.ts";
 import { FIELD_TAGS } from "./secret.ts";
-import { hidesCustomValue, hidesValue } from "./state.ts";
+import { hidesCustomValue, hidesValue, inSecretSelect } from "./state.ts";
 
+const HOLDS_MARKUP = new Set(["textarea", "selectedcontent"]);
 const valueAttribute = (field: Element): string => field.getAttribute("value") ?? "";
-const innerMarkup = (field: Element): string => (field.localName === "textarea" ? field.innerHTML : "");
+const innerMarkup = (field: Element): string => (HOLDS_MARKUP.has(field.localName) ? field.innerHTML : "");
 const isClear = (field: Element): boolean => valueAttribute(field) === "" && innerMarkup(field) === "";
 
 function hidesMarkup(el: Element): boolean {
+  if (el.localName === "selectedcontent") return inSecretSelect(el);
   if (!FIELD_TAGS.has(el.localName)) return hidesCustomValue(el);
   return hidesValue(el) || hidesValue(el, valueAttribute(el)) || (el.localName === "textarea" && hidesValue(el, el.textContent ?? ""));
 }

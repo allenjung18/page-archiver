@@ -1,19 +1,19 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Browser } from "@playwright/test";
-import { capture, parseMhtml } from "@page-archiver/core";
+import { capture, parseMhtml, type Archive } from "@page-archiver/core";
 import { serializerBundle } from "../../packages/core/src/capture.ts";
 import { STALLED, UNCLEARED, withSecretsCleared } from "../../packages/core/src/extras/shot.ts";
 
 const mhtmlText = (mhtml: string) => parseMhtml(mhtml).parts.map((part) => part.body.toString("utf8")).join("\n");
 
-async function captureHtml(browser: Browser, html: string, pictures = false): Promise<{ html: string; text: string | undefined; warnings: string[] }> {
+async function captureHtml(browser: Browser, html: string, extras: { reader?: true; png?: true; pdf?: true } = {}): Promise<{ html: string; text: string | undefined; reader: Archive["reader"]; warnings: string[] }> {
   const server = createServer((_req, res) => void res.writeHead(200, { "content-type": "text/html" }).end(html));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-    const { html: archive, mhtml, warnings } = await capture(url, { browser, extras: { reader: false, mhtml: true, png: pictures, pdf: pictures } });
-    return { html: archive, text: mhtml && mhtmlText(mhtml), warnings };
+    const { html: archive, mhtml, reader, warnings } = await capture(url, { browser, extras: { reader: false, mhtml: true, png: false, pdf: false, ...extras } });
+    return { html: archive, text: mhtml && mhtmlText(mhtml), reader, warnings };
   } finally {
     server.close();
   }
@@ -42,6 +42,25 @@ test("neither the archive nor the MHTML copy holds a value of a secret field", a
   }
 });
 
+test("the choice a customizable select shows is in no copy when the select is secret, and is kept when it is not", async ({ browser }) => {
+  const list = (name: string, choice: string) => `<select name="${name}"><button><selectedcontent></selectedcontent></button><option>first</option><option><b>${choice}</b></option></select>`;
+  const { html, text, reader, warnings } = await captureHtml(
+    browser,
+    `<article><h1>Settings</h1>${"<p>A long line of words, with commas, that the reader copy keeps.</p>".repeat(20)}<p>${list("pin", "gone")}${list("city", "kept")}</p></article>
+    <iframe srcdoc='${list("pin", "gone")}<script>document.querySelector("select").selectedIndex = 1</script>'></iframe><div id="host"></div>
+    <script>
+      host.attachShadow({ mode: "open" }).innerHTML = '${list("pin", "gone")}';
+      for (const root of [document, host.shadowRoot]) for (const list of root.querySelectorAll("select")) list.selectedIndex = 1;
+    </script>`,
+    { reader: true },
+  );
+  expect(warnings).toEqual([]);
+  expect(Array.from(text!.matchAll(/<selectedcontent>(.*?)<\/selectedcontent>/g), (m) => m[1]).sort()).toEqual(["", "", "", "<b>kept</b>"]);
+  expect(Array.from(html.matchAll(/>(\w*)<option>first/g), (m) => m[1]).sort()).toEqual(["", "", "", "kept"]);
+  expect(reader!.html).toContain("A long line of words");
+  expect(JSON.stringify(reader)).not.toContain("gone");
+});
+
 test("the MHTML copy holds the page as it was before its pictures", async ({ browser }) => {
   const { text, warnings } = await captureHtml(
     browser,
@@ -51,7 +70,7 @@ test("the MHTML copy holds the page as it was before its pictures", async ({ bro
       addEventListener("resize", change);
       addEventListener("beforeprint", change);
     </script>`,
-    true,
+    { png: true, pdf: true },
   );
   expect(warnings).toEqual([]);
   expect(text).toContain("as archived");

@@ -27,12 +27,15 @@ describe("clearSecretValues", () => {
     ["a value put back in a field", false, () => byId("pin").setAttribute("value", "1234")],
     ["a value attribute put on a textarea", false, () => byId("area").setAttribute("value", "secret")],
     ["text put back in a textarea", false, () => (byId("area").textContent = "secret")],
+    ["a choice put back in a list", false, () => (document.querySelector("selectedcontent")!.textContent = "1234")],
     ["a value mirrored into a field that had none", false, () => byId("empty").setAttribute("value", "typed")],
     ["a value put back in a field that no longer looks secret", false, () => (byId("pin").removeAttribute("name"), byId("pin").removeAttribute("id"), document.querySelector("input")!.setAttribute("value", "1234"))],
     ["a new secret field with a value", false, () => document.body.insertAdjacentHTML("beforeend", `<input name="cvc" value="123">`)],
     ["a new secret field with none", true, () => document.body.insertAdjacentHTML("beforeend", `<input name="cvc">`)],
+    ["a new ordinary list that shows its choice", true, () => document.body.insertAdjacentHTML("beforeend", `<select name="city"><button><selectedcontent>Lisbon</selectedcontent></button></select>`)],
     ["a new ordinary field", true, () => document.body.insertAdjacentHTML("beforeend", `<input name="q" value="x">`)],
   ])("checks the fields again: %s", (_what, clear, change) => {
+    document.body.insertAdjacentHTML("beforeend", `<select name="pin"><button><selectedcontent>1234</selectedcontent></button><option>1</option></select>`);
     const cleared = clearSecretValues();
     change();
     expect(cleared.hidden()).toBe(clear);
@@ -46,6 +49,7 @@ describe("clearSecretValues", () => {
     ["a textarea with a value attribute and text", `<textarea name="pin" value="1234">5678</textarea>`, "", 1],
     ["a textarea with a card number as its attribute", `<textarea value="4111 1111 1111 1111"></textarea>`, "", 1],
     ["a textarea with a card number as its text", `<textarea>4111 1111 1111 1111</textarea>`, "1111", 1],
+    ["the choice a list shows", `<select name="pin"><button><selectedcontent><b>1234</b></selectedcontent></button><option>1</option></select>`, "", 1],
     ["a custom element with a password type", `<x-field type="password" value="1234"></x-field>`, "", 1],
   ])("takes the value out of the markup: %s", (_what, html, typed, count) => {
     document.body.innerHTML = html;
