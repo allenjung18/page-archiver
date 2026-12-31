@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { ARCHIVE_FILE, captureDate, META_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
+import { ARCHIVE_FILE, captureDate, META_FILE, pageUrl, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { LibraryError } from "./errors.ts";
 import { isPageId, looksLikeMark } from "./mark-names.ts";
 import { archiveText, readerText } from "./text.ts";
@@ -83,12 +83,26 @@ export function isLibrary(root: string): boolean {
   );
 }
 
+const OPTIONAL_TEXT = ["byline", "site", "excerpt", "lang", "canonicalUrl", "sha256", "versionOf"] as const;
+
+function checkUrl(url: string): void {
+  try {
+    pageUrl(url);
+  } catch (err) {
+    throw new Error(`meta.json has a url that no save takes: ${(err as Error).message}`);
+  }
+}
+
 function checkMeta(value: unknown): PageMeta {
   const m = value as Partial<PageMeta> | null;
   if (!m || typeof m !== "object") throw new Error("meta.json is not an object");
   for (const k of ["id", "url", "title", "capturedAt"] as const) {
     if (typeof m[k] !== "string" || !m[k]) throw new Error(`meta.json has no ${k}`);
   }
+  for (const k of OPTIONAL_TEXT) {
+    if (typeof (m[k] ?? "") !== "string") throw new Error(`meta.json has a ${k} that is not text`);
+  }
+  checkUrl(m.url!);
   if (!isPageId(m.id!)) throw new Error(`meta.json has a malformed id: ${m.id}`);
   if (!captureDate(new Date(m.capturedAt!))) throw new Error(`meta.json has a malformed capturedAt (or one outside the years 1000 to 9999): ${m.capturedAt}`);
   if (m.tags !== undefined && (!Array.isArray(m.tags) || m.tags.some((t) => typeof t !== "string"))) throw new Error("meta.json tags is not a list of strings");
@@ -103,10 +117,18 @@ export function pathIn(root: string, dir: string, file: string): string {
   return join(root, dir, file);
 }
 
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("meta.json is not valid JSON");
+  }
+}
+
 export function readMeta(root: string, dir: string): PageMeta {
   const metaPath = join(root, dir, META_FILE);
   if (!existsSync(metaPath)) throw new Error("no meta.json (an unfinished capture)");
-  return checkMeta(JSON.parse(readFileSync(metaPath, "utf8")));
+  return checkMeta(parsed(readFileSync(metaPath, "utf8")));
 }
 
 export function readCaptureFolder(root: string, dir: string): FolderEntry {

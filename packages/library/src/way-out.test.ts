@@ -33,7 +33,7 @@ function startDuringScan(begin: () => void): void {
 
 describe("the way out that a refused delete names", () => {
   const damage = (dir: string) => writeFileSync(join(lib.root, dir, META_FILE), "{ not json");
-  const DAMAGED = "Expected property name or '}' in JSON at position 2 (line 1 column 3)";
+  const DAMAGED = "meta.json is not valid JSON";
   const move = (from: string, to: string) => renameSync(join(lib.root, from), join(lib.root, to));
   const moveOut = (dir: string) => renameSync(join(lib.root, dir), join(tmp, `out-${dir.replaceAll("/", "-")}`));
   const refusal = (id: string, kind: LibraryErrorKind): string => {

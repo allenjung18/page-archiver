@@ -598,11 +598,12 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   time: a SingleFile header's or a stamp's is replaced by the file's own, and `captureFolder` and
   `meta.json`'s check refuse one, since the scan reads four-digit year folders only. A folder without `meta.json` is an unfinished capture and is passed over
   (`scanLibrary`, `listCaptureFolders`, `readCaptureFolder`).
-- **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema,
-  rebuild and row writes in `schema.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
-  title, byline, site and text. It is never the record: `rebuildIndex` builds it
-  from the folders in place, in one transaction, and `ensureIndex` does so on open when it is
-  missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. An index carries
+- **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
+  and row writes in `schema.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table over
+  title, byline, site and text. It is never the record: `rebuildIndex` (`pa reindex`)
+  builds it again from the folders, and `ensureIndex` does so on open when it is
+  missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. An open that left folders out that way says on
+  stderr how many and to run `pa reindex` (`tellSkipped`), so a command's `--json` and the server's answers stay as they are. An index carries
   `APPLICATION_ID`; a readable `library.db` without it is refused, its contents unchanged
   (SQLite may still fold in a journal or write-ahead file left beside it), unless its
   application id is 0 and it either holds exactly the tables of an index made before the id, or
@@ -634,11 +635,17 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   and on open, a fixed read of `pages_fts` decides (`hasBrokenText`): only an index of ours whose
   text table is there, is an FTS5 table and fails that read too is damaged. A
   current index is opened with no lock (a read-only command never waits for a writer). A rebuild
-  scans the folders before it takes the write lock (`BEGIN IMMEDIATE`), so the parse of every
-  capture holds up no other writer, and then reads each folder's `meta.json` again, so a tag
-  written during the scan is kept: a row whose folder appeared after the scan is kept, a scanned
-  folder removed since is dropped. Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
-  a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
+  (`rebuild`) scans the folders and builds the new index in a temporary database of SQLite's own, attached to the same
+  connection as `beside`, with no lock on `library.db`, so nobody waits for the long part. Then it takes the write lock,
+  reads each folder's `meta.json` again and brings the new index up to date (`lookAgain`, `catchUp`): a tag written
+  meanwhile is kept, a folder that is gone is dropped, and a page the old index lists that the scan did not see is added.
+  Last, in that same transaction, it copies the tables over the old ones (`copyIndex`; the text index by its five
+  underlying tables, so no text is parsed twice). A process killed at any step so leaves the old index, and nothing to
+  clear up: the temporary file has no name. `library.db` stays the same file: were a new one renamed onto it, a writer that
+  waited for the lock of the old file would hold a lock that keeps nobody out. SQLite guards the underlying tables, so
+  the copy runs in `unsafeMode`, and nothing may read the new text index before it is whole, since FTS5 remembers what it read.
+  Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
+  the copy of a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
   read first would fail at once, as SQLite will not wait to make a read a write while another
   process holds the write lock. That wait stops the whole process, so `Library.inTurn` waits

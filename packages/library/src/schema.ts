@@ -1,9 +1,6 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { APPLICATION_ID, assertOurs } from "./index-file.ts";
-import { isCaptureDir, readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { APPLICATION_ID } from "./index-file.ts";
+import type { FolderEntry } from "./layout.ts";
 import { urlKey, VERSIONS_VIEW } from "./versions.ts";
 
 export const SCHEMA_VERSION = 2;
@@ -11,8 +8,10 @@ export const SCHEMA_VERSION = 2;
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
 const unmarked = (text: string) => text.replace(SNIPPET_MARKS, "");
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS pages (
+const MAIN = "main";
+
+const tablesIn = (schema: string) => `
+CREATE TABLE ${schema}.pages (
   rowid INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
   dir TEXT NOT NULL,
@@ -32,14 +31,25 @@ CREATE TABLE IF NOT EXISTS pages (
   bytes INTEGER NOT NULL,
   has_reader INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS pages_url_key ON pages (url_key, captured_at);
-CREATE INDEX IF NOT EXISTS pages_captured_at ON pages (captured_at);
-CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5 (
+CREATE VIRTUAL TABLE ${schema}.pages_fts USING fts5 (
   title, byline, site, text,
   tokenize = 'unicode61 remove_diacritics 2'
 );
+`;
+
+const LOOKUPS = `
+CREATE INDEX pages_url_key ON pages (url_key, captured_at);
+CREATE INDEX pages_captured_at ON pages (captured_at);
 ${VERSIONS_VIEW};
 `;
+
+const DROP_LOOKUPS = `
+DROP VIEW IF EXISTS main.page_versions;
+DROP INDEX IF EXISTS main.pages_url_key;
+DROP INDEX IF EXISTS main.pages_captured_at;
+`;
+
+const TEXT_TABLES = ["data", "idx", "content", "docsize", "config"] as const;
 
 function hostOf(url: string): string | null {
   try {
@@ -49,76 +59,37 @@ function hostOf(url: string): string | null {
   }
 }
 
-const DROP = `
-DROP VIEW IF EXISTS page_versions;
-DROP TABLE IF EXISTS pages_fts;
-DROP TABLE IF EXISTS pages;
-`;
+export const isCurrent = (db: Database.Database): boolean => db.pragma("user_version", { simple: true }) === SCHEMA_VERSION;
 
-export interface RebuildReport {
-  indexed: number;
-  skipped: Skipped[];
+export function createTables(db: Database.Database, schema: string): void {
+  db.exec(tablesIn(schema));
 }
 
-const isCurrent = (db: Database.Database) => (db.pragma("user_version", { simple: true }) as number) === SCHEMA_VERSION;
-
-export function ensureIndex(db: Database.Database, root: string): RebuildReport | null {
-  assertOurs(db);
-  if (isCurrent(db)) return null;
-  const scan = scanLibrary(root);
-  return db.transaction(() => (isCurrent(db) ? null : rebuild(db, root, scan))).immediate();
+export function copyIndex(db: Database.Database, from: string): void {
+  db.exec(DROP_LOOKUPS);
+  const old = db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name IN ('pages_fts', 'pages') ORDER BY name DESC").pluck().all() as string[];
+  for (const name of old) db.exec(`ALTER TABLE main.${name} RENAME TO old_${name}`);
+  createTables(db, MAIN);
+  db.exec(`INSERT INTO main.pages SELECT * FROM ${from}.pages`);
+  for (const part of TEXT_TABLES) db.exec(`DELETE FROM main.pages_fts_${part}; INSERT INTO main.pages_fts_${part} SELECT * FROM ${from}.pages_fts_${part}`);
+  db.exec(LOOKUPS);
+  for (const name of old) db.exec(`DROP TABLE main.old_${name}`);
+  db.pragma(`main.application_id = ${APPLICATION_ID}`);
+  db.pragma(`main.user_version = ${SCHEMA_VERSION}`);
 }
 
-export function rebuildIndex(db: Database.Database, root: string): RebuildReport {
-  const scan = scanLibrary(root);
-  return db.transaction(() => rebuild(db, root, scan)).immediate();
-}
-
-function rebuild(db: Database.Database, root: string, scan: { entries: FolderEntry[]; skipped: Skipped[] }): RebuildReport {
-  assertOurs(db);
-  const has = (dir: string) => existsSync(join(root, dir, META_FILE));
-  const entries: FolderEntry[] = [];
-  const skipped = [...scan.skipped];
-  for (const e of scan.entries) {
-    if (!has(e.dir)) continue;
-    try {
-      entries.push({ ...e, meta: readMeta(root, e.dir) });
-    } catch (err) {
-      skipped.push({ dir: e.dir, reason: (err as Error).message });
-    }
-  }
-  const scanned = new Set(entries.map((e) => e.meta.id));
-  const hasPages = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pages'").get() !== undefined;
-  const rows = hasPages ? (db.prepare("SELECT id, dir FROM pages").all() as Array<{ id: string; dir: string }>) : [];
-  for (const row of rows) {
-    if (scanned.has(row.id) || !isCaptureDir(row.dir) || !has(row.dir)) continue;
-    try {
-      entries.push(readCaptureFolder(root, row.dir));
-    } catch {
-      // a folder that cannot be read now is the next reindex's to report
-    }
-  }
-  db.exec(DROP);
-  db.exec(SCHEMA);
-  for (const e of entries) indexEntry(db, e);
-  db.exec("INSERT INTO pages_fts (pages_fts) VALUES ('optimize')");
-  db.pragma(`application_id = ${APPLICATION_ID}`);
-  db.pragma(`user_version = ${SCHEMA_VERSION}`);
-  return { indexed: entries.length, skipped };
-}
-
-export function indexEntry(db: Database.Database, entry: FolderEntry): void {
+export function indexEntry(db: Database.Database, entry: FolderEntry, schema = MAIN): void {
   const m = entry.meta;
   const bytes = Object.values(m.bytes ?? {}).reduce((a: number, b) => a + (typeof b === "number" ? b : 0), 0);
   const write = db.transaction(() => {
-    const old = db.prepare("SELECT rowid FROM pages WHERE id = ?").get(m.id) as { rowid: number } | undefined;
+    const old = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(m.id) as { rowid: number } | undefined;
     if (old) {
-      db.prepare("DELETE FROM pages_fts WHERE rowid = ?").run(old.rowid);
-      db.prepare("DELETE FROM pages WHERE rowid = ?").run(old.rowid);
+      db.prepare(`DELETE FROM ${schema}.pages_fts WHERE rowid = ?`).run(old.rowid);
+      db.prepare(`DELETE FROM ${schema}.pages WHERE rowid = ?`).run(old.rowid);
     }
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO pages (id, dir, url, url_key, host, canonical_url, title, byline, site, excerpt, lang,
+        `INSERT INTO ${schema}.pages (id, dir, url, url_key, host, canonical_url, title, byline, site, excerpt, lang,
                             captured_at, version_of, tags, sha256, bytes, has_reader)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -141,7 +112,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry): void {
         bytes,
         entry.hasReader ? 1 : 0,
       );
-    db.prepare("INSERT INTO pages_fts (rowid, title, byline, site, text) VALUES (?, ?, ?, ?, ?)").run(
+    db.prepare(`INSERT INTO ${schema}.pages_fts (rowid, title, byline, site, text) VALUES (?, ?, ?, ?, ?)`).run(
       lastInsertRowid,
       unmarked(m.title),
       unmarked(m.byline ?? ""),
@@ -156,11 +127,11 @@ export function setIndexedTags(db: Database.Database, id: string, tags: readonly
   db.transaction(() => db.prepare("UPDATE pages SET tags = ? WHERE id = ?").run(JSON.stringify(tags), id)).immediate();
 }
 
-export function removeIndexed(db: Database.Database, id: string): void {
+export function removeIndexed(db: Database.Database, id: string, schema = MAIN): void {
   db.transaction(() => {
-    const row = db.prepare("SELECT rowid FROM pages WHERE id = ?").get(id) as { rowid: number } | undefined;
+    const row = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(id) as { rowid: number } | undefined;
     if (!row) return;
-    db.prepare("DELETE FROM pages_fts WHERE rowid = ?").run(row.rowid);
-    db.prepare("DELETE FROM pages WHERE rowid = ?").run(row.rowid);
+    db.prepare(`DELETE FROM ${schema}.pages_fts WHERE rowid = ?`).run(row.rowid);
+    db.prepare(`DELETE FROM ${schema}.pages WHERE rowid = ?`).run(row.rowid);
   }).immediate();
 }

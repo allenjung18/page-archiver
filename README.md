@@ -235,6 +235,13 @@ without its `library.db` is refused too, since a new index could destroy it; if 
 index, delete it as well. `library.db.lock` is a small file that holds no data; it keeps two
 commands from doing that rename at once.
 
+`pa reindex` builds the new index in a temporary file and then copies it into `library.db`, so you can
+read and save meanwhile, apart from a short wait at the end. The disk needs room for both, and
+`library.db` can stay up to twice its size. If it is killed, the old index is still there. A folder whose `meta.json` cannot
+be used (it is damaged, a field the list uses has the wrong type, or its URL is one that no save takes, such as one with
+a password) is left out of the index; its files are not touched. `pa reindex` names each such folder with
+the reason and exits 1. A command that has to build the index itself says on stderr how many it left out.
+
 Saving a URL the library already holds adds a new version beside the old one; captures of
 one URL (its fragment ignored) are numbered 1, 2, … in capture order (by id when two were captured
 in the same millisecond), and each new capture's `meta.json` names the one before it in `versionOf`. `list` and `search` show each page's

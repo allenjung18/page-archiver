@@ -3,11 +3,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type Database from "better-sqlite3";
 import { isBusy } from "./errors.ts";
 import { assertMayOpen, findOrCreate, hasBrokenText, holds, idOf, inodeOf, isHalfSetAside, isLost, isOurs, isSqlError, openFound, setAside } from "./index-file.ts";
-import { DB_FILE } from "./layout.ts";
-import { ensureIndex } from "./schema.ts";
+import { DB_FILE, type Skipped } from "./layout.ts";
+import { ensureIndex } from "./rebuild.ts";
 import { QueryError } from "./search.ts";
 
-export { ensureIndex, indexEntry, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags, type RebuildReport } from "./schema.ts";
+export { ensureIndex, rebuildIndex, type RebuildReport } from "./rebuild.ts";
+export { indexEntry, removeIndexed, SCHEMA_VERSION, setIndexedTags } from "./schema.ts";
 
 export const BUSY_TIMEOUT_MS = 10_000;
 const TRY_LOCK_EVERY_MS = 50;
@@ -16,6 +17,7 @@ export interface Index {
   readonly db: Database.Database;
   run<T>(use: (db: Database.Database) => T): T;
   inTurn<T>(write: () => T): Promise<T>;
+  readonly skipped: readonly Skipped[];
   close(): void;
 }
 
@@ -58,6 +60,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   const path = join(root, DB_FILE);
   let closed = false;
   const timeoutMs = Math.max(0, Math.floor(busyTimeoutMs));
+  let skipped: Skipped[] = [];
   let { db, inode, unmarked } = open();
 
   function canRetry(err: unknown, used: bigint, on: Database.Database): boolean {
@@ -79,7 +82,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       if (!opened) continue;
       try {
         opened.pragma(`busy_timeout = ${waitMs}`);
-        ensureIndex(opened, root);
+        skipped = ensureIndex(opened, root)?.skipped ?? [];
         opened.pragma(`busy_timeout = ${timeoutMs}`);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {
@@ -121,6 +124,9 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       }
     },
     inTurn: takingTurns(tryLock, timeoutMs),
+    get skipped() {
+      return skipped;
+    },
     close() {
       closed = true;
       db.close();

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { indexEntry } from "./db.ts";
@@ -21,6 +21,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   removeLibrary(lib, tmp);
 });
 
@@ -73,6 +74,126 @@ describe("reindex", () => {
     expect(report.indexed).toBe(3);
     expect(report.skipped.map((s) => s.dir)).toEqual(["2026/08/broken-bbbbbbbbbbbb", "2026/08/half-done-aaaaaaaaaaaa"]);
     expect(report.skipped[1]!.reason).toMatch(/no meta\.json/);
+  });
+
+  describe.each<[string, object, RegExp]>([
+    ...["byline", "site", "excerpt", "lang", "canonicalUrl", "sha256", "versionOf"].map((name): [string, object, RegExp] => [`a ${name} that is not text`, { [name]: { a: 1 } }, new RegExp(`has a ${name} that is not text`)]),
+    ["a number for its site", { site: 0 }, /has a site that is not text/],
+    ["a scheme no save takes", { url: "javascript:alert('s3cret')" }, /has a url that no save takes/],
+    ["a user name and password in its URL", { url: "https://bob:s3cret@x.example/" }, /has a url that no save takes/],
+    ["a URL that is none", { url: "s3cret" }, /has a url that no save takes/],
+  ])("given a page with %s", (_, wrong, reason) => {
+    let bad: string;
+    let text: string;
+    beforeEach(() => {
+      const page = lib.search("zanzibarite")[0]!;
+      bad = lib.pathOf(page, META_FILE);
+      text = JSON.stringify({ ...(JSON.parse(readFileSync(bad, "utf8")) as object), ...wrong });
+      writeFileSync(bad, text);
+    });
+
+    it("skips that one folder, and says why without the URL", () => {
+      const report = lib.reindex();
+      expect(report).toEqual({ indexed: 2, skipped: [{ dir: expect.stringContaining("kelp-in-winter") as string, reason: expect.stringMatching(reason) as string }] });
+      expect(report.skipped[0]!.reason).not.toContain("s3cret");
+      expect(lib.list()).toHaveLength(2);
+      expect(readFileSync(bad, "utf8")).toBe(text);
+    });
+
+    it("lists the others when an open builds the index", () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      lib.close();
+      rmSync(join(lib.root, DB_FILE));
+      lib = openLibrary(lib.root);
+      expect(lib.list()).toHaveLength(2);
+      expect(readFileSync(bad, "utf8")).toBe(text);
+    });
+  });
+
+  it("does not quote a meta.json that is not JSON", () => {
+    writeFileSync(lib.pathOf(lib.list()[0]!, META_FILE), "s3cret");
+    expect(lib.reindex().skipped[0]!.reason).toMatch(/^meta\.json is not valid JSON; /);
+  });
+});
+
+describe("folders left out when an open builds the index", () => {
+  const warned = () => vi.mocked(console.warn).mock.calls;
+  const spoil = (word: string) => writeFileSync(lib.pathOf(lib.search(word)[0]!, META_FILE), "{");
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it.each<[string, () => void]>([
+    ["when the index is gone", () => rmSync(join(lib.root, DB_FILE))],
+    ["when it is of another version", () => {
+      const db = new Database(join(lib.root, DB_FILE));
+      db.pragma("user_version = 1");
+      db.close();
+    }],
+  ])("are counted in one warning %s, and not again", (_, prepare) => {
+    spoil("zanzibarite");
+    spoil("ledger");
+    lib.close();
+    prepare();
+    lib = openLibrary(lib.root);
+    lib.list();
+    expect(warned()).toEqual([[`2 folders were left out when the index of ${lib.root} was built: run pa reindex, which names each one and says why`]]);
+    expect(console.log).not.toHaveBeenCalled();
+    lib.close();
+    lib = openLibrary(lib.root);
+    expect(warned()).toHaveLength(1);
+  });
+
+  it("are counted when an open library builds it", () => {
+    spoil("zanzibarite");
+    rmSync(join(lib.root, DB_FILE));
+    expect(lib.list()).toHaveLength(2);
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    const other = openLibrary(lib.root);
+    other.reindex();
+    other.close();
+    expect(lib.list()).toHaveLength(2);
+    expect(warned(), "an index that another process replaced").toHaveLength(1);
+  });
+
+  it("do not stop an open that finds the new index locked when it counts them", () => {
+    spoil("zanzibarite");
+    lib.close();
+    rmSync(join(lib.root, DB_FILE));
+    const prepare = Database.prototype.prepare;
+    let other: Database.Database | undefined;
+    vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
+      if (sql === "SELECT 1 FROM pages WHERE dir = ?" && !other) {
+        other = new Database(join(lib.root, DB_FILE));
+        other.exec("BEGIN EXCLUSIVE");
+      }
+      return prepare.call(this, sql) as ReturnType<typeof prepare>;
+    });
+    lib = openLibrary(lib.root, { busyTimeoutMs: 0 });
+    expect(other).toBeDefined();
+    other!.close();
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+  });
+
+  it("are left to the report when that open is for a reindex", () => {
+    spoil("zanzibarite");
+    lib.close();
+    rmSync(join(lib.root, DB_FILE));
+    lib = openLibrary(lib.root, { settleOnOpen: false });
+    expect(lib.reindex().skipped).toHaveLength(1);
+    lib.list();
+    expect(warned()).toEqual([]);
+  });
+
+  it("are not counted while a save is still writing them", () => {
+    const dir = "2026/08/half-done-aaaaaaaaaaaa";
+    mkdirSync(join(lib.root, dir), { recursive: true });
+    writeFileSync(join(lib.root, `.saving-aaaaaaaaaaaa-${process.pid}`), dir);
+    lib.close();
+    rmSync(join(lib.root, DB_FILE));
+    lib = openLibrary(lib.root);
+    expect(warned()).toEqual([]);
   });
 });
 

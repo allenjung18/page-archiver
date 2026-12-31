@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type RequestListener } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { promisify } from "node:util";
@@ -237,6 +237,21 @@ test("exit codes: 2 for a usage error, 1 for a failure at run time, 0 for help",
   const save = await pa(["save", `http://127.0.0.1:${closed}/`]);
   expect(save.code).toBe(1);
   expect(save.stderr).toMatch(/^pa: /m);
+});
+
+test("a command that has to build the index says on stderr what it left out, and its --json stays JSON", async () => {
+  const library = test.info().outputPath("exit-lib");
+  expect((await pa(["import", fileURLToPath(new URL("../../fixtures/import/moss-garden.html", import.meta.url))])).code).toBe(0);
+  const [page] = JSON.parse((await pa(["list", "--json"])).stdout) as Array<{ dir: string }>;
+  const metaFile = `${library}/${page!.dir}/meta.json`;
+  writeFileSync(metaFile, JSON.stringify({ ...JSON.parse(readFileSync(metaFile, "utf8")), byline: 7 }));
+  rmSync(`${library}/library.db`);
+  const listed = await pa(["list", "--json"]);
+  expect(JSON.parse(listed.stdout)).toEqual([]);
+  expect(listed.stderr).toContain("1 folder was left out when the index of");
+  const reindexed = await pa(["reindex"]);
+  expect(reindexed.code).toBe(1);
+  expect(reindexed.stderr).toContain(`${page!.dir}: meta.json has a byline that is not text`);
 });
 
 test("pa serve on a port in use exits 1 and names --port", async () => {

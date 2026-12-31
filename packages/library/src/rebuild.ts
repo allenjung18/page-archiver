@@ -1,0 +1,107 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { META_FILE } from "@page-archiver/core";
+import type Database from "better-sqlite3";
+import { assertOurs } from "./index-file.ts";
+import { isCaptureDir, readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { copyIndex, createTables, indexEntry, isCurrent, removeIndexed } from "./schema.ts";
+
+export interface RebuildReport {
+  indexed: number;
+  skipped: Skipped[];
+}
+
+interface Scan {
+  entries: FolderEntry[];
+  skipped: Skipped[];
+}
+
+const BESIDE = "beside";
+const BUILD_CACHE_KIB = 256_000;
+const COPY_CACHE_KIB = 1_000_000;
+
+export function ensureIndex(db: Database.Database, root: string): RebuildReport | null {
+  assertOurs(db);
+  if (isCurrent(db)) return null;
+  return rebuild(db, root, () => !isCurrent(db));
+}
+
+export function rebuildIndex(db: Database.Database, root: string): RebuildReport {
+  return rebuild(db, root, () => true)!;
+}
+
+function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
+  const scan = scanLibrary(root);
+  db.exec(`ATTACH '' AS ${BESIDE}`);
+  try {
+    db.pragma(`${BESIDE}.synchronous = OFF`);
+    db.pragma(`${BESIDE}.cache_size = -${BUILD_CACHE_KIB}`);
+    db.transaction(() => {
+      createTables(db, BESIDE);
+      for (const e of scan.entries) indexEntry(db, e, BESIDE);
+      db.exec(`INSERT INTO ${BESIDE}.pages_fts (pages_fts) VALUES ('optimize')`);
+    })();
+    return withRoomToCopy(db, () =>
+      db
+        .transaction(() => {
+          if (!isNeeded()) return null;
+          const now = lookAgain(db, root, scan);
+          catchUp(db, scan.entries, now.entries);
+          copyIndex(db, BESIDE);
+          return { indexed: now.entries.length, skipped: now.skipped };
+        })
+        .immediate(),
+    );
+  } finally {
+    db.exec(`DETACH ${BESIDE}`);
+  }
+}
+
+function withRoomToCopy<T>(db: Database.Database, copy: () => T): T {
+  const cache = db.pragma("main.cache_size", { simple: true }) as number;
+  db.pragma(`main.cache_size = -${COPY_CACHE_KIB}`);
+  db.unsafeMode(true);
+  try {
+    return copy();
+  } finally {
+    db.unsafeMode(false);
+    db.pragma(`main.cache_size = ${cache}`);
+  }
+}
+
+function lookAgain(db: Database.Database, root: string, scan: Scan): Scan {
+  assertOurs(db);
+  const has = (dir: string) => existsSync(join(root, dir, META_FILE));
+  const entries: FolderEntry[] = [];
+  const skipped = [...scan.skipped];
+  for (const e of scan.entries) {
+    if (!has(e.dir)) continue;
+    try {
+      const meta = readMeta(root, e.dir);
+      entries.push(isDeepStrictEqual(meta, e.meta) ? e : { ...e, meta });
+    } catch (err) {
+      skipped.push({ dir: e.dir, reason: (err as Error).message });
+    }
+  }
+  const scanned = new Set(entries.map((e) => e.meta.id));
+  const hasPages = db.prepare("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = 'pages'").get() !== undefined;
+  const rows = hasPages ? (db.prepare("SELECT id, dir FROM main.pages").all() as Array<{ id: string; dir: string }>) : [];
+  for (const row of rows) {
+    if (scanned.has(row.id) || !isCaptureDir(row.dir) || !has(row.dir)) continue;
+    try {
+      entries.push(readCaptureFolder(root, row.dir));
+    } catch {
+      continue;
+    }
+  }
+  return { entries, skipped };
+}
+
+function catchUp(db: Database.Database, before: readonly FolderEntry[], now: readonly FolderEntry[]): void {
+  const kept = new Set(now);
+  const had = new Set(before);
+  for (const e of before) if (!kept.has(e)) removeIndexed(db, e.meta.id, BESIDE);
+  for (const e of now) if (!had.has(e)) indexEntry(db, e, BESIDE);
+  db.exec(`INSERT INTO ${BESIDE}.pages_fts (pages_fts) VALUES ('flush')`);
+}
