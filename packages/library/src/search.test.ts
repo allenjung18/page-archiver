@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type FolderEntry } from "./layout.ts";
 import { type Library } from "./library.ts";
+import { indexEntry, removeIndexed } from "./schema.ts";
 import { QueryError, toFtsQuery } from "./search.ts";
 import { save, ARTICLES, fileIn, seededLibrary, removeLibrary } from "./library.testkit.ts";
 
@@ -7,6 +9,9 @@ let tmp: string;
 let lib: Library;
 
 const file = (name: string, html: string) => fileIn(tmp, name, html);
+
+const add = (id: string, title: string, text: string, site?: string) =>
+  indexEntry(lib.db, { dir: id, hasReader: false, text, meta: { id, url: `https://u.example/${id}`, title, site, capturedAt: "2026-08-02T00:00:00.000Z" } as FolderEntry["meta"] });
 
 function newLibraryEach(): void {
   beforeEach(async () => {
@@ -76,10 +81,8 @@ describe("search", () => {
     expect(toFtsQuery("OR kelp AND")).toBe(`"kelp"`);
   });
 
-  it("still needs the words after a NOT and its word", async () => {
-    for (const [i, body] of ["cats and a zebra", "cats, dogs and a zebra", "cats and dogs", "cats", "a zebra", "owls"].entries()) {
-      await lib.importFile(file(`n${i}.html`, save({ url: `https://n.example/${i}`, title: `N${i}`, body, savedAt: "2026-08-01T00:00:00Z" })));
-    }
+  it("still needs the words after a NOT and its word", () => {
+    for (const [i, body] of ["cats and a zebra", "cats, dogs and a zebra", "cats and dogs", "cats", "a zebra", "owls"].entries()) add(`n${i}`, `N${i}`, body);
     for (const [query, found] of [
       ["cats NOT dogs zebra", ["N0"]],
       ["cats NOT dogs AND zebra", ["N0"]],
@@ -140,12 +143,23 @@ describe("search in text written without spaces", () => {
     ["Mixed", "Tokyo (東京) is large, and so is its harbour hotel."],
     ["Korean", "서울에서 만나요"],
   ] as const;
+  const indexed: Array<[title: string, text: string, site?: string]> = [
+    ["Eat", "ฉันกินข้าว"],
+    ["Bite", "ฉันกัดฟัน"],
+    ["Lao", "ຂ້ອຍກິນເຂົ້າ"],
+    ["Khmer", "ខ្ញុំញ៉ាំបាយ"],
+    ["Burmese", "ကျွန်တော်ထမင်းစားသည်"],
+    ["Bopomofo", "ㄅㄆㄇㄈ"],
+    ["Half width", "ﾃﾞｰﾀとカメラを保存"],
+    ["Site only", "A page in English.", "毎日新聞"],
+  ];
 
   beforeAll(async () => {
     ({ tmp, lib } = await seededLibrary());
     for (const [i, [title, body]] of pages.entries()) {
       await lib.importFile(file(`u${i}.html`, save({ url: `https://u.example/${i}`, title, body, savedAt: "2026-08-01T00:00:00Z" })));
     }
+    for (const [title, text, site] of indexed) add(title, title, text, site);
   });
 
   afterAll(() => {
@@ -170,18 +184,32 @@ describe("search in text written without spaces", () => {
     ["กรุงเทพ", ["Thai"]],
     ["ดี", ["Thai"]],
     ["ดา", []],
+    ["กิน", ["Eat"]],
+    ["ก", ["Thai"]],
+    ["ກິນ", ["Lao"]],
+    ["ກ", []],
+    ["បាយ", ["Khmer"]],
+    ["ញ", []],
+    ["ထမင်း", ["Burmese"]],
+    ["စ", []],
+    ["ㄆㄇ", ["Bopomofo"]],
+    ["ﾃﾞ", ["Half width"]],
+    ["メラ", ["Half width"]],
+    ["新聞", ["Site only"]],
     ["서울에서", ["Korean"]],
     ["서울", []],
     ["東京", ["Japanese", "Mixed"], true],
     ["text:東京 NOT 住*", ["Mixed"], true],
     ['"東京に" OR title:zanzibarite', ["Japanese"], true],
   ])("finds the pages for %s", (query, found, raw = false) => {
-    expect(lib.search(query, { raw }).map((h) => h.title).sort()).toEqual(found);
+    expect(lib.search(query, { raw }).map((h) => h.title).sort()).toEqual([...found].sort());
   });
 
   it("shows the text around a hit as it is on the page", () => {
     const [hit] = lib.search("東京 NOT hotel");
     expect(hit!.snippet).toContain("私は[東京]に住んでいます。新しいiPhone");
+    expect(lib.search("東京 hotel")[0]!.snippet).toContain("Tokyo ([東京]) is large");
+    expect(lib.search("学习", { snippetWords: 5 })[0]!.snippet.match(/\p{sc=Han}/gu)).toHaveLength(10);
   });
 
   it("orders and scores the pages for a word of a spaced language as if there were no such text", () => {
@@ -194,16 +222,35 @@ describe("search in text written without spaces", () => {
 
   it("indexes only the pages with such text a second time", () => {
     const stored = lib.db.prepare("SELECT p.title FROM pages_fts_unspaced u JOIN pages p ON p.rowid = u.rowid ORDER BY p.title").pluck().all();
-    expect(stored).toEqual(["Chinese", "Japanese", "Mixed", "Thai"]);
+    expect(stored).toEqual(["Chinese", "Japanese", "Mixed", "Thai", ...indexed.map(([title]) => title)].sort());
   });
 
-  it("does not find a newer page by the text of a deleted one", async () => {
-    const add = (name: string, body: string) => lib.importFile(file(`${name}.html`, save({ url: `https://u.example/${name}`, title: name, body, savedAt: "2026-08-02T00:00:00Z" })));
-    await add("weather", "明日の天気");
-    lib.remove(lib.search("天気")[0]!.id);
-    await add("later", "Clear skies tomorrow.");
+  it("puts a page with the word in its title first, also when it is joined to such text", () => {
+    add("weak", "Notes", `One mention of quahog. ${"clam ".repeat(200)}`);
+    for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝とquahogの話。${"海".repeat(200)}`);
+    add("strong", "quahogの入門", "貝の本");
+    expect(lib.search("quahog", { limit: 1 }).map((h) => h.title)).toEqual(["quahogの入門"]);
+    expect(lib.search("quahog")).toHaveLength(22);
+    add("aside", "海の本", "海の入門書");
+    expect(lib.search("入門").map((h) => h.title)).toEqual(["quahogの入門", "海の本"]);
+  });
+
+  it("marks every hit of a page that also has the word between spaces", () => {
+    add("twice", "Twice", "蒸気 engine. 蒸気船に乗る。");
+    expect(lib.search("蒸気")[0]!.snippet).toContain("[蒸気] engine. [蒸気]船に乗る。");
+  });
+
+  it.each<[string, (rowid: number) => void]>([
+    ["this version", (rowid) => removeIndexed(lib.db, (lib.db.prepare("SELECT id FROM pages WHERE rowid = ?").get(rowid) as { id: string }).id)],
+    ["an earlier one", (rowid) => ["pages_fts", "pages"].forEach((table) => lib.db.prepare(`DELETE FROM ${table} WHERE rowid = ?`).run(rowid))],
+  ])("does not find a newer page by the text of one that %s deleted", (_, remove) => {
+    add("gone", "Weather", "明日の天気");
+    remove(lib.db.prepare("SELECT rowid FROM pages WHERE id = 'gone'").pluck().get() as number);
+    add("plain", "Later", "Clear skies.");
     expect(lib.search("天気")).toEqual([]);
-    expect(lib.search("skies").map((h) => h.title)).toEqual(["later"]);
+    add("next", "Work", "明日の仕事");
+    expect(lib.search("仕事").map((h) => h.title)).toEqual(["Work"]);
+    for (const id of ["plain", "next"]) removeIndexed(lib.db, id);
   });
 });
 

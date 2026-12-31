@@ -46,9 +46,11 @@ const LOOKUPS = `
 CREATE INDEX pages_url_key ON pages (url_key, captured_at);
 CREATE INDEX pages_captured_at ON pages (captured_at);
 ${VERSIONS_VIEW};
+CREATE TRIGGER pages_unspaced AFTER DELETE ON pages BEGIN DELETE FROM ${UNSPACED_INDEX} WHERE rowid = old.rowid; END;
 `;
 
 const DROP_LOOKUPS = `
+DROP TRIGGER IF EXISTS main.pages_unspaced;
 DROP VIEW IF EXISTS main.page_versions;
 DROP INDEX IF EXISTS main.pages_url_key;
 DROP INDEX IF EXISTS main.pages_captured_at;

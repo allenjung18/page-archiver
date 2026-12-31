@@ -602,6 +602,7 @@ describe("an index that cannot be used", () => {
     ["a search", "the text is gone", noContent, () => lib.search("quillet")],
     ["a search", "the format is unknown", oldFormat, () => lib.search("quillet")],
     ["a search", "the settings are gone from the index of unspaced text", "DROP TABLE pages_fts_unspaced_config", () => lib.search("quillet")],
+    ["a search", "the lengths are gone from the index of unspaced text", "DROP TABLE pages_fts_unspaced_docsize", () => lib.search("quillet")],
     ["a raw search", "the settings are gone", noConfig, () => lib.search("quillet", { raw: true })],
     ["a raw search", "the text is gone", noContent, () => lib.search("quillet", { raw: true })],
     ["a reindex", "the settings are gone", noConfig, () => lib.reindex().indexed - 1],

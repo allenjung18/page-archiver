@@ -172,6 +172,7 @@ function isBroken(db: Database.Database, index: string): boolean {
   if (!listed) return false;
   try {
     db.prepare(`SELECT rowid FROM ${index} LIMIT 1`).get();
+    db.prepare(`SELECT id FROM ${index}_docsize LIMIT 1`).get();
     return false;
   } catch (err) {
     return isSqlError(err);

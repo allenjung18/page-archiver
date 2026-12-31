@@ -643,15 +643,15 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   library runs every query through `Index.run`, which opens `library.db` again when another
   process has replaced it, and sets it aside and rebuilds when a query finds it damaged. FTS5
   reports some damage with the code of a mistyped query (`SQLITE_ERROR`), so after that code, here
-  and on open, a fixed read of `pages_fts` decides (`hasBrokenText`): only an index of ours whose
-  text table is there, is an FTS5 table and fails that read too is damaged. A
+  and on open, a fixed read of the two text tables decides (`hasBrokenText`): only an index of ours with a
+  text table that is there, is an FTS5 table and fails that read too is damaged. A
   current index is opened with no lock (a read-only command never waits for a writer). A rebuild
   (`rebuild`) scans the folders and builds the new index in a temporary database of SQLite's own, attached to the same
   connection as `beside`, with no lock on `library.db`, so nobody waits for the long part. (It first takes the write lock
   for a moment, so nothing is built when that lock cannot be had, or when another process has built the index meanwhile.) Then it takes the write lock,
   reads each folder's `meta.json` again and brings the new index up to date (`lookAgain`, `catchUp`): a tag written
   meanwhile is kept, a folder that is gone is dropped, and a page the old index lists that the scan did not see is added.
-  Last, in that same transaction, it copies the tables over the old ones (`copyIndex`; the text index by its five
+  Last, in that same transaction, it copies the tables over the old ones (`copyIndex`; each text index by its five
   underlying tables, so no text is parsed twice). A process killed at any step so leaves the old index, and nothing to
   clear up: the temporary file has no name. `library.db` stays the same file: were a new one renamed onto it, a writer that
   waited for the lock of the old file would hold a lock that keeps nobody out. SQLite guards the underlying tables, so
@@ -689,11 +689,15 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   `withExclusionsLast` puts what is excluded at the end of its `OR` group.
 - **Text without spaces** (`unspaced.ts`): FTS5 takes a run of Chinese, Japanese, Thai, Lao, Khmer or
   Burmese as one word. A page with any such character is therefore also in `UNSPACED_INDEX`, each of
-  those characters a word of its own (`spread` puts U+001F around it, `closeUp` takes it out of a snippet),
+  those characters, with its signs, a word of its own (`spread` puts U+001F around it, `closeUp` takes it out of a snippet),
   and `spreadQuery` makes a run in the query a phrase of them. `wordMarks` keeps the vowel and tone signs of
-  the scripts that have them. A page that is in both is judged by the second. For a query without such
+  the scripts that have them. `NEAR` in a `--raw` query counts these words too. A page that is in both is judged by the second. For a query without such
   characters it keeps the score and snippet of the first, so the pages for a word of a spaced language
   come in the order they had; a Latin word inside such text (`新しいiPhone`) is an extra hit.
+  The scores of the two are on different scales (a word most of the second's pages have scores near 0 there), so
+  those of the second are multiplied until its best hit equals the best of the first. Snippets are made for the
+  pages that are returned only. The trigger `pages_unspaced` takes a deleted page out of the second index also
+  when an earlier version, still running, deletes it; a page that one saves is not in the second index until a reindex.
   Measured on 3,000 made-up pages (27.6 MB of text, 1,200 of them with such characters), SQLite tables alone:
 
   | Index | Size | Build | One save | `東京` |

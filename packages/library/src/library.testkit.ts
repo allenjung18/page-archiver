@@ -49,7 +49,7 @@ export function removeLibrary(lib: Library, tmp: string): void {
   rmSync(tmp, { recursive: true, force: true });
 }
 
-export const BEFORE_THE_ID = "DROP TABLE pages_fts_unspaced; PRAGMA application_id = 0";
+export const BEFORE_THE_ID = "DROP TRIGGER pages_unspaced; DROP TABLE pages_fts_unspaced; PRAGMA application_id = 0";
 
 export function reopened(lib: Library, opts?: Parameters<typeof openLibrary>[1]): Library {
   lib.close();
