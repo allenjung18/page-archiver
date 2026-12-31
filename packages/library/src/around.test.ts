@@ -54,11 +54,27 @@ describe("libraryAround", () => {
     expect(libraryAround(root)).toBeNull();
   });
 
-  it("knows a library by its pages' folders when its index is gone, and a capture saved elsewhere is none", () => {
-    put(join(root, "lib", listed));
-    for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, "lib", folder))).toBe(join(root, "lib"));
-    put(join(root, dirname(listed), "kelp"));
-    expect(libraryAround(join(root, dirname(listed), "kelp"))).toBeNull();
+  it("knows a library by its pages' folders when its index is gone", () => {
+    put(join(root, listed));
+    for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, folder))).toBe(root);
+  });
+
+  it.each<[string, string]>([
+    ["the page's folder", `lib/${listed}`],
+    ["a folder in it that is not there yet", `lib/${listed}/new/deeper`],
+    ["a link to it", "link"],
+    ["a folder through a link to it", "link/new"],
+    ["a link to the library", `library/${listed}`],
+  ])("finds it when a page's folder is a link out of it: %s", (_, folder) => {
+    const lib = join(root, "lib");
+    put(join(root, "away"));
+    mkdirSync(dirname(join(lib, listed)), { recursive: true });
+    symlinkSync(join(root, "away"), join(lib, listed));
+    symlinkSync(join(lib, listed), join(root, "link"));
+    symlinkSync("lib", join(root, "library"));
+    openLibrary(lib).close();
+    expect(realpathSync(libraryAround(join(root, folder)) ?? "/")).toBe(lib);
+    expect(libraryAround(join(root, "away"))).toBeNull();
   });
 
   it.each<[string, () => void]>([
@@ -105,6 +121,27 @@ describe("a library whose index is gone", () => {
     expect(libraryKeeping(join(root, `${DB_FILE}-wal`))).toBe(root);
   });
 
+  it("still keeps a page's folder that was renamed without its id, and what is beside that folder is free", () => {
+    const page = join(root, dirname(listed), "kelp");
+    put(page);
+    for (const folder of [page, join(page, "new")]) expect(libraryAround(folder)).toBe(root);
+    expect(libraryKeeping(join(page, "new.html"))).toBe(root);
+    expect(libraryAround(join(root, "2026/02/wrack"))).toBeNull();
+    expect(libraryKeeping(join(root, dirname(listed), "notes.html"))).toBeNull();
+  });
+
+  it.each([
+    ["damaged", "{"],
+    ["another program's", JSON.stringify({ id: "holiday", title: "Trip" })],
+    ["a list", "[]"],
+  ])("does not keep a folder without a page's name whose meta.json is %s", (_, text) => {
+    const trip = join(root, "2026/01/trip");
+    mkdirSync(trip, { recursive: true });
+    writeFileSync(join(trip, "meta.json"), text);
+    expect(libraryAround(trip)).toBeNull();
+    expect(libraryKeeping(join(trip, "new.html"))).toBeNull();
+  });
+
   it("is not looked for in a folder above that cannot be listed, except for a file under a page's name", () => {
     put(join(root, "2026/01/kelp"));
     chmodSync(root, 0o300);
@@ -115,7 +152,6 @@ describe("a library whose index is gone", () => {
 
   it.each([
     ["an archive of the user's own, though its folder ends like a page's", "2026/01/my-photographer/archive.html"],
-    ["a meta.json that is not a capture's, in a folder without a page's name", "2026/01/trip/meta.json"],
     ["a hidden name that only begins like a mark", ".deleted-files/notes.html"],
   ])("is not made by %s", (_, file) => {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -191,10 +227,5 @@ describe("libraryKeeping", () => {
     makeIndex();
     put(join(root, "my/own/kelp"));
     expect(libraryKeeping(join(root, "my/own/kelp/archive.html"))).toBeNull();
-  });
-
-  it("lets a file be written into a capture that no library lists", () => {
-    put(join(root, "2026/01/kelp"));
-    expect(libraryKeeping(join(root, "2026/01/kelp/archive.html"))).toBeNull();
   });
 });

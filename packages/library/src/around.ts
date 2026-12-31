@@ -45,7 +45,7 @@ function upFrom(folder: string): string[] {
 export function libraryAround(folder: string): string | null {
   let dir = resolve(folder);
   while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
-  return upFrom(realpathSync(dir)).find((above) => listsPages(above)) ?? null;
+  return upFrom(realpathSync(dir)).find((above) => listsPages(above)) ?? keeperOf(resolve(folder));
 }
 
 function linkedTo(file: string): string | null {
@@ -89,16 +89,31 @@ function isPageFolder(root: string, dir: string): boolean {
   }
 }
 
-function isKeptBy(root: string, file: string): boolean {
-  const parts = relative(root, file).split(sep);
-  return parts.length === 1 ? isIndexFile(parts[0]!) : isPageFolder(root, parts.slice(0, 3).join("/"));
+function holdsPage(root: string, dir: string): boolean {
+  try {
+    readMeta(root, dir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function keeps(root: string, path: string): boolean {
+  const parts = relative(root, path).split(sep);
+  if (parts.length === 1) return isIndexFile(parts[0]!) && listsPages(root, true);
+  const dir = parts.slice(0, 3).join("/");
+  return isPageFolder(root, dir) && (holdsPage(root, dir) || listsPages(root, true));
+}
+
+function keeperOf(path: string): string | null {
+  for (const at of new Set(placesOf(path))) {
+    const root = upFrom(dirname(at)).find((above) => keeps(above, at));
+    if (root) return root;
+  }
+  return null;
 }
 
 export function libraryKeeping(file: string): string | null {
   statSync(file, { throwIfNoEntry: false });
-  for (const at of new Set(placesOf(file))) {
-    const root = upFrom(dirname(at)).find((above) => isKeptBy(above, at) && listsPages(above, true));
-    if (root) return root;
-  }
-  return null;
+  return keeperOf(file);
 }
