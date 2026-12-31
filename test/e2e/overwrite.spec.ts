@@ -14,6 +14,11 @@ const save = (...args: string[]) =>
     execFile(process.execPath, [PA, "save", ...args], (err, _, stderr) => resolve({ code: err ? Number(err.code) : 0, stderr }));
   });
 
+const saved = (...args: string[]) =>
+  new Promise<string>((resolve, reject) => {
+    execFile(process.execPath, [PA, "save", ...args, "--no-reader", "--no-mhtml", "--no-shot", "--no-pdf"], (err, stdout) => (err ? reject(err) : resolve(stdout.split("\n")[0]!)));
+  });
+
 const contents = (dir: string) =>
   Object.fromEntries(
     readdirSync(dir, { withFileTypes: true })
@@ -197,3 +202,29 @@ for (const [how, linked] of [["a page's folder", false], ["a link to a page's fi
     }
   });
 }
+
+test("pa save -d says a lone capture under a year and a month only looks like a library page's folder", async () => {
+  const base = test.info().outputPath("mine");
+  const dir = join(base, "2026", "01", "kelp");
+  expect(await save(fixtureUrl("plain-article"), "-d", dir)).toMatchObject({ code: 0 });
+  const before = contents(dir);
+  expect(await save("http://127.0.0.1:1/never-asked", "-d", dir)).toEqual({
+    code: 1,
+    stderr: `pa: not saved: ${dir} looks like a library page's folder (${dir} holds a capture, under a year and a month); pick another folder name\n`,
+  });
+  expect(contents(dir)).toEqual(before);
+});
+
+test("pa save -d prints the folder the files are in", async () => {
+  const base = test.info().outputPath("base");
+  mkdirSync(join(base, "far", "deep"), { recursive: true });
+  symlinkSync(join(base, "far", "deep"), join(base, "link"));
+  const url = fixtureUrl("plain-article");
+  for (const [typed, printed] of [
+    [`${base}/link/../name`, join(base, "name")],
+    [`${base}/plain/`, `${base}/plain/`],
+  ] as const) {
+    expect(await saved(url, "-d", typed)).toBe(`saved ${printed}`);
+    expect(readdirSync(printed)).toContain("meta.json");
+  }
+});

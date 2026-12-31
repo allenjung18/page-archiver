@@ -42,10 +42,15 @@ function upFrom(folder: string): string[] {
   return above === folder ? [folder] : [folder, ...upFrom(above)];
 }
 
-export function libraryAround(folder: string): string | null {
+export function libraryAround(folder: string): { path: string; isLibrary: boolean } | null {
   let dir = resolve(folder);
   while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
-  return upFrom(realpathSync(dir)).find((above) => listsPages(above)) ?? keeperOf(resolve(folder));
+  const library = upFrom(realpathSync(dir)).find((above) => listsPages(above));
+  if (library) return { path: library, isLibrary: true };
+  const kept = keeperOf(resolve(folder));
+  if (!kept) return null;
+  if (listsPages(kept.root, true)) return { path: kept.root, isLibrary: true };
+  return { path: join(kept.root, ...relative(kept.root, kept.at).split(sep).slice(0, 3)), isLibrary: false };
 }
 
 function linkedTo(file: string): string | null {
@@ -105,15 +110,15 @@ function keeps(root: string, path: string): boolean {
   return isPageFolder(root, dir) && (holdsPage(root, dir) || listsPages(root, true));
 }
 
-function keeperOf(path: string): string | null {
+function keeperOf(path: string): { root: string; at: string } | null {
   for (const at of new Set(placesOf(path))) {
     const root = upFrom(dirname(at)).find((above) => keeps(above, at));
-    if (root) return root;
+    if (root) return { root, at };
   }
   return null;
 }
 
 export function libraryKeeping(file: string): string | null {
   statSync(file, { throwIfNoEntry: false });
-  return keeperOf(file);
+  return keeperOf(file)?.root ?? null;
 }

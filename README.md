@@ -317,7 +317,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   as a page's when it has a `meta.json`, or a page's id at the end of its name and a capture's files.
   Any other `YYYY/MM/name` folder counts as one, for `-o` and `-d`, when its `meta.json` is a capture's:
   it may be a page of a library whose index is gone. So a capture you saved with `-d` into a folder of
-  your own named that way is not replaced by the next `-d`: choose another name for it.
+  your own named that way is not replaced by the next `-d`: the refusal says the folder looks like a
+  library page's, and another name for it is what to choose.
 - `save -d` on a folder that holds an earlier capture, of the same page or another one, replaces it
   once the new files are all written; a save that fails leaves the earlier one as it was. It is
   refused, before the page is opened, when the folder is inside a library, or is or goes through

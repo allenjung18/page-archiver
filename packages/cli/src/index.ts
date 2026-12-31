@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { basename, relative } from "node:path";
+import { basename, dirname, relative, sep } from "node:path";
 import { capture, printable, printableLines, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
 import { libraryAround, libraryKeeping, openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { CLOSE_WAIT_MS, DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
@@ -47,6 +47,13 @@ function listFiles(archive: Archive): Array<{ path: string; bytes: number }> {
   return out;
 }
 
+function refuseLibraryFolder(dir: string): void {
+  const around = libraryAround(dir);
+  if (!around) return;
+  if (around.isLibrary) throw new Error(`not saved: ${dir} is inside the library ${around.path}, whose folders each belong to one page; save without -d to add a version, or save to a folder outside it`);
+  throw new Error(`not saved: ${dir} looks like a library page's folder (${around.path} holds a capture, under a year and a month); pick another folder name`);
+}
+
 async function save(argv: string[]): Promise<number> {
   const args = parseSaveArgs(argv);
   const options = {
@@ -59,8 +66,7 @@ async function save(argv: string[]): Promise<number> {
     server: `http://${DEFAULT_HOST}:${DEFAULT_PORT}/`,
   };
   if (!args.out && !args.dir) return saveToLibrary(args, options);
-  const library = args.dir ? libraryAround(args.dir) : null;
-  if (library) throw new Error(`not saved: ${args.dir} is inside the library ${library}, whose folders each belong to one page; save without -d to add a version, or save to a folder outside it`);
+  if (args.dir) refuseLibraryFolder(args.dir);
   const refuseKept = (path: string) => {
     const keeper = libraryKeeping(path);
     if (keeper) throw new Error(`not saved: ${args.out} belongs to the library ${keeper}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere`);
@@ -74,7 +80,7 @@ async function save(argv: string[]): Promise<number> {
     extras: args.dir ? extrasOf(args) : undefined,
   });
   if (archive.files) {
-    console.log(`saved ${args.dir}`);
+    console.log(`saved ${args.dir!.split(sep).includes("..") ? dirname(archive.file!) : args.dir}`);
     for (const f of listFiles(archive)) console.log(`  ${basename(f.path)} (${size(f.bytes)})`);
   } else {
     console.log(`saved ${archive.file} (${size(Buffer.byteLength(archive.html))})`);

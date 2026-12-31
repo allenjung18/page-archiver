@@ -44,20 +44,38 @@ describe("libraryAround", () => {
   it.each([".", "2026", "2026/01/new-one/deeper"])("finds the library a folder is in: %s", (folder) => {
     makeIndex();
     mkdirSync(join(root, "2026"));
-    expect(libraryAround(join(root, folder))).toBe(root);
+    expect(libraryAround(join(root, folder))).toEqual({ path: root, isLibrary: true });
+  });
+
+  it.each([
+    ["itself", "2026/01/kelp", "2026/01/kelp"],
+    ["a folder in it", "2026/01/kelp/new/deeper", "2026/01/kelp"],
+    ["a link to it", "link", "2026/01/kelp"],
+    ["one not named by its capture's id", "2026/01/wrack-0a1b2c3d4e5f", "2026/01/wrack-0a1b2c3d4e5f"],
+  ])("says a lone capture under a year and a month only looks like a library page's: %s", (_, folder, page) => {
+    put(join(root, page));
+    symlinkSync(page, join(root, "link"));
+    expect(libraryAround(join(root, folder))).toEqual({ path: join(root, page), isLibrary: false });
+  });
+
+  it("calls it a library when its folder cannot be listed and the page's folder shows no capture", () => {
+    put(join(root, listed));
+    damageMeta();
+    chmodSync(root, 0o300);
+    expect(libraryAround(join(root, listed))).toEqual({ path: root, isLibrary: true });
   });
 
   it("finds it through a link from outside", () => {
     mkdirSync(join(root, "lib", "2026"), { recursive: true });
     writeFileSync(join(root, "lib", DB_FILE), "");
     symlinkSync(join("lib", "2026"), join(root, "link"));
-    expect(libraryAround(join(root, "link"))).toBe(join(root, "lib"));
+    expect(libraryAround(join(root, "link"))).toEqual({ path: join(root, "lib"), isLibrary: true });
     expect(libraryAround(root)).toBeNull();
   });
 
   it("knows a library by its pages' folders when its index is gone", () => {
     put(join(root, listed));
-    for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, folder))).toBe(root);
+    for (const folder of [listed, ".", "2026", "2026/01/new-one"]) expect(libraryAround(join(root, folder))).toEqual({ path: root, isLibrary: true });
   });
 
   it.each<[string, string]>([
@@ -74,7 +92,8 @@ describe("libraryAround", () => {
     symlinkSync(join(lib, listed), join(root, "link"));
     symlinkSync("lib", join(root, "library"));
     openLibrary(lib).close();
-    expect(realpathSync(libraryAround(join(root, folder)) ?? "/")).toBe(lib);
+    const around = libraryAround(join(root, folder));
+    expect({ ...around, path: realpathSync(around?.path ?? "/") }).toEqual({ path: lib, isLibrary: true });
     expect(libraryAround(join(root, "away"))).toBeNull();
   });
 
@@ -92,7 +111,7 @@ describe("libraryAround", () => {
     expect(libraryAround(join(root, "sub"))).toBeNull();
     expect(held()).toEqual(before);
     put(join(root, listed));
-    expect(libraryAround(join(root, "sub"))).toBe(root);
+    expect(libraryAround(join(root, "sub"))).toEqual({ path: root, isLibrary: true });
   });
 
   it.each<[string, () => void]>([
@@ -104,7 +123,7 @@ describe("libraryAround", () => {
     ["a file that cannot be read", () => (makeDb("CREATE TABLE notes (note TEXT)"), chmodSync(join(root, DB_FILE), 0))],
   ])("takes a library.db that may be an index for one: %s", (_, make) => {
     make();
-    expect(libraryAround(join(root, "sub"))).toBe(root);
+    expect(libraryAround(join(root, "sub"))).toEqual({ path: root, isLibrary: true });
   });
 });
 
@@ -118,14 +137,14 @@ describe("a library whose index is gone", () => {
   ])("is still known by %s", (_, make) => {
     put(join(root, listed));
     make();
-    expect(libraryAround(join(root, "sub"))).toBe(root);
+    expect(libraryAround(join(root, "sub"))).toEqual({ path: root, isLibrary: true });
     expect(libraryKeeping(join(root, `${DB_FILE}-wal`))).toBe(root);
   });
 
   it("still keeps a page's folder that was renamed without its id, and what is beside that folder is free", () => {
     const page = join(root, dirname(listed), "kelp");
     put(page);
-    for (const folder of [page, join(page, "new")]) expect(libraryAround(folder)).toBe(root);
+    for (const folder of [page, join(page, "new")]) expect(libraryAround(folder)).toEqual({ path: page, isLibrary: false });
     expect(libraryKeeping(join(page, "new.html"))).toBe(root);
     expect(libraryAround(join(root, "2026/02/wrack"))).toBeNull();
     expect(libraryKeeping(join(root, dirname(listed), "notes.html"))).toBeNull();
