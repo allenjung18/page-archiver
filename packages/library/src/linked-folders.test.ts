@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failure, removeLibrary, seededLibrary } from "./library.testkit.ts";
@@ -34,7 +34,7 @@ afterEach(() => {
 function linkTo(target: string, dir: string): void {
   mkdirSync(dirname(target), { recursive: true });
   renameSync(join(lib.root, dir), target);
-  symlinkSync(target, join(lib.root, dir));
+  symlinkSync(relative(dirname(join(lib.root, dir)), target), join(lib.root, dir));
 }
 
 const isListed = () => lib.list().some((p) => p.id === page.id);
@@ -116,6 +116,26 @@ describe("a delete in a library with linked folders", () => {
     openLibrary(root).close();
     expect(() => lib.remove(page.id)).toThrow(failure("delete-elsewhere", `${page.dir} is in another library, through a link`));
     expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("is refused when the way to the other library has a link in a folder that is one", () => {
+    const root = join(tmp, "other");
+    linkTo(join(root, "2026"), "2026");
+    openLibrary(root).close();
+    mkdirSync(join(tmp, "far/away"), { recursive: true });
+    symlinkSync("../../other/2026", join(tmp, "far/away/2026"));
+    symlinkSync("far/away", join(tmp, "near"));
+    unlinkSync(join(lib.root, "2026"));
+    symlinkSync(join(tmp, "near/2026"), join(lib.root, "2026"));
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-elsewhere", `${page.dir} is in another library, through a link`));
+  });
+
+  it("works when the link leads to a folder of another library that is not one of its months", () => {
+    const root = join(tmp, "other");
+    linkTo(join(root, "attic/05"), "2026/05");
+    openLibrary(root).close();
+    lib.remove(page.id);
+    expect(isListed()).toBe(false);
   });
 
   it("does not take a link to a file for one that may hold the page", () => {
