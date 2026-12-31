@@ -245,6 +245,16 @@ describe("search in text written without spaces", () => {
     expect(lib.search(query, { limit: 1 }).map((h) => h.title)).toEqual([title]);
   });
 
+  it("puts the page with the words in its title first for a raw query, and counts no word left out", () => {
+    for (let i = 0; i < 80; i++) add(`text${i}`, `貝 ${i}`, `貝と${["teredo", "nassa", "teredo", "nassa", "貝"][i % 5]}の話。${"海".repeat(200)}`);
+    add("titled", "Teredo handbook", "Shells.");
+    expect(lib.search("teredo OR nassa", { raw: true, limit: 1 }).map((h) => h.title)).toEqual(["Teredo handbook"]);
+    expect(lib.search("teredo", { raw: true }).map((h) => h.score)).toEqual(lib.search("teredo").map((h) => h.score));
+    add("sponge", "海綿の本", "鳥");
+    add("coral", "珊瑚の本", `murexの話。${"海".repeat(400)}`);
+    expect(lib.search("海綿 NOT 珊瑚 OR murex").map((h) => h.id)).toEqual(["sponge", "coral"]);
+  });
+
   it("puts a page with the word in its title first, also when it is joined to such text", () => {
     add("weak", "Notes", `One mention of quahog. ${"clam ".repeat(200)}`);
     for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝とquahogの話。${"海".repeat(200)}`);

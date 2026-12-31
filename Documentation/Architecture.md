@@ -697,7 +697,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   The scores of the two are on different scales (a word most of the second's pages have scores near 0 there), so
   a hit of the second gets the score of each word on its own, multiplied by how rare the word is in the first over
   how rare it is in the second (the rarity of `bm25`), and the sum of these. A word with such characters is counted
-  in the second alone. A `raw` query is not split: it counts as one word.
+  in the second alone, and a word after `NOT` not at all. A `raw` query is not split: it counts as one word, whose
+  rarity is never below 1 when it has an `OR` (its words are each rarer than the pages found together).
   Snippets are made for the pages that are returned only, in one pass over each index.
   The trigger `pages_unspaced` takes a deleted page out of the second index also when an earlier version, still
   running, deletes it; a page that one saves is not in the second index until a reindex. An earlier version that

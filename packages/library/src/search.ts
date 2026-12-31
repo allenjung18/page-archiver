@@ -132,9 +132,9 @@ const MOST_SNIPPET_WORDS = 64;
 const LEAST_RARITY = 1e-6;
 
 const hitsIn = (index: string, query: string, terms = ""): string => `SELECT ${terms && "terms.*, "}${index}.rowid AS page, bm25(${index}, 10.0, 2.0, 2.0, 1.0) AS score FROM ${terms}${index} WHERE ${index} MATCH ${query}`;
-const rarity = (index: string, pages: string): string => `max(${LEAST_RARITY}, ln((SELECT count(*) + 1 FROM ${index}_docsize) / (${pages} + 0.5) - 1))`;
+const rarity = (index: string, pages: string): string => `max(@leastRarity, ln((SELECT count(*) + 1 FROM ${index}_docsize) / (${pages} + 0.5) - 1))`;
 const termsOf = (match: string, isRaw: boolean | undefined): string =>
-  JSON.stringify((isRaw ? [match] : match.match(/"(?:[^"]|"")*"\*?/g)!).map((term) => ({ match: term, spread: spreadQuery(term), unspaced: isUnspaced(term) })));
+  JSON.stringify((isRaw ? [match] : match.match(/(?:NOT )?"(?:[^"]|"")*"\*?/g)!.filter((term) => !term.startsWith("NOT"))).map((term) => ({ match: term, spread: spreadQuery(term), unspaced: isUnspaced(term) })));
 const snippetsIn = (index: string, query: string, place: string, words: number): string =>
   `SELECT ${place} AS place, snippet(${index}, -1, @open, @close, '…', ${words}) AS snippet FROM ${index} WHERE ${index} MATCH ${query} AND ${place} IN (SELECT place FROM chosen)`;
 
@@ -169,7 +169,7 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
     SELECT * FROM chosen JOIN snippets USING (place) ORDER BY score, capturedAt DESC, id`;
   let rows: Array<Row & { snippet: string; score: number; place: number }>;
   try {
-    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, terms: termsOf(match, opts.raw) }, ...w.params, limitOf(opts)) as typeof rows;
+    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, terms: termsOf(match, opts.raw), leastRarity: opts.raw && /\bOR\b/.test(match) ? 1 : LEAST_RARITY }, ...w.params, limitOf(opts)) as typeof rows;
   } catch (err) {
     if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`, { cause: err });
     throw err;
