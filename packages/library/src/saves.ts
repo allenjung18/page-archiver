@@ -192,7 +192,7 @@ function clearWork(folder: string): void {
   }
 }
 
-function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): void {
+function settleSave(db: Database.Database, root: string, name: string, id: string, pid: number): Skipped | null {
   const dir = markedFolder(root, name, id);
   const running = isRunning(pid);
   let isListed = false;
@@ -202,13 +202,19 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
     readToSettle(dir, () => readCaptureFolder(root, dir));
     if (!running) clearWork(join(root, dir));
     const { twin } = listSaved(db, root, dir, meta, name, running ? "running" : "gone");
-    if (twin && running && isUnderWay(name, pid)) return eraseMarked(root, name);
+    if (twin && running && isUnderWay(name, pid)) {
+      eraseMarked(root, name);
+      return null;
+    }
     isListed = true;
-  } else if (running) return;
+  } else if (running) return null;
   try {
     endSave(db, root, dir, name);
+    return null;
   } catch (err) {
-    throw new Error(`${isListed ? "its page is in the list, but " : ""}${firstLine(err)}; put that right, ${REINDEX_AGAIN}`, { cause: err });
+    const left = `${isListed ? "its page is in the list, but " : ""}${firstLine(err)}; put that right, ${REINDEX_AGAIN}`;
+    if (!running) throw new Error(left, { cause: err });
+    return { dir: existsSync(join(root, name)) ? name : carriedName(name), reason: `${left} (stop pa serve first, if it runs)` };
   }
 }
 
@@ -230,8 +236,7 @@ export function settleSaves(db: Database.Database, root: string): Skipped[] {
   const unsettled = oldestFirst(root, listMarked(root, "saving")).flatMap(({ name, id, stamp: pid }) => {
     try {
       if (busy) throw busy;
-      settleSave(db, root, name, id, pid);
-      return [];
+      return settleSave(db, root, name, id, pid) ?? [];
     } catch (err) {
       if (isIndexFault(err)) throw err;
       if (isBusy(err)) busy = err;

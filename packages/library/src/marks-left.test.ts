@@ -104,6 +104,21 @@ describe("a save whose marks cannot be erased", () => {
   });
 
   it.each([
+    ["the mark", MARK],
+    ["the tag notes", CARRIED],
+  ])("says at a reindex what is left and what to do while the process that saved the page still runs: %s", async (_, kept) => {
+    keepOnDisk(kept);
+    const { page: saved } = await lib.importHtml(page());
+    const mark = `.saving-${saved.id}-${process.pid}`;
+    writeFileSync(join(root, mark), saved.dir);
+    const left = kept === MARK ? mark : `${mark}.json`;
+    expect(lib.reindex()).toEqual({
+      indexed: 1,
+      skipped: [{ dir: left, reason: `its page is in the list, but ${left} could not be erased (EACCES: permission denied); put that right, then run pa reindex again (stop pa serve first, if it runs)` }],
+    });
+  });
+
+  it.each([
     ["its page", true],
     ["nothing", false],
   ])("names at a reindex the tag notes that cannot be erased, and settles the other saves, when they stand beside %s", async (_, isMarked) => {
@@ -158,5 +173,41 @@ describe("a save whose marks cannot be erased", () => {
     await removed;
     expect(id).not.toBe(listed.id);
     expect(warned.mock.calls.map(([text]) => String(text))).toEqual([expect.stringContaining(id)]);
+  });
+});
+
+describe("a save that fails, and whose marks cannot be erased", () => {
+  const failing = async (use: () => void) => {
+    const archive = importHtml(page(), { url: URL_ });
+    const reader = {
+      get html(): string {
+        use();
+        throw new Error("no space left on device");
+      },
+    };
+    return lib.add({ ...archive, reader: reader as never });
+  };
+
+  it.each<[string, () => Promise<unknown>, object]>([
+    ["its files cannot be written", () => failing(() => keepOnDisk(MARK)), { message: "no space left on device" }],
+    ["its folder cannot be erased either", () => failing(() => keepOnDisk(/kelp-in-winter-\w+$|\.saving-/)), { kind: "save-unerased", message: expect.stringMatching(/^no space left on device; 2026\/05\/kelp-in-winter-\w+ still holds part of the page: EACCES/) }],
+    [
+      "its folder is gone",
+      () => {
+        keepOnDisk(MARK);
+        const archive = importHtml(page(), { url: URL_ });
+        Object.defineProperty(archive, "files", {
+          get: () => ({ archive: "" }),
+          set: () => fs.rmSync(join(root, "2026"), { recursive: true }),
+        });
+        lib.close();
+        lib = openLibrary(root, { capture: async () => archive });
+        return lib.save(URL_);
+      },
+      { kind: "save-gone", message: expect.stringMatching(/^not saved: 2026\/05\/kelp-in-winter-\w+ is gone/) },
+    ],
+  ])("says why it failed when %s", async (_, run, reason) => {
+    await expect(run()).rejects.toMatchObject(reason);
+    expect(hiddenIn(root)).toEqual([expect.stringMatching(MARK)]);
   });
 });

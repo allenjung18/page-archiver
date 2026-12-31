@@ -10,7 +10,7 @@ import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPA
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { markTold, tellLeftOut } from "./left-out.ts";
 import { markName } from "./mark-names.ts";
-import { beingWritten, eraseMark, eraseMarked, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
+import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
 import { openPathIn } from "./open-path.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
@@ -203,7 +203,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       } catch (left) {
         throw new LibraryError("save-unerased", `${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
       } finally {
-        eraseMark(root, mark);
+        eraseMarkQuietly(root, mark);
       }
       throw err;
     }
@@ -217,7 +217,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       });
     } catch (err) {
       if (!existsSync(abs)) {
-        eraseMark(root, mark);
+        eraseMarkQuietly(root, mark);
         throw new LibraryError("save-gone", `not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
       }
       throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });

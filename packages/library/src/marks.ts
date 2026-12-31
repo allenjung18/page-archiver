@@ -131,6 +131,11 @@ export function eraseMark(root: string, mark: string): void {
   }
 }
 
+export function eraseMarkQuietly(root: string, mark: string): void {
+  eraseQuietly(root, mark);
+  eraseQuietly(root, carriedName(mark));
+}
+
 export const folderEnding = (root: string, id: string): string | null => listCaptureFolders(root).find((found) => found.endsWith(`-${id}`)) ?? null;
 
 export function markedFolder(root: string, name: string, id: string): string | null {
