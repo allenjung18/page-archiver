@@ -779,7 +779,8 @@ says to look in the library.
 `install` (`background.ts`) runs one save per page of a tab: a second request for the same page
 joins it and adds its tags, and those that come after the page was sent are named in the result
 (`lostTags`). Another page opened in the tab is saved beside it. A request names the page it was made
-for, so one that finds its tab closed or on another page is refused (`refuse`). A save not finished in
+for, so one that finds its tab closed or on another page is refused (`refuse`). It also says
+whether that was a private tab, since a closed tab can no longer be asked. A save not finished in
 `SAVE_TIMEOUT_MS` (5 minutes) is reported as failed and aborted: it neither posts nor downloads
 after that, though a post already sent may still land, which the report says. The page can then be
 saved again.
@@ -791,12 +792,15 @@ marked as running reports it as cut off (`recover`). When the record before the 
 written, nothing is sent. Records hold no user name or password (`withoutLogin`), and `prune` drops
 those of pages that need no telling once their tab has left them. A port held open in the saved page starts the worker
 again when it was stopped; if that page is gone too, the next event of the extension does.
-The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
+The popup's Save button is disabled until its handlers are in place, so no click is lost, and
+Enter in the tags field presses it. The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
 or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
 `page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
 (`markSeen`). `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
 save of the tab, then a failure not yet shown, then the page's own record, then `•` for
-other news: `✓` and `↓` only ever mean the page in the tab.
+other news: `✓` and `↓` only ever mean the page in the tab. A closed tab's news goes on the badge
+of no particular tab, a private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts
+it in place of `dist/unpacked` only when every step has passed.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 
 ## Limits, as built
