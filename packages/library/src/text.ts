@@ -5,7 +5,7 @@ const SKIPPED = new Set(["head", "script", "style", "noscript", "svg", "math", "
 const BREAKS = new Set(
   (
     "address article aside blockquote body br caption center dd details dialog dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 header hgroup hr legend li listing main menu nav noframes ol p plaintext pre search section summary table tbody td tfoot th thead tr ul xmp " +
-    "button optgroup option rp rt select textarea"
+    "button input meter optgroup option output progress rp rt select textarea"
   ).split(" "),
 );
 export const MAX_TEXT = 2 * 1024 * 1024;

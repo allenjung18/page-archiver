@@ -54,6 +54,7 @@ describe("indexed text", () => {
     ["<ul>List<li>one</li><li>two</li></ul>", "List one two"],
     ["<table><tr><td>a</td><td>b</td></tr></table>", "a b"],
     ["<label>Size</label><select><option>S<option>M</select><button>Buy</button>", "Size S M Buy"],
+    ["one<input>two<meter>three</meter><progress>four</progress><output>five</output>six", "one two three four five six"],
     ["<ruby>WWW<rt>World Wide Web</rt></ruby>", "WWW World Wide Web"],
     ["<x-card>One</x-card><x-card>Two</x-card>", "One Two"],
   ])("keeps words whole, and apart from the next block: %s", (body, text) => {
@@ -65,6 +66,12 @@ describe("indexed text", () => {
     const deep = `${"<div>".repeat(8_000)}<p class="pa-content">deep</p>`;
     expect(archiveText(`<body><p>Seen</p>${deep}</body>`)).toBe("Seen deep");
     expect(readerText(`<body><p>Seen</p>${deep}</body>`)).toBe("deep");
+  });
+
+  it("reads the first article of a reader copy, also from a template", () => {
+    const article = (text: string) => `<div class="pa-content">${text}</div>`;
+    expect(readerText(`<body>${article("first")}${article("second")}</body>`)).toBe("first");
+    expect(readerText(`<body><p>Seen</p><template>${article("kept")}</template></body>`)).toBe("kept");
   });
 
   it("leaves out the title of a page that has frames and no body", () => {
