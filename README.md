@@ -282,7 +282,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   word or phrase right after it: `cats NOT dogs zebra` finds pages with cats and zebra and without
   dogs. In text written without spaces between words (Chinese, Japanese, Thai, Lao, Khmer,
   Burmese) any run of characters is found, one character too: `東京` finds 私は東京に住んでいます. A letter
-  counts together with its vowel and tone signs: `กิน` is found, its bare `ก` is not.
+  counts together with its vowel and tone signs: `กิน` is found, its bare `ก` is not. A word with readings
+  over it (ruby) is found by its characters and by its reading, `漢字` and `かんじ`.
   Korean is written with spaces, so there `서울*` finds 서울에서 and `서울` does not. `--raw` passes SQLite
   FTS5 query syntax through, where each such character is a word of its own, also for `NEAR`; one that is not valid FTS5 exits 2. Each hit
   shows a snippet with the matched words in `[brackets]`; the title weighs most, then
@@ -434,7 +435,8 @@ as long again to be listed. When the index cannot even be read after the wait, t
 
 Restart `pa serve` after an update, before any other `pa` command: a page saved by one still
 running the old version may not be found by its text until `pa reindex`. Do not use two versions of
-`pa` on one library. After a restart of `pa serve`, reload a reader tab that was open before it:
+`pa` on one library: the newer one rebuilds the search index of the older, and the older one
+refuses an index of the newer ("library.db was made by a newer version of pa") until it is updated. After a restart of `pa serve`, reload a reader tab that was open before it:
 its token is no longer good.
 An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most

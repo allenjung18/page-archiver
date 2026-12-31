@@ -40,7 +40,7 @@ to the app's own `Host` check on the others.
 The library's tests are split by what they exercise (`packages/library/src/`): `library.test.ts`
 (the folder, tags, opening a library that must exist), `search.test.ts` (search, text without spaces, and facets),
 `reindex.test.ts` (reindex, the count of folders a build left out, the index file, another process's write lock), `rebuild.test.ts` (what others
-do while an index is built, and a rebuild that is cut short), `versions.test.ts`
+do while an index is built, and a rebuild that is cut short), `other-version.test.ts` (an index that another version of `pa` rebuilt while it was open), `versions.test.ts`
 (versions, save, `importHtml`), `deletes.test.ts` (remove, also over a broken or replaced index),
 `killed-delete.test.ts` (deletes that were cut off), `marks-left.test.ts` (saves whose marks cannot be erased), `way-out.test.ts` (the repair a refused delete or
 a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, and their marks),

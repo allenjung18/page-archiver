@@ -653,7 +653,13 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   (SQLite may still fold in a journal or write-ahead file left beside it), unless its
   application id is 0 and it either holds exactly the tables of an index made before the id, or
   holds nothing and has `user_version` 0 (`assertOurs`, read in one transaction, on open and
-  again inside a rebuild). Before SQLite opens the file, `assertMayOpen` reads its header: one
+  again inside a rebuild). The version is asked again by every use of an open index (`shape.ts`), in the transaction that
+  reads or writes (`reading`, `indexEntry`, `removeIndexed`, `setIndexedTags`), since another version of `pa` can
+  rebuild the file in place meanwhile. Rebuilds go upwards only: an index of an earlier version is
+  built anew and the use starts again (`OutdatedIndexError`, `run`), and one of a later version is refused, on open,
+  while open and by a reindex, with what to do in the message. If each built the index as it knows it, two versions
+  used in turn would build it for ever. Versions with a `SCHEMA_VERSION` up to 5 do not refuse: one of them that opens the
+  library still builds its own index, and the next use by this version builds it again. Before SQLite opens the file, `assertMayOpen` reads its header: one
   that is not SQLite's, or that names another application id, is refused with its side files
   untouched, since SQLite can play a journal into a file it cannot read. A header of zeros goes
   on to SQLite, as the first build can write other pages before that one, and so does an
@@ -745,9 +751,14 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   rarity is never below 1 when it has an `OR` (its words are each rarer than the pages found together).
   Snippets are made for the pages that are returned only, in one pass over each index.
   The trigger `pages_unspaced` takes a deleted page out of the second index also when an earlier version, still
-  running, deletes it; a page that one saves is not in the second index until a reindex. An earlier version that
-  opens the library afterwards rebuilds the index as it knows it: a server of this version that is still open then
-  gives wrong pages for such text until it is started again.
+  running, deletes it; a page that one saves is not in the second index until a reindex.
+  Kana and a voicing mark written as two code points (か and U+3099) are put in the second index, and in a query, as the one they make, with
+  U+0331 after it: FTS5 leaves that mark out of the word but keeps it in the word's place, so `closeUp` gives a
+  snippet the two code points back.
+- **Readings** (`collect`, `text.ts`): the `<rt>` of a `<ruby>` over a character of such text is put after the block it is in, and
+  its `<rp>` is left out, so `<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>の本` is indexed as 漢字の本 かんじ and found by either.
+  A word written partly over a reading (`<ruby>食<rt>た</rt></ruby>べる` as たべる) is not. The reading of a word in
+  Latin or Korean letters stays right after it.
   Measured on 3,000 made-up pages (27.6 MB of text, 1,200 of them with such characters), SQLite tables alone:
 
   | Index | Size | Build | One save | `東京` |
@@ -764,7 +775,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   length its scores are made of: 1,480 of 1,683 pages for one English word changed places.
 - **Filters**: `searchPages` and `listPages` take
   `Filters` (site, tag, since, until, all, limit; since and until are a UTC day or an instant);
-  `findPage` takes an id or a unique prefix. `listFacets` counts under a site what its filter
+  `findPage` takes an id or a unique prefix, and looks the page up by its address in the view of versions, which numbers
+  every page when asked by id alone. `listFacets` counts under a site what its filter
   lists, so a page with a name counts under its host too when the host is listed.
 - **Versions** (`versions.ts`): captures of one URL (`urlKey`: the fragment ignored) are its
   versions, numbered from the captures' URLs and times, and within one millisecond first the copies `importHtml` warned were edited or cut short
