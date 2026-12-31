@@ -257,8 +257,8 @@ describe("writes", () => {
         expect(await res.text()).not.toContain("s3cret");
       }
     }
-    const old = importHtml(save({ ...ARTICLES[1]!, url: "https://old.example/" }));
-    const page = await lib.add({ ...old, meta: { ...old.meta, url: "https://bob:s3cret@old.example/" } });
+    const page = await lib.add(importHtml(save({ ...ARTICLES[1]!, url: "https://old.example/" })));
+    lib.db.prepare("UPDATE pages SET url = ? WHERE id = ?").run("https://bob:s3cret@old.example/", page.id);
     const again = await write("POST", `/api/pages/${page.id}/recapture`);
     expect(again.status).toBe(400);
     expect(await again.text()).not.toContain("s3cret");
@@ -409,7 +409,7 @@ describe("an error that leaves something to do", () => {
     expect(await res.json()).toEqual({ error: CASES["tag-unreadable"].answer });
     const output = String(printed.mock.calls[0]![0]);
     expect(output).toContain(page.dir);
-    expect(output).toContain("SyntaxError");
+    expect(output).toContain("meta.json is not valid JSON");
   });
 });
 

@@ -143,7 +143,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   browser opener installed; `pa serve` with a save running: finished before it stops on SIGINT, SIGTERM and
   SIGHUP, cut off by a second signal, or cut off after 10 seconds and counted in the output; `pa reindex` with a killed save and an older copy put back by hand; a save
   refused when the page ends on the server or on a URL with a password; `pa import` refusing a file
-  saved from such a URL, and a URL in place of a file; `pa list` and `pa open` given a URL do not print it.
+  saved from such a URL, and a URL in place of a file; `pa list` and `pa open` given a URL do not print it;
+  a command that has to build the index says on stderr what it left out, and its `--json` stays JSON.
 - **`cli-output.spec.ts`**: what `pa` prints: no control character from a page's title, site, text or
   tags, or in a warning or an error, and `--json` as it was; a filtered `pa list` with no match and an empty
   library; `pa open --reader` with no reader copy and `pa reindex` that skips a folder exit 1; `pa serve`

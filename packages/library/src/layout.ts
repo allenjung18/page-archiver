@@ -99,10 +99,6 @@ function checkMeta(value: unknown): PageMeta {
   for (const k of ["id", "url", "title", "capturedAt"] as const) {
     if (typeof m[k] !== "string" || !m[k]) throw new Error(`meta.json has no ${k}`);
   }
-  for (const k of OPTIONAL_TEXT) {
-    if (typeof (m[k] ?? "") !== "string") throw new Error(`meta.json has a ${k} that is not text`);
-  }
-  checkUrl(m.url!);
   if (!isPageId(m.id!)) throw new Error(`meta.json has a malformed id: ${m.id}`);
   if (!captureDate(new Date(m.capturedAt!))) throw new Error(`meta.json has a malformed capturedAt (or one outside the years 1000 to 9999): ${m.capturedAt}`);
   if (m.tags !== undefined && (!Array.isArray(m.tags) || m.tags.some((t) => typeof t !== "string"))) throw new Error("meta.json tags is not a list of strings");
@@ -111,6 +107,17 @@ function checkMeta(value: unknown): PageMeta {
 
 export const RELISTED = "pa reindex lists each page under the folder that holds it";
 export const notAFolder = (dir: string): string => `${dir} is not a page's folder in this library; ${RELISTED}`;
+
+export const storedBytes = (m: PageMeta): number =>
+  Object.values(m.bytes ?? {}).reduce((a: number, b) => a + (typeof b === "number" ? b : 0), 0);
+
+function checkFields(m: PageMeta): void {
+  for (const k of OPTIONAL_TEXT) {
+    if (typeof (m[k] ?? "") !== "string") throw new Error(`meta.json has a ${k} that is not text`);
+  }
+  if (!Number.isFinite(storedBytes(m))) throw new Error("meta.json has a size that is not a number");
+  checkUrl(m.url);
+}
 
 export function pathIn(root: string, dir: string, file: string): string {
   if (!isCaptureDir(dir)) throw new LibraryError("page-misplaced", notAFolder(dir));
@@ -131,9 +138,15 @@ export function readMeta(root: string, dir: string): PageMeta {
   return checkMeta(parsed(readFileSync(metaPath, "utf8")));
 }
 
+export function readListableMeta(root: string, dir: string): PageMeta {
+  const meta = readMeta(root, dir);
+  checkFields(meta);
+  return meta;
+}
+
 export function readCaptureFolder(root: string, dir: string): FolderEntry {
   const abs = join(root, dir);
-  const meta = readMeta(root, dir);
+  const meta = readListableMeta(root, dir);
   const readerPath = join(abs, READER_FILE);
   if (existsSync(readerPath)) return { dir, meta, text: readerText(readFileSync(readerPath, "utf8")), hasReader: true };
   const archivePath = join(abs, ARCHIVE_FILE);

@@ -295,7 +295,7 @@ describe("a save cut off while its files were being written", () => {
       renameSync(join(root, ".later"), folder);
     });
     const transaction = lib.db.transaction.bind(lib.db);
-    vi.spyOn(lib.db, "transaction").mockImplementationOnce((run) => {
+    vi.spyOn(lib.db, "transaction").mockImplementationOnce(transaction).mockImplementationOnce((run) => {
       meanwhile();
       return transaction(run);
     });

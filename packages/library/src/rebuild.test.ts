@@ -1,14 +1,16 @@
-import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, renameSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
+import { META_FILE } from "@page-archiver/core";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
+import { ensureIndex } from "./rebuild.ts";
 import { ARTICLES, fileIn, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 
 const BUILT = "INSERT INTO beside.pages_fts (pages_fts) VALUES ('optimize')";
 const CAUGHT_UP = "INSERT INTO beside.pages_fts (pages_fts) VALUES ('flush')";
-const COPIED = "DROP TABLE main.old_pages";
+const COPIED = "DROP TABLE IF EXISTS main.old_pages";
 let tmp: string;
 let lib: Library;
 const path = () => join(lib.root, DB_FILE);
@@ -58,6 +60,7 @@ it("a reindex leaves readers and writers free while it builds, and keeps what th
 
 it.each([
   ["while the new index is built", BUILT],
+  ["while the old one is put aside", "ALTER TABLE main.pages_fts RENAME TO old_pages_fts"],
   ["while the new index is copied in", COPIED],
 ])("a reindex that ends %s leaves the old index whole", (_, step) => {
   const killed = join(tmp, "killed");
@@ -151,4 +154,80 @@ it("an open that finds the index built by another meanwhile keeps that one", () 
   });
   lib = openLibrary(lib.root);
   expect(titles(lib)).toEqual(Array(3).fill("built by the other"));
+});
+
+it("readers go on while the new index is copied in", () => {
+  const other = openLibrary(lib.root, { busyTimeoutMs: 0 });
+  lib.db.pragma("main.cache_size = 1");
+  let seen = 0;
+  once(COPIED, () => {
+    seen = other.list().length;
+  });
+  lib.reindex();
+  other.close();
+  expect(seen).toBe(3);
+});
+
+it("a page whose meta.json goes wrong while the new index is built is skipped", () => {
+  const { dir } = lib.list()[0]!;
+  const file = join(lib.root, dir, META_FILE);
+  once(BUILT, () => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), site: 7 })));
+  expect(lib.reindex()).toEqual({ indexed: 2, skipped: [{ dir, reason: expect.stringContaining("has a site that is not text") }] });
+});
+
+it("an index that another process finished while this one waited for the lock is not built again", () => {
+  lib.db.pragma("user_version = 1");
+  const transaction = lib.db.transaction.bind(lib.db);
+  vi.spyOn(lib.db, "transaction").mockImplementationOnce(transaction).mockImplementationOnce((run) => {
+    openLibrary(lib.root).close();
+    return transaction(run);
+  });
+  const ran = vi.spyOn(Database.prototype, "exec");
+  expect(ensureIndex(lib.db, lib.root)).toBeNull();
+  expect(ran.mock.calls.filter(([sql]) => sql === BUILT)).toHaveLength(1);
+});
+
+it("an index that has to be built is not begun while another process writes", () => {
+  lib.db.pragma("user_version = 1");
+  lib.close();
+  const other = new Database(path());
+  other.exec("BEGIN IMMEDIATE");
+  let built = false;
+  once(BUILT, () => {
+    built = true;
+  });
+  expect(() => openLibrary(lib.root, { busyTimeoutMs: 0 })).toThrow(/locked/);
+  other.close();
+  expect(built).toBe(false);
+});
+
+describe.each(["data", "idx", "content", "docsize", "config"])("an index that lost its pages_fts_%s table", (part) => {
+  beforeEach(() => {
+    lib.db.unsafeMode(true);
+    lib.db.exec(`DROP TABLE pages_fts_${part}`);
+  });
+
+  it("is built anew by a reindex", () => {
+    expect(lib.reindex().indexed).toBe(3);
+  });
+
+  it("is built anew by an open of an outdated one", () => {
+    lib.db.pragma("user_version = 1");
+    lib.close();
+    lib = openLibrary(lib.root);
+  });
+
+  afterEach(() => {
+    expect(lib.search("zanzibarite")).toHaveLength(1);
+    checkText(lib);
+  });
+});
+
+it("a reindex leaves a view that someone added as it was, and one that names no table", () => {
+  lib.db.exec("CREATE VIEW mine AS SELECT title FROM pages");
+  expect(lib.reindex().indexed).toBe(3);
+  lib.db.exec("CREATE VIEW broken AS SELECT * FROM nowhere");
+  expect(lib.reindex().indexed).toBe(3);
+  expect(lib.db.prepare("SELECT * FROM mine").all()).toHaveLength(3);
+  expect(lib.db.pragma("legacy_alter_table", { simple: true })).toBe(0);
 });

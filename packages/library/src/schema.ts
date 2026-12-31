@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
-import { APPLICATION_ID } from "./index-file.ts";
-import type { FolderEntry } from "./layout.ts";
+import { APPLICATION_ID, isSqlError } from "./index-file.ts";
+import { storedBytes, type FolderEntry } from "./layout.ts";
 import { urlKey, VERSIONS_VIEW } from "./versions.ts";
 
 export const SCHEMA_VERSION = 2;
@@ -65,22 +65,30 @@ export function createTables(db: Database.Database, schema: string): void {
   db.exec(tablesIn(schema));
 }
 
+function putAside(db: Database.Database, name: string): void {
+  try {
+    db.exec(`ALTER TABLE main.${name} RENAME TO old_${name}`);
+  } catch (err) {
+    if (!isSqlError(err)) throw err;
+    db.exec(`DROP TABLE main.${name}`);
+  }
+}
+
 export function copyIndex(db: Database.Database, from: string): void {
   db.exec(DROP_LOOKUPS);
   const old = db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name IN ('pages_fts', 'pages') ORDER BY name DESC").pluck().all() as string[];
-  for (const name of old) db.exec(`ALTER TABLE main.${name} RENAME TO old_${name}`);
+  for (const name of old) putAside(db, name);
   createTables(db, MAIN);
   db.exec(`INSERT INTO main.pages SELECT * FROM ${from}.pages`);
   for (const part of TEXT_TABLES) db.exec(`DELETE FROM main.pages_fts_${part}; INSERT INTO main.pages_fts_${part} SELECT * FROM ${from}.pages_fts_${part}`);
   db.exec(LOOKUPS);
-  for (const name of old) db.exec(`DROP TABLE main.old_${name}`);
+  for (const name of old) db.exec(`DROP TABLE IF EXISTS main.old_${name}`);
   db.pragma(`main.application_id = ${APPLICATION_ID}`);
   db.pragma(`main.user_version = ${SCHEMA_VERSION}`);
 }
 
 export function indexEntry(db: Database.Database, entry: FolderEntry, schema = MAIN): void {
   const m = entry.meta;
-  const bytes = Object.values(m.bytes ?? {}).reduce((a: number, b) => a + (typeof b === "number" ? b : 0), 0);
   const write = db.transaction(() => {
     const old = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(m.id) as { rowid: number } | undefined;
     if (old) {
@@ -109,7 +117,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
         m.versionOf ?? null,
         JSON.stringify(m.tags ?? []),
         m.sha256 ?? null,
-        bytes,
+        storedBytes(m),
         entry.hasReader ? 1 : 0,
       );
     db.prepare(`INSERT INTO ${schema}.pages_fts (rowid, title, byline, site, text) VALUES (?, ?, ?, ?, ?)`).run(

@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { assertOurs } from "./index-file.ts";
-import { isCaptureDir, readCaptureFolder, readMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { copyIndex, createTables, indexEntry, isCurrent, removeIndexed } from "./schema.ts";
 
 export interface RebuildReport {
@@ -32,6 +32,7 @@ export function rebuildIndex(db: Database.Database, root: string): RebuildReport
 }
 
 function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
+  if (!db.transaction(isNeeded).immediate()) return null;
   const scan = scanLibrary(root);
   db.exec(`ATTACH '' AS ${BESIDE}`);
   try {
@@ -61,11 +62,13 @@ function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): 
 function withRoomToCopy<T>(db: Database.Database, copy: () => T): T {
   const cache = db.pragma("main.cache_size", { simple: true }) as number;
   db.pragma(`main.cache_size = -${COPY_CACHE_KIB}`);
+  db.pragma("legacy_alter_table = ON");
   db.unsafeMode(true);
   try {
     return copy();
   } finally {
     db.unsafeMode(false);
+    db.pragma("legacy_alter_table = OFF");
     db.pragma(`main.cache_size = ${cache}`);
   }
 }
@@ -78,7 +81,7 @@ function lookAgain(db: Database.Database, root: string, scan: Scan): Scan {
   for (const e of scan.entries) {
     if (!has(e.dir)) continue;
     try {
-      const meta = readMeta(root, e.dir);
+      const meta = readListableMeta(root, e.dir);
       entries.push(isDeepStrictEqual(meta, e.meta) ? e : { ...e, meta });
     } catch (err) {
       skipped.push({ dir: e.dir, reason: (err as Error).message });

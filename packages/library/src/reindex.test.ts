@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,13 +82,14 @@ describe("reindex", () => {
     ["a scheme no save takes", { url: "javascript:alert('s3cret')" }, /has a url that no save takes/],
     ["a user name and password in its URL", { url: "https://bob:s3cret@x.example/" }, /has a url that no save takes/],
     ["a URL that is none", { url: "s3cret" }, /has a url that no save takes/],
+    ["a size past all numbers", { bytes: { archive: "HUGE" } }, /has a size that is not a number/],
   ])("given a page with %s", (_, wrong, reason) => {
     let bad: string;
     let text: string;
     beforeEach(() => {
       const page = lib.search("zanzibarite")[0]!;
       bad = lib.pathOf(page, META_FILE);
-      text = JSON.stringify({ ...(JSON.parse(readFileSync(bad, "utf8")) as object), ...wrong });
+      text = JSON.stringify({ ...(JSON.parse(readFileSync(bad, "utf8")) as object), ...wrong }).replace('"HUGE"', "1e999");
       writeFileSync(bad, text);
     });
 
@@ -98,6 +99,14 @@ describe("reindex", () => {
       expect(report.skipped[0]!.reason).not.toContain("s3cret");
       expect(lib.list()).toHaveLength(2);
       expect(readFileSync(bad, "utf8")).toBe(text);
+    });
+
+    it("tags and deletes it while it is still listed", () => {
+      const page = lib.search("zanzibarite")[0]!;
+      expect(lib.tag(page.id, ["late"]).tags).toContain("late");
+      lib.remove(page.id);
+      expect(existsSync(bad)).toBe(false);
+      expect(lib.list()).toHaveLength(2);
     });
 
     it("lists the others when an open builds the index", () => {
@@ -153,6 +162,10 @@ describe("folders left out when an open builds the index", () => {
     const other = openLibrary(lib.root);
     other.reindex();
     other.close();
+    expect(lib.list()).toHaveLength(2);
+    const copy = join(tmp, "copy.db");
+    cpSync(join(lib.root, DB_FILE), copy);
+    renameSync(copy, join(lib.root, DB_FILE));
     expect(lib.list()).toHaveLength(2);
     expect(warned(), "an index that another process replaced").toHaveLength(1);
   });
