@@ -69,13 +69,30 @@ const BLOCKS_THAT_END_IMPORTS = new Set([
 ]);
 
 const FOREIGN_PSEUDO = /::?-(?:moz|ms|o)-/i;
+const FORGIVING_LIST = /:(?:is|where)\(/iy;
+const LAYER_NAME = String.raw`(?!-?\d)[^\s,.]+(?:\.[^\s,.]+)*`;
+const LAYER_NAMES = new RegExp(`^${LAYER_NAME}(?:\\s*,\\s*${LAYER_NAME})*$`);
 
-function endsImports(node: ChildNode): boolean {
+function namesForeignPseudo(selector: string): boolean {
+  let checked = "";
+  for (let i = 0; i < selector.length; ) {
+    FORGIVING_LIST.lastIndex = i;
+    const list = FORGIVING_LIST.test(selector);
+    const end = list ? groupEnd(selector, FORGIVING_LIST.lastIndex - 1) : afterToken(selector, i);
+    const token = selector.slice(i, end);
+    checked += list || /["'\\]/.test(token) ? "_" : token;
+    i = end;
+  }
+  return FOREIGN_PSEUDO.test(checked);
+}
+
+function endsImports(node: ChildNode, imported: boolean): boolean {
   if (node.type === "decl") return true;
-  if (node.type === "rule") return !FOREIGN_PSEUDO.test(node.selector);
+  if (node.type === "rule") return !namesForeignPseudo(node.selector) || !!node.raws.ownSemicolon;
   if (node.type !== "atrule") return false;
   const name = atRuleName(node);
-  return name === "namespace" || (!!node.nodes && BLOCKS_THAT_END_IMPORTS.has(name));
+  if (node.nodes) return BLOCKS_THAT_END_IMPORTS.has(name);
+  return name === "namespace" ? !!node.params : imported && name === "layer" && LAYER_NAMES.test(node.params);
 }
 
 export function honouredImports(root: Root): Set<AtRule> {
@@ -83,7 +100,7 @@ export function honouredImports(root: Root): Set<AtRule> {
   for (const node of root.nodes) {
     if (node.raws.before?.includes(";")) break;
     if (node.type === "atrule" && !node.nodes && atRuleName(node) === "import") honoured.add(node);
-    else if (endsImports(node)) break;
+    else if (endsImports(node, honoured.size > 0)) break;
   }
   return honoured;
 }
