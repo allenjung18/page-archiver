@@ -599,7 +599,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   a time, in the order they came, so a save that is sent after a delete sees the page gone. The server
   gives it each tag change and delete, `store` the listing of a page it has written, and
   `refuseIfStillListed` the second look for a page that is saved again: when that wait runs out it looks once more
-  without the lock, and the page is stored if the listed one is gone by then, after a wait of its own to be listed. Review.md 83 has what still stops the server.
+  without the lock and without waiting, and the page is stored if the listed one is gone by then, after a wait of its own to be listed. Review.md 83 has what still stops the server.
   `Library.withVersions` reads a page and its versions in one transaction, so the two agree. The index uses SQLite's default rollback journal (a
   `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm`
   files and shared memory a network share or a read-only volume does not give. The indexed text

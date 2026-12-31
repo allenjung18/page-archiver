@@ -116,6 +116,27 @@ describe("while another process holds the index", () => {
     expect(lib.list().map((p) => p.tags)).toEqual([tags]);
   });
 
+  it("a save whose wait runs out while the index cannot be read either is a 503, and stops nothing meanwhile", async () => {
+    await open(1500);
+    other.db.exec("BEGIN IMMEDIATE");
+    let last = performance.now();
+    let longest = 0;
+    const ticks = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 10);
+    const saved = send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags: ["harbour"] });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    other.db.exec("ROLLBACK; BEGIN EXCLUSIVE");
+    const res = await saved;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    clearInterval(ticks);
+    expect([res.status, await res.json()]).toEqual([503, { error: BUSY }]);
+    expect(longest).toBeLessThan(1000);
+    other.db.exec("ROLLBACK");
+    expect(lib.list()).toEqual([page]);
+  });
+
   it("a tag by a shortened id never moves to another page that the id fits after the wait", async () => {
     await open(10_000);
     const short = page.id.slice(0, -1);

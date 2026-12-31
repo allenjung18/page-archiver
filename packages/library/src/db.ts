@@ -19,11 +19,11 @@ export interface Index {
   close(): void;
 }
 
-export function withoutWaiting(db: Database.Database, use: () => void): void {
+export function withoutWaiting<T>(db: Database.Database, use: () => T): T {
   const timeout = db.pragma("busy_timeout", { simple: true }) as number;
   db.pragma("busy_timeout = 0");
   try {
-    use();
+    return use();
   } finally {
     db.pragma(`busy_timeout = ${timeout}`);
   }

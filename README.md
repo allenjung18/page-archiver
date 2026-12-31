@@ -380,7 +380,8 @@ library's index answers 503, and nothing was changed: try it again. A save or re
 waited as long to be listed is on disk but not in the list: it answers 500, and `pa reindex`
 adds it. A save of a page that is in the library already answers 409, and says so if its tags
 could not be added; if that page is deleted while the save waits, the save is kept, and can wait
-as long again to be listed.
+as long again to be listed. When the index cannot even be read after the wait, that save answers
+503, and nothing was stored.
 
 After a restart of `pa serve`, reload a reader tab that was open before it: its token is no
 longer good.

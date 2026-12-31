@@ -158,7 +158,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       })
       .catch((err: unknown) => {
         if (!isBusy(err)) throw err;
-        const still = twinOf(meta);
+        const still = run((db) => withoutWaiting(db, () => listedTwin(db, root, meta)));
         return still && new AlreadySavedError(still, tags.length ? err : undefined);
       });
     if (refused) throw refused;
