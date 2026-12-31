@@ -94,8 +94,9 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    `title`, a `manifest` of element resource URLs, the page's `fonts` with their load status,
    and `warnings`. A child frame that does not answer, or whose
    snapshot, with the marking of its own frames, takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
-   A child frame whose own HTML broke off (`documentBrokeOff`, `recorder.ts`) is kept as far as it came, with a warning; a
-   download it began or an answer the browser refused to show in a frame (`ERR_ABORTED`, `ERR_BLOCKED…`) is not one.
+   A child frame whose own HTML broke off is kept as far as it came, with a warning: `documentBreaks` (`recorder.ts`) looks up
+   the response its document came from, by the address the snapshot read with it, and is asked as step 7 ends, so a break
+   while the archive is made counts too. One the page stopped (`ERR_ABORTED`) or the browser refused to show (`ERR_BLOCKED…`) does not.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
    a miss (or an unusable recording that can be fetched again) is fetched by `fetchForPage` (the
    `fallback` in `buildArchive`) with one of the two clients of `pageRequests` (`page-requests.ts`):
@@ -165,7 +166,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    MHTML copy, the screenshot and the PDF: a page that navigated or reloaded has lost it, and the
    copy is dropped. So is the copy of a page that does not answer within `FRAME_DEADLINE_MS` (5 s), with `STALLED`. A page that
    only changes its address (`history.pushState`) keeps it. `holdFrames` marks each child frame the same way and, once the
-   copies are made, asks those that navigated: one that lost its mark and is in view (larger than one pixel each way) is a
+   copies are made, asks those that navigated: one that lost its mark and takes up room on the page (more than one pixel each way, hidden or off screen too) is a
    warning and the copies stay, since an advert or a widget may do that on its own.
 9. **Write.** `openOutput` (`output.ts`) looks at an `outDir` before the browser starts, refuses an
    HTTP error over an earlier save once `takeSnapshot` has read the status of the page it took (the first
