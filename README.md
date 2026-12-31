@@ -184,9 +184,15 @@ What the serializer freezes from the live page, not the HTML source:
   hold a secret in a field inside a shadow tree that is closed or that the page hides from scripts, a `<template>` element or an HTML comment, which are not
   reached, in a field the script drew anew without the hint that made the first one match, which option of a secret list the markup marks as `selected`, text the page itself copies
   out of a field, and a value that was back in the markup only while the copy was made.
+- **When the copies differ from the archive**: the MHTML copy, the screenshot and the PDF are made from the live page
+  after the archive is read. A copy is left out, with a warning, when the page has by then opened another page, reloaded or
+  stopped answering for five seconds. When only a frame in view has opened another page or reloaded, the copies are
+  kept and a warning names the frame, as they may show its new page. A page that changes itself in place, such as a
+  carousel, a feed or a frame it takes out, can look different in them with no warning.
 - **Frames**: every frame is captured recursively (same and cross origin) and written into
   its `<iframe>` as `srcdoc`, up to 5 levels deep; deeper frames are left empty and reported.
-  So is a frame that does not answer within five seconds, such as a `loading="lazy"` one the page
+  A frame whose own HTML broke off while it loaded is kept as far as it came, with a warning.
+  A frame that does not answer within five seconds is left empty and reported too, such as a `loading="lazy"` one the page
   never came to load, and one whose copy takes more than a minute.
   The `srcdoc` of a frame left empty is kept in an attribute that shows nothing, without the values of
   secret fields; one they cannot be taken out of is dropped, with a warning.
