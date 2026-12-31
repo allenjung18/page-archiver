@@ -185,6 +185,26 @@ describe("what the badge shows and a popup is told", () => {
     expect(f.badges.get(undefined)).toBe(badge);
   });
 
+  it.each<[string, (f: ReturnType<typeof fakeChrome>) => unknown]>([
+    ["is opened", (f) => ((f.tabs[2] = TWO), f.fire("created", { id: 2, incognito: true }))],
+    ["changes its address", (f) => f.fire("updated", 2, { url: TWO }, { incognito: true })],
+    ["is loaded again, which makes Chrome forget what the tab was given", (f) => (f.badges.delete(2), f.fire("updated", 2, { status: "complete" }, { incognito: true }))],
+  ])("shows none of a normal window's news on a private tab that %s", async (_, happens) => {
+    const tabs: Record<number, string> = {};
+    const f = fakeChrome(tabs, memoryStore({ [resultKey(1, ONE)]: { kind: "failed", url: ONE, error: "boom", since: 1 } }), [2]);
+    await settle();
+    tabs[2] = TWO;
+    happens(f);
+    await settle();
+    expect([f.badges.get(undefined), f.badges.get(2)]).toEqual(["!", ""]);
+  });
+
+  it("shows none of a normal window's news on a private tab that was open before the worker started", async () => {
+    const f = fakeChrome({ 2: TWO }, memoryStore({ [resultKey(1, ONE)]: { kind: "failed", url: ONE, error: "boom", since: 1 } }), [2]);
+    await settle();
+    expect([f.badges.get(undefined), f.badges.get(2)]).toEqual(["!", ""]);
+  });
+
   it.each<[string, object, string | undefined]>([
     ["changes its address", { status: "loading", url: TWO }, undefined],
     ["only finishes loading", { status: "complete" }, "✓"],
@@ -267,6 +287,7 @@ describe("what the badge shows and a popup is told", () => {
     calls[0]!.end(saved(ONE));
     expect(await done).toEqual(saved(ONE));
     expect(f.session.data).toEqual({});
+    expect([f.badges.get(1), f.colors.get(1)], "not left grey, which news shown here later would take").toEqual([undefined, "#b3261e"]);
   });
 
   it("draws a badge last from the records written last", async () => {

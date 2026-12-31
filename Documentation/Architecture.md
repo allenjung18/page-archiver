@@ -946,14 +946,18 @@ sends it itself; the stored address fills the field only while it is empty, and 
 was set is said under the form, apart from a save's message. The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
 or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
 `page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
-(`markSeen`). `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
+(`markSeen`). Of a save's warnings it shows only their number, and the words of those that name a file or folder left on the
+disk (`leftOnDisk`, which knows them by the library's wording), with control characters replaced. `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
 save of the tab, then a failure not yet shown, then the page's own record, then `•` for
 other news: `✓` and `↓` are only drawn for the page in the tab. The badge is drawn again when a tab
 closes and when its address changes, with or without a load (`tabs.onRemoved`, `tabs.onUpdated`;
 the host permissions give the address, so `tabs` is not asked for). A tab with nothing of its own
 has its badge cleared, not set empty, so it shows the badge of no particular tab. A colour cannot be cleared, so a tab that had
-a mark is given the colour of `!`, which the news shown there later must not fall short of. A closed tab's
-news goes there, a private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts it in place of
+a mark is given the colour of `!`, which the news shown there later must not fall short of. So is a tab whose save ended and
+could not be recorded, which would otherwise stay grey. A closed tab's
+news goes there, a private tab's never. A private tab shows the badge of no tab only until it is drawn: its popup lists
+no news of a normal window, so it is given an empty badge of its own when it is made (`tabs.onCreated`), when the worker
+starts (`recover`), when its address changes and when it loads, which makes Chrome forget what the tab was given. `build.mjs` builds into `dist/unpacked.next` and puts it in place of
 `dist/unpacked` only when every step has passed.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 

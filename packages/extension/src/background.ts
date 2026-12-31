@@ -76,8 +76,12 @@ async function attempt(c: Shell, env: Env, job: Job): Promise<SaveResult> {
 
 async function finish(c: Shell, running: Running, job: Job, result: SaveResult): Promise<void> {
   running.delete(job.key);
-  await putRecord(c, job.key, { ...withLostTags(result, job.tags, job.sent), ...stampOf(job) }).catch(() => c.storage.session.remove(job.key).catch(() => undefined));
-  await refreshBadge(c, job.tab.id);
+  let unrecorded = false;
+  await putRecord(c, job.key, { ...withLostTags(result, job.tags, job.sent), ...stampOf(job) }).catch(() => {
+    unrecorded = true;
+    return c.storage.session.remove(job.key).catch(() => undefined);
+  });
+  await refreshBadge(c, job.tab.id, unrecorded);
   job.port?.disconnect();
 }
 
@@ -144,9 +148,13 @@ export function install(c: Browser, env: Env): (tabId: number, url: string, tags
     if (info.menuItemId === MENU_ID && tab?.id !== undefined) void save(tab.id, tab.url ?? "", [], tab.incognito);
   });
 
-  c.tabs.onRemoved.addListener((tabId) => void ready.then(() => refreshBadge(c, tabId)));
-  c.tabs.onUpdated.addListener((tabId, { url }) => {
-    if (url) void ready.then(() => refreshBadge(c, tabId));
+  const redraw = (tabId: number) => void ready.then(() => refreshBadge(c, tabId));
+  c.tabs.onCreated.addListener(({ id, incognito }) => {
+    if (incognito && id !== undefined) redraw(id);
+  });
+  c.tabs.onRemoved.addListener(redraw);
+  c.tabs.onUpdated.addListener((tabId, { url, status }, tab) => {
+    if (url || (status && tab?.incognito)) redraw(tabId);
   });
 
   c.runtime.onConnect.addListener((port) => {

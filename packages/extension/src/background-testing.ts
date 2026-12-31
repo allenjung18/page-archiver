@@ -25,8 +25,10 @@ export function fakeChrome(tabs: Record<number, string>, session = memoryStore()
     action: { setBadgeText: async (p: { tabId?: number; text?: string }) => void (p.text === undefined ? badges.delete(p.tabId) : badges.set(p.tabId, p.text)), setBadgeBackgroundColor: async (p: { tabId?: number; color: string }) => void colors.set(p.tabId, p.color) },
     storage: { local: memoryStore(), session },
     tabs: {
+      onCreated: on("created"),
       onRemoved: on("removed"),
       onUpdated: on("updated"),
+      query: async () => Object.keys(tabs).map((id) => ({ id: Number(id), ...(privateTabs.includes(Number(id)) ? { incognito: true } : {}) })),
       get: async (id: number) => {
         if (!tabs[id]) throw new Error(`No tab with id: ${id}.`);
         return { id, url: tabs[id], ...(privateTabs.includes(id) ? { incognito: true } : {}) };

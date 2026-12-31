@@ -27,8 +27,8 @@ const BADGE: Record<Badge, { text: string; color?: string }> = {
   none: { text: "" },
 };
 
-async function showBadge(c: Shell, kind: Badge, tabId?: number, marked = false): Promise<void> {
-  const inherit = tabId !== undefined && kind === "none";
+async function showBadge(c: Shell, kind: Badge, tabId?: number, marked = false, hidden = false): Promise<void> {
+  const inherit = tabId !== undefined && kind === "none" && !hidden;
   const { text } = BADGE[kind];
   const { color } = BADGE[inherit && marked ? "failed" : kind];
   const where = tabId === undefined ? {} : { tabId };
@@ -68,7 +68,7 @@ function worst(news: readonly News[]): Badge | undefined {
   return news.length ? "news" : undefined;
 }
 
-async function drawBadge(c: Shell, tabId: number): Promise<void> {
+async function drawBadge(c: Shell, tabId: number, greyed: boolean): Promise<void> {
   const tab = await tabNow(c, tabId);
   const all = await records(c);
   if (!tab) return showBadge(c, worst(await closedNews(c, all, false)) ?? "none");
@@ -77,13 +77,13 @@ async function drawBadge(c: Shell, tabId: number): Promise<void> {
   if (here.some((e) => e.record.kind === "saving")) return showBadge(c, "saving", tabId);
   const others = worst(here.filter((e) => e.key !== own).flatMap(newsOf));
   const page = here.find((e) => e.key === own)?.record.kind;
-  await showBadge(c, others === "failed" ? others : (page ?? others ?? "none"), tabId, here.length > 0);
+  await showBadge(c, others === "failed" ? others : (page ?? others ?? "none"), tabId, greyed || here.length > 0, tab.incognito);
 }
 
 let drawn: Promise<void> = Promise.resolve();
 
-export function refreshBadge(c: Shell, tabId: number): Promise<void> {
-  drawn = drawn.then(() => drawBadge(c, tabId)).catch(() => undefined);
+export function refreshBadge(c: Shell, tabId: number, greyed = false): Promise<void> {
+  drawn = drawn.then(() => drawBadge(c, tabId, greyed)).catch(() => undefined);
   return drawn;
 }
 
@@ -98,7 +98,9 @@ export async function recover(c: Shell): Promise<void> {
     const { url, doubt, ...rest } = record;
     await putRecord(c, key, { ...rest, ...cutOff(url, "Chrome stopped the extension during the save", doubt) });
   }
-  for (const tabId of new Set(all.map((e) => e.tabId))) await refreshBadge(c, tabId);
+  const open = await c.tabs.query({}).catch(() => []);
+  const hidden = open.flatMap((tab) => (tab.incognito && tab.id !== undefined ? [tab.id] : []));
+  for (const tabId of new Set([...all.map((e) => e.tabId), ...hidden])) await refreshBadge(c, tabId);
 }
 
 export async function prune(c: Shell): Promise<void> {

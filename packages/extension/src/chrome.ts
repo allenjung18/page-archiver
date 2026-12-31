@@ -55,8 +55,9 @@ export interface Port {
 }
 
 export interface TabEvents {
+  onCreated: Event<(tab: Tab) => void>;
   onRemoved: Event<(tabId: number) => void>;
-  onUpdated: Event<(tabId: number, change: { url?: string }) => void>;
+  onUpdated: Event<(tabId: number, change: { url?: string; status?: string }, tab?: Tab) => void>;
 }
 
 export type Browser = Chrome & { tabs: TabEvents };
