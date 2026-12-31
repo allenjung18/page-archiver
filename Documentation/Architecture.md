@@ -162,7 +162,9 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    30 seconds); past either, the picture is dropped with `STALLED`. Switching back has the
    limit too and is given up without a warning. `withSecretsCleared` shares those frames, checks and
    deadlines (`withMasks`) but runs `clearSecretValues` (`values.ts`), which takes the `value` attribute
-   off those fields, file inputs too, and the child nodes out of a `<textarea>`, and puts back each one the page has
+   off those fields, file inputs too, and the child nodes out of a `<textarea>` and out of the
+   `<selectedcontent>` of a secret `<select>`, where Chromium copies the chosen option, and puts
+   back each one the page has
    not filled since; a field whose markup holds a value at the check drops the MHTML copy with
    `UNCLEARED`. Then the reader copy, `extractReader` +
    `renderReader` (`extras/reader.ts`, Mozilla Readability over the finished archive, so its
@@ -542,13 +544,16 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 
 A file that holds a page of the library server is refused before anything is written: `refuseServerFile` (`server-page.ts`) looks
 at the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, and decodes each `data:` URI in their
-attributes and stylesheets, and one inside that. A `data:` document in a frame or an `<object>` is gone by then: the
+attributes and stylesheets, and one inside that, also when its quotes are written as character references
+(`&quot;`), up to four deep. A `data:` document in a frame or an `<object>` is gone by then: the
 sanitizer has taken it out.
 
-`dropLinkCredentials` (`page-url.ts`) reads a URL attribute as a browser does, without tabs and line breaks, and takes out
+`dropLinkCredentials` (`page-url.ts`) reads a URL attribute, and `data-src`, `data-href` and `data-url`, as a browser does,
+without tabs and line breaks, and takes out
 every user name and password of the page's host. In any other attribute `dropTextCredentials` leaves what looks like a
 sentence: words between the `https:` and the `@` with white space in them, no `name:password` and no path or query after the host
-(`isLoginInText`). `dropCssCredentials` reads each URL in a stylesheet
+(`isLoginInText`). A host name with a port and any punctuation before the white space, such as
+`a.test:8080" or`, reads as a sentence too. `dropCssCredentials` reads each URL in a stylesheet
 with its escapes undone, and writes it anew only when it took a user name or password out.
 
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of

@@ -170,8 +170,9 @@ What the serializer freezes from the live page, not the HTML source:
   away again, is not caught. None of this covers text the page itself, by script or by style, copies out of a
   field into the page. The MHTML copy is the browser's own serialization of the page's markup,
   so what was typed in a field is in it only where the page's script copied it into the markup. While it is made, the
-  `value` attribute of every field the rule above matches, and the text inside such a
-  `<textarea>`, are taken out of the page, in every frame and open shadow tree, and put back
+  `value` attribute of every field the rule above matches, the text inside such a
+  `<textarea>`, and the copy of the chosen option that such a `<select>` shows (`<selectedcontent>`),
+  are taken out of the page, in every frame and open shadow tree, and put back
   afterwards where the page has not filled them again, also when the copy fails; a card number counts here when the markup holds
   it, whatever the field shows. What was typed stays in the field and no input or change event
   fires, but a field nobody typed in is empty for that moment, and the page's script can notice.
@@ -265,10 +266,11 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   keep, and do not print it. `save` also refuses a page that ends on such a URL, on the
   `pa serve` of the default port, or on the page of one on any port that holds its write token, and one that holds such a page in a
   frame; one that shows it in an `<object>`, an `<embed>` or a `<frame>` is saved without an MHTML copy. `import`
-  refuses a file that holds such a page, in a frame or a `data:` URI too; a `data:` page that a frame or an `<object>` shows is taken out.
+  refuses a file that holds such a page, in a frame, a `data:` URI or one inside another too; a `data:` page that a frame or an `<object>` shows is taken out.
   For a file saved from a URL with a user name or password, give `import` the URL without them (`--url`).
   `import` also takes a user name or password out of the http and https URLs of the page's own host in the file, links and text, share links that hold one included,
-  and in links and CSS also when a tab or a line break splits the URL, which a browser reads past;
+  and in links (`data-src`, `data-href` and `data-url` count as links) and CSS
+  also when a tab or a line break splits the URL, which a browser reads past;
   one written in another way (on its own, encoded twice, or without `http:` anywhere but in a
   link, a `srcset` or a URL in CSS) stays, and so does one in text that reads as a sentence. A page imported by an earlier version
   can still hold one: delete that page, then import its file again.
