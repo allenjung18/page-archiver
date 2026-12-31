@@ -298,6 +298,34 @@ describe("folders left out when an open builds the index", () => {
     expect(warned().slice(first.length)).toEqual([[expect.stringMatching(repaired ? /^1 folder was left out / : /^2 folders were left out /)]]);
   });
 
+  it.each([
+    ["delete", []],
+    ["wal", [2]],
+  ])("are read so that another process cannot store its own count unseen, with journal mode %s", (mode, kept) => {
+    const left = lib.pathOf(lib.search("zanzibarite")[0]!, META_FILE);
+    writeFileSync(left, "{");
+    builtByAProcessThatDied();
+    rmSync(dirname(left), { recursive: true });
+    const other = new Database(join(lib.root, DB_FILE), { timeout: 0 });
+    other.pragma(`journal_mode = ${mode}`);
+    const stored: number[] = [];
+    const { pragma } = Database.prototype;
+    vi.spyOn(Database.prototype, "pragma").mockImplementation(function (this: Database.Database, source, options) {
+      if (source === "main.data_version" && !stored.length) {
+        try {
+          stored.push(other.prepare("UPDATE pages_left_out SET folders = 2").run().changes);
+        } catch {
+          stored.push(0);
+        }
+      }
+      return pragma.call(this, source, options);
+    });
+    reopen();
+    expect(stored).toEqual([kept.length]);
+    expect(other.prepare("SELECT folders FROM pages_left_out").pluck().all()).toEqual(kept);
+    other.close();
+  });
+
   it("are not mixed up with a page that is deleted, or a save that starts, ends or fails, while they are counted", () => {
     const left = lib.search("zanzibarite")[0]!;
     const folder = dirname(lib.pathOf(left, META_FILE));
