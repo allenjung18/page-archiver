@@ -282,7 +282,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
     else if (name === "import") at.remove();
     else if (name === "font-face") faces.push(at);
   });
-  await keepLoadedFonts(faces, sheetUrl, ctx);
+  if (faces.length) await keepLoadedFonts(faces, sheetUrl, ctx);
 
   const chain = [...stack, sheetUrl];
   for (const at of imports) {
