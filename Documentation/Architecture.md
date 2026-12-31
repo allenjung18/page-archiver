@@ -58,7 +58,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    has been silent for `FRAME_DEADLINE_MS`; then it is fetched again. So is one whose request failed after its
    response began (`requestfailed`). A body is asked for only once its request has finished (`trackEnds`): asked for
    earlier, one that then breaks off would make the browser request it once more, past `refusal`. When that
-   fetch fails too, the last response for the same URL that had loaded whole is used (`Lookup.earlier`). A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
+   fetch fails too, the last response for the same URL that had loaded whole is used (`Lookup.earlier`), and so it is when that fetch
+   passes a size limit, when the broken-off response had said it would, and when the fetch brings an HTML page where a file was wanted (`Resource.earlier`). A lookup is a `hit`, a `miss`, or `unusable` (`Lookup`).
 3. **Load and settle.** `page.goto(…, { waitUntil: "load" })` (60 s default, `timeoutMs`), then
    `settle` (`settle.ts`): wait for the network to be idle (`IDLE_QUIET_MS` 500 ms with nothing
    in flight, each wait capped at `IDLE_CAP_MS` 15 s; `trackNetwork`), an optional `waitFor`
@@ -96,7 +97,9 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    snapshot, with the marking of its own frames, takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
    A child frame whose own HTML broke off is kept as far as it came, with a warning: `documentBreaks` (`recorder.ts`) looks up
    the response its document came from, by the address the snapshot read with it, and is asked as step 7 ends, so a break
-   while the archive is made counts too. One the page stopped (`ERR_ABORTED`) or the browser refused to show (`ERR_BLOCKED…`) does not.
+   while the archive is made counts too. One the page stopped (`ERR_ABORTED`) or the browser refused to show (`ERR_BLOCKED…`) does not. An answer that leaves the document in place (204, 205) is passed over.
+   A warning names a frame by `frameName` (`frames.ts`): a `data:` address, which can hold what somebody typed, is cut at its comma. So is the
+   address of a `data:` stylesheet or video in a warning.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
    a miss (or an unusable recording that can be fetched again) is fetched by `fetchForPage` (the
    `fallback` in `buildArchive`) with one of the two clients of `pageRequests` (`page-requests.ts`):
@@ -168,7 +171,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    MHTML copy, the screenshot and the PDF: a page that navigated or reloaded has lost it, and the
    copy is dropped. So is the copy of a page that does not answer within `FRAME_DEADLINE_MS` (5 s), with `STALLED`. A page that
    only changes its address (`history.pushState`) keeps it. `holdFrames` marks each child frame the same way and, once the
-   copies are made, asks those that navigated: one that lost its mark and takes up room on the page (more than one pixel each way, hidden or off screen too) is a
+   copies are made, asks those that navigated: one that lost its mark and takes up room on the page (more than one pixel each way; off screen or `visibility: hidden` too, but not `display: none`) is a
    warning and the copies stay, since an advert or a widget may do that on its own.
 9. **Write.** `openOutput` (`output.ts`) looks at an `outDir` before the browser starts, refuses an
    HTTP error over an earlier save once `takeSnapshot` has read the status of the page it took (the first
@@ -300,7 +303,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   becomes `"data:"` and a comment with its URL. Any other string is kept as written: a custom
   property holds font names and `content` text as often as images, a fallback or an `if()` branch
   may never be the value, and only the browser's fetch tells them apart. `capture()` (the CLI and the server) passes `fetched` from the recorder (a 2xx
-  response) and `requested` from it too (any response). The extension passes `fetched` from each
+  response, but not one that broke off with no whole one before it) and `requested` from it too (any response). The extension passes `fetched` from each
   frame's resource timing entries, which hold an HTTP error too (its own fetch of one then fails
   and sets it aside); that buffer keeps 250 entries unless a page enlarges it, and a page can
   clear it, so on a page past 250 resources an image loaded after it filled is not seen and its
@@ -343,6 +346,7 @@ element that was not in that place as the clone was made, or one tree ends befor
 - **An HTML page is no image, font or stylesheet.** `getFile` (`inline/file.ts`) sets one aside, with the
   warning of a file that could not be fetched, wherever such a file is inlined, so a page
   on 127.0.0.1 cannot bring a page of the library server, write token included, into its archive.
+  Where the same file had loaded whole earlier, that answer is used in its place (`getAnswer`).
   `isHtmlPage` (`inline/datauri.ts`) goes by how the body begins (a doctype or a common tag of HTML, those in
   `PAGE_START` and `FRAGMENT_START`, after white space,
   comments and an XML declaration), never by the declared type: an image, a font or a stylesheet
