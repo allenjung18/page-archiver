@@ -399,7 +399,9 @@ search (hits highlighted in a snippet), narrow by site, tag and capture date, or
 version. Choosing a page shows it with an **Original / Reader** toggle, its tags (add and
 remove), **Re-capture** (saves the URL again as the page's next version) and **Delete**
 (removes that capture's folder, after a confirmation; in a year or month folder that is a link, the
-one behind the link, unless that is on another disk or in another library). Its dates, and From and To, are days in
+one behind the link, unless that is on another disk or in another library; while a year, month or
+page folder is a link that leads nowhere, a page whose folder is not found is not deleted: connect
+the disk, or repair or remove the link). Its dates, and From and To, are days in
 your own time zone; the date written inside a reader copy is the UTC day. Links to other pages
 do not open inside a saved copy: clicking one loads the copy again, with a note, and one meant
 for a new tab or the whole window does nothing. Links within the page work when the site wrote
