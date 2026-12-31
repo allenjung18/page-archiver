@@ -42,7 +42,7 @@ The library's tests are split by what they exercise (`packages/library/src/`): `
 `reindex.test.ts` (reindex, the count of folders a build left out, the index file, another process's write lock), `rebuild.test.ts` (what others
 do while an index is built, and a rebuild that is cut short), `versions.test.ts`
 (versions, save, `importHtml`), `deletes.test.ts` (remove, also over a broken or replaced index),
-`killed-delete.test.ts` (deletes that were cut off), `way-out.test.ts` (the repair a refused delete or
+`killed-delete.test.ts` (deletes that were cut off), `marks-left.test.ts` (saves whose marks cannot be erased), `way-out.test.ts` (the repair a refused delete or
 a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, and their marks),
 `listed-after-cut-off.test.ts` (the tags and version of a page listed after its save was cut off),
 `erased.test.ts` (what a delete leaves in the bytes of the index),
@@ -186,7 +186,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   in three time zones, links in a saved copy, the archive route's CSP header byte for byte, and a planted
   script that must not run), `reader-actions.spec.ts` (tags, delete, re-capture, and re-capture of a page
   that now answers 500 or cannot be reached, against a loopback page the test controls) and
-  `reader-errors.spec.ts` (late and failed replies, and pages that are gone).
+  `reader-errors.spec.ts` (late and failed replies, and pages that are gone),
+  `reader-refused-copy.spec.ts` (the message in place of a copy the server refuses).
 - **`extension.spec.ts`**: the built extension in a throwaway profile (`extension.ts`): the
   popup saves a fixture into a test library through `pa serve`, and with no server the download
   fallback's `archive.html` passes the offline assertion; a page whose text only the tab holds

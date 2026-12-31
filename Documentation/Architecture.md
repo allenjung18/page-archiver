@@ -199,8 +199,8 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    made beside the file); a file is kept by one when it, or a link on the way to it, is the index or lies in a page's folder.
    An `outDir` that a link leads out of a library is kept in the same way (`keeperOf`). A `YYYY/MM/name` folder whose
    `meta.json` reads as a capture's is kept without any other sign of a library, whatever its name ends in; only one
-   with its page's id at the end of its name also makes the folder above it a library. `libraryAround` says which of the two
-   it found, and the CLI words the refusal by that. The CLI also passes its check of an `outFile` in as `CaptureOptions.checkOutFile`:
+   with its page's id at the end of its name also makes the folder above it a library. `libraryAround` and `libraryKeeping` say which of the two
+   they found (`keeperNamed`), and the CLI words the refusal of `-d` and of `-o` by that. The CLI also passes its check of an `outFile` in as `CaptureOptions.checkOutFile`:
    `writeWhole` asks it before it makes anything, and again, for the path given and for the file it leads to, once the
    temporary file is whole, right before the rename.
 
@@ -796,7 +796,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   a listed page with the same URL and `sha256` or `sourceSha256` (`listSaved`, `listedTwin`). Such a page counts as the kept copy only if its folder is in place and holds `archive.html` and every file of the new folder, except hidden and temporary ones: a file `meta.json` gives a size for has that size, none of the kinds a save writes is empty (`holdsFile`), and a file of any other name is the same in both, byte for byte. The URL and the hash are also checked in the `meta.json` of that folder, which must be one that a reindex lists (`readListableMeta`). If none counts, the new folder is listed as a page of its own, so the only screenshot, PDF or MHTML copy of a page is never erased; if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
-  error says so if that fails, or, when that page's `meta.json` holds the tags and only the index lacks them, `tags saved, but not indexed (...)` (`whyUntagged`). The error stays the same when the save's own marks cannot be erased after it. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
+  error says so if that fails, or, when that page's `meta.json` holds the tags and only the index lacks them, `tags saved, but not indexed (...)` (`whyUntagged`). The error stays the same when the save's own marks cannot be erased after it. When they cannot be erased after a save that is listed, the save has succeeded: a warning (the server's 201 and the CLI's exit status 0 stay) says that the page is in the list, names what is left (`endSave`) and says that a reindex erases it; `importFile`, which returns only the page, prints it. A reindex that cannot erase it either says whether its page is in the list. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
   then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read or names another page, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
   later, by settling its `.saving-` file, goes the same way, with what the `.json` file holds: tags changed since on the version before it, or on the page itself, are kept as they were changed. It takes the tags of the version just before it, or of the one it began from if that is dated later; only while its process still runs does it take those of the latest one, as that process would (`fromLatest`).
   Unless it takes the latest one's, it takes those of the one it began from when both were captured in the same millisecond, whichever of the two is numbered first; a save listed by its own process
@@ -833,7 +833,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   next open (unless another process is using the index), by an open library that opens the index
   again, before each save or import, or by reindex: `.deleted-*` is erased, once the row of its page is gone
   if that page has no folder; `.deleting-*` is indexed if the index has lost it and then, once that is
-  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. The erased page leaves the index first, if that still has it, as when the process was killed before the commit; then the kept copy takes the tags it lacks (`passTagsOn`, with a `.tagging-` file as for `tag`), and only then is the old folder erased. One that cannot be put back,
+  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. The erased page leaves the index first, if that still has it, as when the process was killed before the commit; then the kept copy takes the tags it lacks (`passTagsOn`, with a `.tagging-` file as for `tag`), and only then is the old folder erased. When the tags cannot be written, the old folder is kept, and the reason names both folders, the cause and what to do (`yieldTo`): put the cause right, or move the old folder out of the library if its tags can go, then reindex. One that cannot be put back,
   or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
   the cause is fixed.
 
@@ -859,7 +859,8 @@ served under `UI_CSP`. Archives are served by `archiveResponse` (`serve-archive.
 `ARCHIVE_HEADERS` (`ARCHIVE_CSP`, `nosniff`, `no-referrer`, `no-store`) at
 `/archive/<id>/original|reader` (`VIEWS`), and the UI shows them only in an
 `<iframe sandbox="">` (`Copy`, `ui/src/Viewer.tsx`), loaded again when a clicked link has taken the
-frame away. `App` (`ui/src/App.tsx`) holds the query and the open page. The hooks are in files of
+frame away. `Copy` asks the server for the copy before each load (`mayShow`, `ui/src/api.ts`) and makes the frame only when the answer is a good one; for any other it shows the
+server's words as an alert outside the frame, with a button to try again. Only the status of that answer decides, so nothing in a saved page can bring the message up. `App` (`ui/src/App.tsx`) holds the query and the open page. The hooks are in files of
 their own names beside it: `useList` reads the list, `useFilters` reads the sites and tags to choose
 from, and `useJobs` keeps the running job of each page, so a reply that comes after another page was
 opened refreshes the list and leaves the open page alone. One `Viewer` stays for all versions of a
