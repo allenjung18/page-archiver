@@ -130,6 +130,27 @@ describe("a delete in a library with linked folders", () => {
     expect(() => lib.remove(page.id)).toThrow(failure("delete-elsewhere", `${page.dir} is in another library, through a link`));
   });
 
+  it("is refused when the way to the other library goes up from a linked folder", () => {
+    const root = join(tmp, "other");
+    linkTo(join(root, "2026"), "2026");
+    openLibrary(root).close();
+    mkdirSync(join(root, "attic"));
+    symlinkSync("other/attic", join(tmp, "near"));
+    unlinkSync(join(lib.root, "2026"));
+    symlinkSync("../near/../2026", join(lib.root, "2026"));
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-elsewhere", `${page.dir} is in another library, through a link`));
+  });
+
+  it("works when the link goes up from another link of the library", () => {
+    linkTo(join(tmp, "disk/2026"), "2026");
+    mkdirSync(join(tmp, "disk/attic"));
+    symlinkSync("../disk/attic", join(lib.root, "near"));
+    unlinkSync(join(lib.root, "2026"));
+    symlinkSync("near/../2026", join(lib.root, "2026"));
+    lib.remove(page.id);
+    expect(isListed()).toBe(false);
+  });
+
   it("works when the link leads to a folder of another library that is not one of its months", () => {
     const root = join(tmp, "other");
     linkTo(join(root, "attic/05"), "2026/05");

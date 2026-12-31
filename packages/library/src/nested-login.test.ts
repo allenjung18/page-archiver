@@ -35,6 +35,11 @@ describe("a login inside another address", () => {
     ["longer than any limit", `${OLD}https://reader:${"s3cret".repeat(20_000)}@blog.example/`, `${OLD}https://blog.example/`],
     ["after a site in a text", `${OLD}?t=https://b.example%20https%3A%2F%2Freader%3As3cret%40c.example`, `${OLD}?t=https://b.example%20https%3A%2F%2Fc.example`],
     ["that shows once another is out", `${OLD}https:x@//reader:s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with an apostrophe in a dotted user name", `${OLD}https://sean.o'brien:s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with an e-mail address with a + as user name", `${OLD}https://first.last+tag%40mail.example:s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with an encoded e-mail address with a + as user name", `${OLD}?u=https%3A%2F%2Ffirst.last+tag%40mail.example%3As3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
+    ["with a dotted user name and a password in a path that reads as a field", `${OLD}https://first.last:12&b=s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["behind more logins than are taken out one by one", `https://site.example/https:${"x@//".repeat(20)}s3cret@blog.example/`, "https://site.example/"],
     ["twice", `${OLD}https://a:s3cret@b.example/https://c:s3cret@d.example/`, `${OLD}https://b.example/https://d.example/`],
   ])("is taken out: %s", (_, url, listed) => {
     expect(listedUrl(url)).toBe(listed);
@@ -72,6 +77,16 @@ describe("a login inside another address", () => {
     "https://site.example/?text=https://b.example:%20@name",
     "https://site.example/?text=https://b.example:8080%20by%20@name",
     "https://site.example/?text=https://b.example|@name",
+    "https://site.example/?text=https://b.example%20at%2010:30%20by%20@name",
+    "https://site.example/?state=%7B%22next%22%3A%22https%3A%2F%2Fb.example%22%2C%22to%22%3A%22me%40c.example%22%2C%22cc%22%3A%22you%40c.example%22%7D",
+    "https://site.example/?text=https://b.example%20by%20@name%20at%2010:30%20with%20@other",
+    "https://site.example/?text=https://b.example%20by%20@name:%20with%20@other",
+    "https://site.example/?text=https://b.example%20by%20@name:next",
+    "https://site.example/?q='https://b.example'+@name",
+    "https://site.example/?body=%3Chttps%3A%2F%2Fwiki%3E%20cc%3A%20me%40c.example",
+    "https://site.example/?state=%7B%22next%22%3A%22https%3A%2F%2Fb.example%22%2C%22email%22%3A%22me%40c.example%22%7D",
+    "https://site.example/?state={%22next%22:%22http://localhost:3000%22,%22email%22:%22me@c.example%22}",
+    "https://site.example/?state=%7B%22next%22%3A%22https%3A%2F%2Fwiki%22%2C%22email%22%3A%22me%40c.example%22%7D",
     "https://site.example/?html=%3Ca%20href%3D%22https%3A%2F%2Fb.example%22%3E%40name",
     "https://site.example/?q=why+https:+by+@name",
   ])("leaves any other address with an @ as it is: %s", (url) => {

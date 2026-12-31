@@ -643,7 +643,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   row and the page is listed. So is one with a login in an address inside it, written or percent-encoded, or before any scheme (`hidesLogin`, `nested-login.ts`).
   A `url` with such a login inside it is listed, and compared with other pages' (`urlKey`), without that login (`listedUrl`); a re-capture asks for the one in `meta.json` (`savedFrom`, `packages/server/src/api.ts`).
   A login with no scheme inside another address (`https://archive.example/name:password@site.example/`) looks like any path and stays. `meta.json` is not changed.
-  An `@` after a site and a blank or a slash (`https://site.example by: @name`), or in the next field of a query, is no login; `first.last:12+34@` can be read both ways, and is taken for one.
+  An `@` after a site and a blank or a slash (`https://site.example by: @name`), after the quote that ends an address, or in the next field of a query, is no login; `first.last:12+34@` can be read both ways, and is taken for one.
+  So can a site, a `+` or an encoded slash, and a later `:` before the `@` (`https://site.example+at+10:30+@name`). An address with more than ten logins one behind the other is listed as its site alone.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
   and row writes in `schema.ts`; its version in `shape.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)
