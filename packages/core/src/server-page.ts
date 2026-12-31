@@ -44,7 +44,7 @@ function namesToken(markup: string, rounds = 5): boolean {
   return decoded !== markup && namesToken(decoded, rounds - 1);
 }
 
-const mayHoldMeta = (markup: string) => HOLDS_NAMES.test(markup) && namesToken(markup.replace(AMPERSAND, ""));
+const mayHoldMeta = (markup: string) => HOLDS_NAMES.test(markup) && namesToken(markup.replace(/[\t\n\r]/g, "").replace(AMPERSAND, ""));
 
 function markupHolds(markup: string, search: Search, levels: number): boolean {
   if (!mayHoldMeta(markup) && !(levels && markup.includes("%") && mayHoldMeta(percentDecoded(markup)))) return false;
@@ -102,7 +102,7 @@ function addressHolds(written: string, search: Search, levels: number): boolean 
 }
 
 function wholeAddressHolds(text: string, search: Search, levels: number): boolean {
-  const read = percentDecoded(unescapeCss(text)).replaceAll("\0", "").replace(/[\t\n\r]/g, "");
+  const read = percentDecoded(unescapeCss(text).replace(/[\t\n\r]/g, "")).replaceAll("\0", "").replace(/[\t\n\r]/g, "");
   if (!mayBeJapanese(read) && !namesToken(read.replace(AMPERSAND, ""))) return false;
   const inCss = [...urlTokens(text), ...imageSetStrings(text)].map((ref) => unescapeCss(ref.raw));
   return [text, ...text.split(/\s+/), ...inCss].some((address) => addressHolds(address, search, levels));

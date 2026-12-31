@@ -9,20 +9,29 @@ export const parseDocument = (source: string): Document => parse(source);
 
 export function parseWithin(source: string, onTag: (open: number) => void): Document {
   let open = 0;
-  const countIfNoneOpened = (read: () => void) => {
-    const before = open;
+  let moves = 0;
+  const countIfNoneMoved = (read: () => void) => {
+    const before = moves;
     read();
-    if (open === before) onTag(open);
+    if (moves === before) onTag(open);
   };
   class CountingParser extends Parser<DefaultTreeAdapterMap> {
     override onStartTag(token: Token.TagToken): void {
-      countIfNoneOpened(() => super.onStartTag(token));
+      countIfNoneMoved(() => super.onStartTag(token));
     }
     override onEndTag(token: Token.TagToken): void {
-      countIfNoneOpened(() => super.onEndTag(token));
+      countIfNoneMoved(() => super.onEndTag(token));
     }
   }
-  return CountingParser.parse<DefaultTreeAdapterMap>(source, { treeAdapter: { ...ta, onItemPush: () => onTag(++open), onItemPop: () => void open-- } });
+  const onItemPush = () => {
+    moves++;
+    onTag(++open);
+  };
+  const onItemPop = () => {
+    moves++;
+    open--;
+  };
+  return CountingParser.parse<DefaultTreeAdapterMap>(source, { treeAdapter: { ...ta, onItemPush, onItemPop } });
 }
 
 export function isDeeperThan(root: ParentNode, levels: number): boolean {

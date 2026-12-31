@@ -48,6 +48,7 @@ it.each([
   ["10 pages in base64 that name the token, each 1,900 levels deep", Array.from({ length: 10 }, (_, i) => inBase64(`<meta name="pa-token" content="${i}">${deep(1900)}`)).join(""), "base64"],
   ["10 frames side by side, each 1,900 levels deep", side(10, deep(1900)), "<iframe"],
   ["40,000 closed paragraphs as deep as a browser nests them", deep(505) + "<p>a</p>".repeat(40_000), "<p>a</p>"],
+  ["40,000 paragraphs with no end tag as deep as a browser nests them", deep(505) + "<p>a".repeat(40_000), "<p>a</p>"],
 ])("imports a page of %s", (_, html, kept) => {
   expect(load(html).html).toContain(kept);
 }, 30_000);

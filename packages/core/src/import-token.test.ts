@@ -106,6 +106,8 @@ it.each([
   ["in a url() whose page says data: inside the tag of the token", page(`<style>p{b:url("/a.png");c:url("data:text/html;x=<,${encoded(TAG_SAYS_DATA)}")}</style>`)],
   ["in an image-set() whose page says data: inside the tag of the token", page(`<style>p{b:image-set("data:text/html,${encoded(TAG_SAYS_DATA)}" 1x)}</style>`)],
   ["in a link whose page says data: inside the tag of the token, its name cut by a tab", typed("x=y", TAG_SAYS_DATA.replace("pa-token", "pa-\ttoken"))],
+  ["in a link whose page says data: inside the tag of the token, its name in an escape cut by a tab", typed("x=y", TAG_SAYS_DATA.replace("pa-token", "pa%2\tDtoken"))],
+  ["in a link of a link, whose page says data: inside the tag of the token, its name cut by an encoded line break", typed("x=<", typed("x=<", TAG_SAYS_DATA.replace("pa-token", "pa-%0Atoken")))],
   ["in a link whose page in UTF-16 says data: inside the tag of the token", page(`<a href="data:text/html;charset=utf-16le,${escaped(utf16(TAG_SAYS_DATA.replace("data:,", "慤慴ⰺ")))}">x</a>`)],
   ["in a url() whose page says data: inside the tag of the token, its name in CSS escapes", page(`<style>p{b:url("data:text/html,${encoded(TAG_SAYS_DATA).replace("pa-token", "\\70 a-token")}")}</style>`)],
   ["in a url() whose page says data: inside the tag of the token, its name cut by an escaped line break", page(`<style>p{b:url("data:text/html,${encoded(TAG_SAYS_DATA).replace("pa-token", "pa-\\\ntoken")}")}</style>`)],
