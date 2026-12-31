@@ -115,11 +115,10 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       if (!entry) return { kind: "miss", url };
       const found = await read(url, entry);
       if (found.kind !== "unusable") return found;
-      const earlier = async () => {
-        const whole = lastWhole(entries.get(resourceKey(url)));
-        return whole && read(url, whole);
-      };
-      return { ...found, earlier };
+      const whole = () => lastWhole(entries.get(resourceKey(url)));
+      if (!found.refetch && [undefined, entry].includes(whole())) return found;
+      const readKept = async (kept?: Entry) => kept && read(url, kept);
+      return { ...found, earlier: () => readKept(whole()) };
     },
     urls: () => [...entries.keys()],
     has(url) {
