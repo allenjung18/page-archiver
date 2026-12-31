@@ -678,7 +678,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   FTS5's own `secure-delete`, without which they keep the words of a deleted row and only mark them. `clearOnce` cleans
   an index that lacks that option (`optimize`, `VACUUM`), then sets it, so the option also says that the file is clean. These are several transactions, so the option
   is not set when `data_version` shows that another process wrote in between. It runs after a rebuild,
-  on open without waiting for a lock, and before a delete; when the index is busy or the disk is full it is left for the next
+  on open without waiting for a lock, and before a delete; when the index is busy, the disk is full or another program writes to the index in between, it is left for the next
   of these, and a delete or a rebuild warns; a delete that finds the index busy fails there, since it needs the same lock.
   `emptyLog` empties a write-ahead log after a delete, a tag change and a rebuild, on open and before a save. A `VACUUM` at each delete would
   clear what Review.md 96 names, but keeps every reader out while it writes the whole file.
