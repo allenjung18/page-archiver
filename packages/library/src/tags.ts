@@ -61,7 +61,7 @@ export function whyUntagged(run: Index["run"], root: string, id: string, tags: r
   if (err instanceof LibraryError && err.kind === "tags-unlisted") return err;
   const look = (db: Database.Database): unknown => {
     const page = findPage(db, id);
-    const lacksOne = (held: readonly string[]) => normalizeTags(tags).some((t) => !held.includes(t));
+    const lacksOne = (held: readonly string[]) => tags.some((t) => !held.includes(t));
     if (lacksOne(heldMeta(root, page).tags)) return err;
     return lacksOne(page.tags) ? unlisted(err) : undefined;
   };

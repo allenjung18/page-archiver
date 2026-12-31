@@ -350,7 +350,7 @@ describe("an error that leaves something to do", () => {
     "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
     "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
     "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder it cannot read, for you to repair, and drops the page from the list if its folder is gone" },
-    "page-misplaced": { status: 409, answer: "the page cannot be opened: the list has the wrong folder for it; run pa reindex, then open the page again" },
+    "page-misplaced": { status: 409, answer: "the page cannot be opened: the list has the wrong folder for it; run pa reindex, which names a folder it cannot read, for you to repair, then open the page again" },
     "delete-unreadable": { status: 409, answer: `the page was not deleted: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMED})` },
     "delete-saving": { status: 409, answer: `the page was not deleted: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMED})` },
     "delete-many": { status: 409, answer: "the page was not deleted: more than one folder holds it; move all but one out of the library, then delete the page again (the output of pa serve names the folders)" },

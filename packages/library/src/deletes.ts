@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARCHIVE_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
+import { ARCHIVE_FILE, META_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags, type Index } from "./db.ts";
 import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
@@ -166,10 +166,11 @@ export function settleDeletes(db: Database.Database, root: string): Skipped[] {
   if (![...listMarked(root, "deleting"), ...listMarked(root, "deleted")].length) return [];
   const failed: Skipped[] = [];
   const attempt = (name: string, run: () => void) => {
+    const locked = db.inTransaction;
     try {
       run();
     } catch (err) {
-      if (isIndexFault(err)) throw err;
+      if (isIndexFault(err) || (locked && !db.inTransaction)) throw err;
       failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
     }
   };
@@ -187,28 +188,35 @@ export function settleDeletes(db: Database.Database, root: string): Skipped[] {
   return failed;
 }
 
-function holdsListed(root: string, row: { id: string; dir: string }, files: readonly string[] = []): boolean {
+function holdsListed(root: string, row: { id: string; dir: string }, from?: string, isSame: (held: PageMeta) => boolean = () => true): boolean {
   try {
     if (!isCaptureDir(row.dir)) return false;
-    const { id, bytes } = readMeta(root, row.dir);
-    return id === row.id && [ARCHIVE_FILE, ...files].every((name) => holdsFile(root, row.dir, name, bytes));
+    const held = readMeta(root, row.dir);
+    return held.id === row.id && isSame(held) && [ARCHIVE_FILE, ...filesIn(root, from)].every((name) => holdsFile(root, row.dir, name, held.bytes) && !isLost(root, from, row.dir, name));
   } catch {
     return false;
   }
 }
 
-const filesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder).filter((name) => !name.startsWith(".") && !isTempName(name)) : []);
+function filesIn(root: string, dir: string | undefined): string[] {
+  if (dir === undefined || !existsSync(join(root, dir))) return [];
+  return readdirSync(join(root, dir)).filter((name) => !name.startsWith(".") && !isTempName(name));
+}
 
-function sameSource(db: Database.Database, root: string, meta: PageMeta, files: readonly string[]): string | null {
+const isLost = (root: string, from: string | undefined, to: string, name: string): boolean =>
+  from !== undefined && name !== META_FILE && !(name in SIZE_OF) && !readFileSync(join(root, from, name)).equals(readFileSync(join(root, to, name)));
+
+function sameSource(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
   if (!meta.sourceSha256) return null;
   const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND id <> ?").all(urlKey(meta.url), meta.id) as Array<{ id: string; dir: string }>;
-  return rows.find((row) => metaOrNull(root, row.dir)?.sourceSha256 === meta.sourceSha256 && holdsListed(root, row, files))?.id ?? null;
+  const isSame = (held: PageMeta) => urlKey(held.url) === urlKey(meta.url) && held.sourceSha256 === meta.sourceSha256;
+  return rows.find((row) => holdsListed(root, row, dir, isSame))?.id ?? null;
 }
 
 export function listedTwin(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
-  const files = dir === undefined ? [] : filesIn(join(root, dir));
   const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id) as Array<{ id: string; dir: string }>;
-  return rows.find((row) => holdsListed(root, row, files))?.id ?? sameSource(db, root, meta, files);
+  const isSame = (held: PageMeta) => urlKey(held.url) === urlKey(meta.url) && held.sha256 === meta.sha256;
+  return rows.find((row) => holdsListed(root, row, dir, isSame))?.id ?? sameSource(db, root, meta, dir);
 }
 
 function leftBehind(db: Database.Database, root: string, id: string): string[] {

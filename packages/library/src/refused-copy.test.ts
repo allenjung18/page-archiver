@@ -2,8 +2,9 @@ import fs, { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Database from "better-sqlite3";
 import { importHtml, META_FILE } from "@page-archiver/core";
-import { listCaptureFolders, readMeta } from "./layout.ts";
+import { DB_FILE, listCaptureFolders, readMeta } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
 import type { PageRecord } from "./search.ts";
 import { newLibrary, page, removeLibrary, reopened, URL_ } from "./saving.testkit.ts";
@@ -78,6 +79,43 @@ describe("a save that is refused as a copy", () => {
     });
     const refused = await lib.importHtml(page(), { tags: ["own"] }).catch((err: unknown) => err as Error);
     expect(refused).toMatchObject({ id: saved.id, message: `already in the library as ${saved.id}${said}` });
+  });
+
+  it.each([
+    ["has the tag", ["own"], ""],
+    ["lacks the tag", [], "; tagging it failed: database is locked"],
+  ])("says whether the tags are missing, when another process writes and the page %s", async (_, tags, said) => {
+    lib.tag(saved.id, tags);
+    lib.close();
+    lib = openLibrary(root, { busyTimeoutMs: 50 });
+    const other = new Database(join(root, DB_FILE));
+    other.exec("BEGIN IMMEDIATE");
+    try {
+      const refused = await lib.importHtml(page(), { tags: ["own"] }).catch((err: unknown) => err as Error);
+      expect(refused).toMatchObject({ id: saved.id, message: `already in the library as ${saved.id}${said}` });
+    } finally {
+      other.close();
+    }
+  });
+
+  it("does not wait a second time for an index that is locked while the reason is looked up", async () => {
+    const other = new Database(join(root, DB_FILE));
+    failing("writeFileSync", (path) => path.includes(".tagging-"));
+    failing("rmSync", (path) => {
+      if (path.includes(".tagging-") && !other.inTransaction) other.exec("BEGIN EXCLUSIVE");
+      return false;
+    });
+    lib.close();
+    lib = openLibrary(root, { busyTimeoutMs: 6000 });
+    const started = Date.now();
+    try {
+      const refused = await lib.importHtml(page(), { tags: ["own"] }).catch((err: unknown) => err as Error);
+      expect(other.inTransaction).toBe(true);
+      expect(refused).toMatchObject({ message: `already in the library as ${saved.id}; tagging it failed: EIO: i/o error` });
+      expect(Date.now() - started).toBeLessThan(4000);
+    } finally {
+      other.close();
+    }
   });
 
   it("is saved whole when neither its mark nor the index can be changed, and settled later into one page with its tag", async () => {

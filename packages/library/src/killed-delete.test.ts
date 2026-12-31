@@ -328,14 +328,38 @@ describe("a delete that was killed", () => {
       expect(leftovers()).toEqual([]);
     });
 
-    it("keeps both when only the old one has a file", () => {
+    it.each([
+      ["address", { url: "https://blog.example/other" }],
+      ["bytes", { sha256: "0".repeat(64), sourceSha256: undefined }],
+    ])("keeps both when the listed one's own meta.json gives another %s than the index", (_, change) => {
       const page = lib.search("zanzibarite")[0]!;
-      const pdf = lib.pathOf(page, PDF_FILE);
-      saveAgain(page);
-      writeFileSync(join(lib.root, `.deleting-${page.id}-99999`, PDF_FILE), "a print");
+      const file = join(lib.root, saveAgain(page), META_FILE);
+      writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), ...change }));
+      reopen();
+      expect(lib.list({ allVersions: true }).map(({ id }) => id)).toEqual(expect.arrayContaining([again, page.id]));
+      expect(existsSync(join(lib.root, page.dir))).toBe(true);
+    });
+
+    it.each([
+      ["only the old one has a file", PDF_FILE, null],
+      ["a file put in by hand is not the same in the two", "notes.txt", "other notes"],
+    ])("keeps both when %s", (_, name, theirs) => {
+      const page = lib.search("zanzibarite")[0]!;
+      const dir = saveAgain(page);
+      if (theirs) writeFileSync(join(lib.root, dir, name), theirs);
+      writeFileSync(join(lib.root, `.deleting-${page.id}-99999`, name), "the old one's");
       reopen();
       expect(versions().map(({ id }) => id).sort()).toEqual([again, page.id].sort());
-      expect(readFileSync(pdf, "utf8")).toBe("a print");
+      expect(readFileSync(join(lib.root, page.dir, name), "utf8")).toBe("the old one's");
+    });
+
+    it("gives the cause when the index undoes the whole change", () => {
+      saveAgain(lib.search("zanzibarite")[0]!);
+      lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ROLLBACK, 'no room'); END");
+      expect(() => lib.reindex()).toThrow("no room");
+      lib.db.exec("DROP TRIGGER no_tags");
+      expect(lib.reindex().skipped).toEqual([]);
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
     });
 
     it.each(["ABORT", "ROLLBACK"])("loses no tag when the index refuses the tags at first: %s", (how) => {

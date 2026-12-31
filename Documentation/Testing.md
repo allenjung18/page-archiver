@@ -45,7 +45,10 @@ do while an index is built, and a rebuild that is cut short), `versions.test.ts`
 `killed-delete.test.ts` (deletes that were cut off), `way-out.test.ts` (the repair a refused delete or
 a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, and their marks),
 `listed-after-cut-off.test.ts` (the tags and version of a page listed after its save was cut off),
-`saves.test.ts` (a save that cannot be written, and one page saved twice) and `db.test.ts`. What
+`saves.test.ts` (a save that cannot be written, and one page saved twice), `refused-copy.test.ts` (what
+a save refused as a copy says and leaves), `damaged-while-settling.test.ts` (an index that is damaged or
+moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page)
+and `db.test.ts`. What
 they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.
 
 `in-use.test.ts` (`packages/server/src/`) holds the index's write lock from a second connection while
@@ -147,7 +150,7 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   a command that has to build the index says on stderr what it left out, and its `--json` stays JSON.
 - **`cli-output.spec.ts`**: what `pa` prints: no control character from a page's title, site, text or
   tags, or in a warning or an error, and `--json` as it was; a filtered `pa list` with no match and an empty
-  library; `pa open --reader` with no reader copy and `pa reindex` that skips a folder exit 1; `pa serve`
+  library; `pa open --reader` with no reader copy and `pa reindex` that skips a folder exit 1; `pa open` refuses a page listed under another page's folder; `pa serve`
   ends when the library cannot be listed; `pa save` refuses the page of a server on any port.
 - **`extras.spec.ts`**: `pa save -d <dir>` writes the archive, the reader copy, MHTML, PNG, PDF
   and a `meta.json` valid against `META_SCHEMA`; the reader and MHTML copies open offline; the PNG

@@ -24,13 +24,12 @@ afterEach(() => {
 
 const setAside = () => readdirSync(root).filter((name) => name.startsWith(`${DB_FILE}.bad-`) && !name.endsWith("-journal"));
 
-const failsOnce = (query: string, code: string, first = () => {}) => {
+const failsOnce = (query: string, code: string) => {
   const prepare = lib.db.prepare.bind(lib.db);
   let failed = false;
   vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
     if (!failed && lib.db.inTransaction && sql.startsWith(query)) {
       failed = true;
-      first();
       throw new Database.SqliteError("the index failed", code);
     }
     return prepare(sql) as never;
@@ -57,6 +56,16 @@ describe("a reindex that settles what was cut off", () => {
     expect(setAside()).toHaveLength(1);
     expect(lib.get(saved.id)).toMatchObject({ dir: saved.dir, tags: ["kelp"] });
     expect(existsSync(lib.pathOf(saved))).toBe(true);
+    expect(hiddenIn(root)).toEqual([]);
+  });
+
+  it.each(Object.entries(cutOff))("ends at an I/O error of an index that is still in its place, and leaves that there: %s", (_, [query, cut]) => {
+    cut();
+    failsOnce(query, "SQLITE_IOERR_WRITE");
+    expect(() => lib.reindex()).toThrow("the index failed");
+    expect(setAside()).toEqual([]);
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+    expect(lib.get(saved.id)).toMatchObject({ dir: saved.dir, tags: ["kelp"] });
     expect(hiddenIn(root)).toEqual([]);
   });
 

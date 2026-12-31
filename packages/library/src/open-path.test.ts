@@ -53,4 +53,9 @@ describe("the path a page is opened at", () => {
     const page = list(kelp, dir ?? kelp.dir);
     expect(lib.openPath(page, "reader.html")).toBe(join(lib.root, page.dir, "reader.html"));
   });
+
+  it("is refused when the page's own folder names another page, with tags that are damaged", () => {
+    writeFileSync(lib.pathOf(kelp, META_FILE), JSON.stringify({ id: bell.id, tags: 1 }));
+    expect(() => lib.openPath(kelp)).toThrow(failure("page-misplaced", `${kelp.dir} holds page ${bell.id}`));
+  });
 });
