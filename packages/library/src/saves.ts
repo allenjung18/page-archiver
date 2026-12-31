@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, isBusy, readToSettle } from "./errors.ts";
+import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
@@ -221,6 +222,7 @@ export function settleSaves(db: Database.Database, root: string): Skipped[] {
       settleSave(db, root, name, id, pid);
       return [];
     } catch (err) {
+      if (isIndexFault(err)) throw err;
       if (isBusy(err)) busy = err;
       if (!existsSync(join(root, name)) || isRunning(pid)) return [];
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];

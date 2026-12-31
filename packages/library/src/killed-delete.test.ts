@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { META_FILE, PDF_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
-import { removeIndexed } from "./db.ts";
-import { DB_FILE } from "./layout.ts";
+import { indexEntry, removeIndexed } from "./db.ts";
+import { DB_FILE, readCaptureFolder, readMeta } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
 import { type PageRecord } from "./search.ts";
 import { failure, idIn, seededLibrary, removeLibrary, reopened, leftoversIn, holdWriteLockOn } from "./library.testkit.ts";
@@ -296,6 +296,86 @@ describe("a delete that was killed", () => {
     } finally {
       other.close();
     }
+  });
+
+  describe("while the page was saved again as another", () => {
+    const again = "0twin0twin00";
+    const versions = () => lib.list({ allVersions: true }).filter(({ url }) => url === "https://blog.example/kelp");
+
+    const saveAgain = (page: PageRecord, tags = ["own"]) => {
+      const dir = page.dir.replace(page.id, again);
+      cpSync(lib.pathOf(page, ""), join(lib.root, dir), { recursive: true });
+      writeFileSync(join(lib.root, dir, META_FILE), JSON.stringify({ ...readMeta(lib.root, page.dir), id: again, tags }));
+      kill(page);
+      indexEntry(lib.db, readCaptureFolder(lib.root, dir));
+      return dir;
+    };
+
+    it.each(Object.entries(settle))("leaves the new copy alone in the list, with the tags of both, by %s", (_, run) => {
+      const dir = saveAgain(lib.search("zanzibarite")[0]!);
+      run();
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+      expect(readMeta(lib.root, dir).tags).toEqual(["own", "sea"]);
+      expect(leftovers()).toEqual([]);
+    });
+
+    it("gives the new copy the tags also when the index has lost the old one", () => {
+      const page = lib.search("zanzibarite")[0]!;
+      saveAgain(page);
+      removeIndexed(lib.db, page.id);
+      reopen();
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+      expect(leftovers()).toEqual([]);
+    });
+
+    it("keeps both when only the old one has a file", () => {
+      const page = lib.search("zanzibarite")[0]!;
+      const pdf = lib.pathOf(page, PDF_FILE);
+      saveAgain(page);
+      writeFileSync(join(lib.root, `.deleting-${page.id}-99999`, PDF_FILE), "a print");
+      reopen();
+      expect(versions().map(({ id }) => id).sort()).toEqual([again, page.id].sort());
+      expect(readFileSync(pdf, "utf8")).toBe("a print");
+    });
+
+    it.each(["ABORT", "ROLLBACK"])("loses no tag when the index refuses the tags at first: %s", (how) => {
+      const page = lib.search("zanzibarite")[0]!;
+      saveAgain(page);
+      lib.db.exec(`CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(${how}, 'no room'); END`);
+      reopen();
+      expect(leftovers()).toContain(`.deleting-${page.id}-99999`);
+      lib.db.exec("DROP TRIGGER no_tags");
+      reopen();
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+      expect(leftovers()).toEqual([]);
+    });
+
+    it("is finished though the new copy cannot be written, when that has the tags already", () => {
+      const dir = join(lib.root, saveAgain(lib.search("zanzibarite")[0]!, ["own", "sea"]));
+      chmodSync(dir, 0o555);
+      try {
+        expect(lib.reindex().skipped).toEqual([]);
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+      expect(leftovers()).toEqual([]);
+    });
+
+    it("keeps the files, and says so, when the new copy cannot be given the tags", () => {
+      const page = lib.search("zanzibarite")[0]!;
+      const dir = join(lib.root, saveAgain(page));
+      const left = `.deleting-${page.id}-99999`;
+      chmodSync(dir, 0o555);
+      try {
+        expect(lib.reindex().skipped).toEqual([{ dir: left, reason: expect.stringContaining("a delete that did not finish: EACCES") }]);
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+      expect(readMeta(lib.root, left).tags).toEqual(["sea"]);
+      reopen();
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+    });
   });
 });
 

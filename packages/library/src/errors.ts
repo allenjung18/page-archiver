@@ -1,7 +1,7 @@
 export class AlreadySavedError extends Error {
   readonly id: string;
   constructor(id: string, untagged?: unknown) {
-    super(`already in the library as ${id}${untagged === undefined ? "" : `; tagging it failed: ${firstLine(untagged)}`}`, { cause: untagged });
+    super(`already in the library as ${id}${untagged === undefined ? "" : `; ${tagsNote(untagged)}`}`, { cause: untagged });
     this.id = id;
   }
 }
@@ -29,6 +29,8 @@ export class LibraryError extends Error {
     this.kind = kind;
   }
 }
+
+const tagsNote = (untagged: unknown): string => (untagged instanceof LibraryError && untagged.kind === "tags-unlisted" ? "" : "tagging it failed: ") + firstLine(untagged);
 
 export const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
 

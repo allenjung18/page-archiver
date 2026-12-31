@@ -148,7 +148,7 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
       }
       case "open": {
         const page = lib.get(args.id);
-        const path = lib.pathOf(page, args.reader ? READER_FILE : undefined);
+        const path = lib.openPath(page, args.reader ? READER_FILE : undefined);
         if (!existsSync(path)) throw new Error(`${page.id} has no ${basename(path)}`);
         if (args.print) console.log(path);
         else {

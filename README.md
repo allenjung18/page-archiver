@@ -399,7 +399,7 @@ A tag change or a delete that has waited 10 seconds for another process to finis
 library's index answers 503, and nothing was changed: try it again. A save or re-capture that
 waited as long to be listed is on disk but not in the list: it answers 500, and `pa reindex`
 adds it. A save of a page that is in the library already answers 409, and says so if its tags
-could not be added; if that page is deleted while the save waits, the save is kept, and can wait
+could not be added, or were added but not listed; if that page is deleted while the save waits, the save is kept, and can wait
 as long again to be listed. When the index cannot even be read after the wait, that save answers
 503, and nothing was stored.
 
@@ -409,7 +409,7 @@ An unexpected error answers 500 with a fixed message (and the browser's short re
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most
 saves, tag changes and deletes that the library refuses with nothing changed (409), or that leave
 something half done (500), answer with what happened and what to do next instead, usually
-`pa reindex`; so does a page whose folder in the list is not one of the library's (409). An
+`pa reindex`; so does a page whose folder in the list is not one of the library's, or holds another page (409). An
 answer names no folder, the output of `pa serve` does when there is one to repair or move.
 Requests that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open
 the reader at `http://127.0.0.1:<port>/`.

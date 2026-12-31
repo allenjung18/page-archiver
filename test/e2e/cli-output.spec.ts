@@ -81,6 +81,17 @@ test("a page with no reader copy and a reindex that skips a folder are failures 
   expect(await pa("reindex")).toMatchObject({ code: 1, stdout: expect.stringMatching(/^indexed 0 pages /), stderr: expect.stringMatching(/^skipped /) });
 });
 
+test("pa open refuses a page that the list files under another page's folder", async () => {
+  expect((await pa("import", MOSS)).code).toBe(0);
+  const { id, dir } = await onlyPage();
+  const db = new Database(join(test.info().outputPath("lib"), "library.db"));
+  db.exec("UPDATE pages SET id = 'another00000'");
+  db.close();
+  for (const view of [[], ["--reader"]]) {
+    expect(await pa("open", "another00000", ...view, "--print")).toMatchObject({ code: 1, stdout: "", stderr: `pa: ${dir} holds page ${id}, not another00000; pa reindex lists each page under the folder that holds it\n` });
+  }
+});
+
 test("pa serve ends when it cannot list the library it has opened", async () => {
   expect((await pa("import", MOSS)).code).toBe(0);
   const db = new Database(join(test.info().outputPath("lib"), "library.db"));

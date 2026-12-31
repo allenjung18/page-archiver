@@ -704,7 +704,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   a listed page with the same URL and `sha256` or `sourceSha256` (`listSaved`, `listedTwin`). Such a page counts as the kept copy only if its folder is in place and holds `archive.html` and every file of the new folder, except hidden and temporary ones: a file `meta.json` gives a size for has that size, and none of the kinds a save writes is empty (`holdsFile`). If none counts, the new folder is listed as a page of its own, so the only screenshot, PDF or MHTML copy of a page is never erased; if there is one, the
   new folder is renamed to `.deleted-<id>-<time>` and erased, and the save is refused
   (`AlreadySavedError`), so two imports of one file at once are stored once; tags given with the refused save are added to the listed page, and the
-  error says so if that fails. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
+  error says so if that fails, or, when that page's `meta.json` holds the tags and only the index lacks them, `tags saved, but not indexed (...)` (`whyUntagged`). The error stays the same when the save's own marks cannot be erased after it. The same transaction names the version numbered before the new one in its `versionOf`, and gives it the tags of the version before it as it is
   then (for a capture the latest one listed, however it is dated), read from that one's `meta.json`, or from the index when that cannot be read or names another page, plus the tags given with the save and those the new folder gained since the save began, less those it lost (`carryOver`), and writes `meta.json` again. A save that is listed
   later, by settling its `.saving-` file, goes the same way, with what the `.json` file holds: tags changed since on the version before it, or on the page itself, are kept as they were changed. It takes the tags of the version just before it, or of the one it began from if that is dated later; only while its process still runs does it take those of the latest one, as that process would (`fromLatest`).
   Unless it takes the latest one's, it takes those of the one it began from when both were captured in the same millisecond, whichever of the two is numbered first; a save listed by its own process
@@ -715,8 +715,9 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex lists them`. An empty file
   `.tagging-<id>-<time>` in the library's root, written before `meta.json` and erased once the index is committed, says that the two may differ. One that
   such a failure or a kill leaves is settled after the saves: the index takes the tags `meta.json` holds (`settleTags`). It is kept while that `meta.json` cannot be read or names another page, or the folder the index names is not one of the library's, and erased if the index no longer has the page. A reindex reports it only when the index cannot be written, as while another process has it locked; an index found damaged
-  there (`isLost`) is set aside and built again like any other. `pathOf` and
-  a rebuild refuse or pass over a folder name from the index that is not one of the library's (`isCaptureDir`). `remove` checks
+  there, or by the settling of a save or a delete (`isIndexFault`: damaged, or an I/O error, which is what a file that another process moved away gives), is set aside and built again like any other. An I/O error of an index that is still in its place ends the reindex. `pathOf` and
+  a rebuild refuse or pass over a folder name from the index that is not one of the library's (`isCaptureDir`).
+  `openPath`, which `pa open` and the server's `/archive/` read a page's files through, also refuses a folder whose `meta.json` names another page, or cannot be read while the folder's name does not end in the page's id (`page-misplaced`). `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
@@ -740,7 +741,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   next open (unless another process is using the index), by an open library that opens the index
   again, before each save or import, or by reindex: `.deleted-*` is erased, once the row of its page is gone
   if that page has no folder; `.deleting-*` is indexed if the index has lost it and then, once that is
-  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. One that cannot be put back,
+  committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. The kept copy first takes the tags it lacks from the erased one (`passTagsOn`, with a `.tagging-` file as for `tag`), and the erased page leaves the index if that still has it, as when the process was killed before the commit. One that cannot be put back,
   or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
   the cause is fixed.
 

@@ -332,7 +332,7 @@ describe("the same page imported twice at once", () => {
     lib.close();
     lib = openLibrary(root, { capture: async (url, opts) => importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
     await expect(lib.save(URL_, { tags: ["own"] })).rejects.toThrow(
-      `already in the library as ${saved.id}; tagging it failed: tags saved, but not indexed (no room): pa reindex lists them`,
+      `already in the library as ${saved.id}; tags saved, but not indexed (no room): pa reindex lists them`,
     );
     expect(listCaptureFolders(root)).toEqual([saved.dir]);
     expect(hidden()).toEqual([expect.stringMatching(`^\\.tagging-${saved.id}-\\d+$`)]);

@@ -13,6 +13,8 @@ export function isLost(err: unknown): boolean {
   return code === "SQLITE_NOTADB" || code === "SQLITE_READONLY_DBMOVED" || code.startsWith("SQLITE_CORRUPT");
 }
 
+export const isIndexFault = (err: unknown): boolean => isLost(err) || ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR");
+
 export const isSqlError = (err: unknown) => (err as { code?: string } | undefined)?.code === "SQLITE_ERROR";
 
 const statOf = (path: string) => statSync(path, { bigint: true, throwIfNoEntry: false });

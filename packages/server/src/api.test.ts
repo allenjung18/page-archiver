@@ -389,6 +389,17 @@ describe("an error that leaves something to do", () => {
     expect(String(printed.mock.calls[0]![0])).toContain("../outside is not a page's folder in this library");
   });
 
+  it.each(["original", "reader"])("never serves another page whose folder the list names, and prints both ids: %s", async (view) => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { id } = tides();
+    const other = lib.list().find((p) => p.id !== id)!;
+    lib.db.prepare("UPDATE pages SET dir = ? WHERE id = ?").run(other.dir, id);
+    const res = await get(`/archive/${id}/${view}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: CASES["page-misplaced"].answer });
+    expect(String(printed.mock.calls[0]![0])).toContain(`${other.dir} holds page ${other.id}, not ${id}`);
+  });
+
   it("answers a delete the library refuses, and keeps the page", async () => {
     const printed = vi.spyOn(console, "error").mockImplementation(() => {});
     const page = tides();

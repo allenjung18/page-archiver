@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { setIndexedTags, type Index } from "./db.ts";
+import { setIndexedTags, withoutWaiting, type Index } from "./db.ts";
 import { firstLine, LibraryError } from "./errors.ts";
-import { isLost } from "./index-file.ts";
+import { isIndexFault } from "./index-file.ts";
 import { isCaptureDir, notAFolder, readMeta, RELISTED, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
 import { eraseQuietly, listMarked, writeAtomic, writeFlushed } from "./marks.ts";
@@ -30,6 +30,8 @@ export function writeTags(root: string, page: { id: string; dir: string }, add: 
   return tags;
 }
 
+const unlisted = (err: unknown): LibraryError => new LibraryError("tags-unlisted", `tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
+
 export function changeTags(run: Index["run"], root: string, idOrPrefix: string, add: readonly string[], remove: readonly string[]): PageRecord {
   const drop = normalizeTags(remove);
   let mark: string | null = null;
@@ -49,9 +51,24 @@ export function changeTags(run: Index["run"], root: string, idOrPrefix: string, 
     if (mark) eraseQuietly(root, mark);
     return page;
   } catch (err) {
-    if (saved) throw new LibraryError("tags-unlisted", `tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
+    if (saved) throw unlisted(err);
     if (mark) eraseQuietly(root, mark);
     throw err;
+  }
+}
+
+export function whyUntagged(run: Index["run"], root: string, id: string, tags: readonly string[], err: unknown): unknown {
+  if (err instanceof LibraryError && err.kind === "tags-unlisted") return err;
+  const look = (db: Database.Database): unknown => {
+    const page = findPage(db, id);
+    const lacksOne = (held: readonly string[]) => normalizeTags(tags).some((t) => !held.includes(t));
+    if (lacksOne(heldMeta(root, page).tags)) return err;
+    return lacksOne(page.tags) ? unlisted(err) : undefined;
+  };
+  try {
+    return run((db) => withoutWaiting(db, () => look(db)));
+  } catch {
+    return err;
   }
 }
 
@@ -79,7 +96,7 @@ export function settleTags(db: Database.Database, root: string): Skipped[] {
     for (const { name } of settle.immediate()) eraseQuietly(root, name);
     return [];
   } catch (err) {
-    if (isLost(err)) throw err;
+    if (isIndexFault(err)) throw err;
     return marks.map(({ name }) => ({ dir: name, reason: `a tag change that is not indexed yet: ${firstLine(err)}` }));
   }
 }

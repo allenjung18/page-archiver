@@ -2,12 +2,14 @@ import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:f
 import { basename, dirname, join } from "node:path";
 import { ARCHIVE_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { indexEntry, removeIndexed, type Index } from "./db.ts";
+import { indexEntry, removeIndexed, setIndexedTags, type Index } from "./db.ts";
 import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
+import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
-import { beingWritten, eraseMarked, listMarked } from "./marks.ts";
+import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
+import { heldMeta, writeTags } from "./tags.ts";
 import { urlKey } from "./versions.ts";
 
 function foldersOf(root: string, page: { id: string; dir: string }): string[] {
@@ -119,11 +121,25 @@ export function refuseIfAnother(db: Database.Database, root: string, name: strin
   if (meta && meta.id !== id) throw new Error(`${name} holds page ${meta.id}; ${moveHome(db, root, name, meta)}, ${REINDEX_AGAIN}`);
 }
 
+function passTagsOn(db: Database.Database, root: string, tags: readonly string[], twin: string): void {
+  const page = findPage(db, twin);
+  const { tags: held } = heldMeta(root, page);
+  if (tags.every((t) => held.includes(t))) return;
+  writeFlushed(join(root, markName("tagging", twin, Date.now())), "");
+  setIndexedTags(db, twin, writeTags(root, page, tags));
+}
+
+function yieldTo(db: Database.Database, root: string, name: string, meta: PageMeta, twin: string): void {
+  passTagsOn(db, root, meta.tags, twin);
+  renameSync(join(root, name), join(root, deletedName(name)));
+}
+
 function listAgain(db: Database.Database, root: string, name: string, id: string): void {
   if (listedDir(db, id)) return;
   refuseIfAnother(db, root, name, id);
   const entry = readToSettle(name, () => readCaptureFolder(root, name));
-  if (listedTwin(db, root, entry.meta, name)) return renameSync(join(root, name), join(root, deletedName(name)));
+  const twin = listedTwin(db, root, entry.meta, name);
+  if (twin) return yieldTo(db, root, name, entry.meta, twin);
   const dir = captureFolder(entry.meta);
   refuseIfTaken(db, root, dir, name, id);
   indexEntry(db, { ...entry, dir });
@@ -134,6 +150,9 @@ function putBack(db: Database.Database, root: string, name: string, id: string):
   if (!dir) return;
   refuseIfAnother(db, root, name, id);
   refuseIfTaken(db, root, dir, name, id);
+  const meta = metaOrNull(root, name);
+  const twin = meta && listedTwin(db, root, meta, name);
+  if (twin) return yieldTo(db, root, name, meta, twin);
   mkdirSync(dirname(join(root, dir)), { recursive: true });
   renameSync(join(root, name), join(root, dir));
 }
@@ -150,6 +169,7 @@ export function settleDeletes(db: Database.Database, root: string): Skipped[] {
     try {
       run();
     } catch (err) {
+      if (isIndexFault(err)) throw err;
       failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
     }
   };

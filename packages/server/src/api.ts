@@ -243,7 +243,7 @@ export function createApp(opts: AppOptions): Hono {
     const view = c.req.param("view");
     if (!isView(view)) throw new HttpError(404, `no such view: ${view} (original or reader)`);
     const page = pageOf(lib, c.req.param("id"));
-    const res = await archiveResponse(lib.pathOf(page, VIEWS[view]), c.req.method);
+    const res = await archiveResponse(lib.openPath(page, VIEWS[view]), c.req.method);
     if (!res) throw new HttpError(404, `${page.id} has no ${view} copy`);
     return res;
   });

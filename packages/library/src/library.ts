@@ -10,8 +10,9 @@ import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMark, eraseMarked, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
+import { openPathIn } from "./open-path.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
-import { changeTags, settleTags } from "./tags.ts";
+import { changeTags, settleTags, whyUntagged } from "./tags.ts";
 import { LATEST, previousVersion, versionsOf, type VersionRef } from "./versions.ts";
 
 export { AlreadySavedError, isBusy, type LibraryErrorKind } from "./errors.ts";
@@ -56,6 +57,7 @@ export interface Library {
   remove(idOrPrefix: string): PageRecord;
   tag(idOrPrefix: string, add: readonly string[], remove?: readonly string[]): PageRecord;
   pathOf(page: PageRecord, file?: string): string;
+  openPath(page: PageRecord, file?: string): string;
   reindex(): RebuildReport;
   inTurn<T>(write: () => T): Promise<T>;
   close(): void;
@@ -165,7 +167,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       if (normalizeTags(tags).length) tag(twin, tags);
       return new AlreadySavedError(twin);
     } catch (err) {
-      return new AlreadySavedError(twin, err);
+      return new AlreadySavedError(twin, whyUntagged(run, root, twin, tags, err));
     }
   }
 
@@ -227,7 +229,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       }
       throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
-    endSave(index.db, root, dir, mark);
+    try {
+      endSave(index.db, root, dir, mark);
+    } catch (err) {
+      throw listed instanceof AlreadySavedError ? listed : err;
+    }
     if (listed instanceof AlreadySavedError) throw listed;
     return listed;
   }
@@ -277,6 +283,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     remove: (idOrPrefix) => removePage(run, root, find(idOrPrefix).id),
     tag,
     pathOf: (page, file = ARCHIVE_FILE) => pathIn(root, page.dir, file),
+    openPath: (page, file = ARCHIVE_FILE) => openPathIn(root, page, file),
     reindex: () => run((db) => reindexAll(db, root)),
     inTurn: (write) => index.inTurn(write),
     close: () => index.close(),
