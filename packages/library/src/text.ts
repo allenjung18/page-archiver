@@ -87,6 +87,19 @@ function textOf(root: T.ParentNode): string {
   return collect(root).join("").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
 }
 
+const TITLE_FIELD = /(?:^|[\s:._-])title(?:\s|$)/i;
+
+const titleIn = (el: T.Element): string => {
+  if (el.tagName === "title") return textOf(el);
+  const valueOf = (name: string) => el.attrs.find((a) => a.name === name)?.value ?? "";
+  const isTitle = [valueOf("property"), valueOf("name")].some((name) => TITLE_FIELD.test(name));
+  return isTitle ? valueOf("content").replace(/\s+/g, " ").trim() : "";
+};
+
+export function namesPage(html: string, title: string): boolean {
+  return find(parse(html), (el) => titleIn(el) === title) !== null;
+}
+
 export function readerText(html: string): string {
   const doc = parse(html);
   const content = find(doc, (el) => hasClass(el, "pa-content")) ?? find(doc, (el) => el.tagName === "body") ?? doc;

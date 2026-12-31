@@ -3,6 +3,7 @@ import type { Archive } from "./capture.ts";
 import { elementsOfTree, getAttr, isElement, isHtml, textOf, type Document } from "./dom.ts";
 import { extractReader, renderReader, type ReaderPageInfo } from "./extras/reader.ts";
 import { normalizeTags, type PageMeta } from "./meta.ts";
+import { listedUrl } from "./nested-login.ts";
 import { tooDeepForReader } from "./nesting.ts";
 
 export function documentLang(doc: Document): string | null {
@@ -52,7 +53,7 @@ export function describePage(page: PageFacts): PageMeta {
     id: page.id,
     url: sourceUrl,
     canonicalUrl: page.canonicalUrl,
-    title: reader?.view.title || page.title.trim() || sourceUrl,
+    title: reader?.view.title || page.title.trim() || listedUrl(sourceUrl),
     byline: reader?.view.byline ?? null,
     site: reader?.view.siteName ?? finalHost(page.finalUrl, sourceUrl),
     excerpt: reader?.view.excerpt ?? null,

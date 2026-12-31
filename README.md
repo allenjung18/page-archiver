@@ -246,8 +246,9 @@ an optional field such as `byline`, can be tagged and deleted while it is still 
 case, repair that file or move the folder out of the library. A `canonicalUrl` that has a user name or a password, or is
 not an http or https URL, does not keep a page out: the page is listed without it, and `meta.json` stays as it is. The same goes for a
 `canonicalUrl` with a login in an address inside it, as in `https://archive.example/2026/https://name:password@site.example/`. A page whose own
-URL has such a login inside it is listed under that URL without the login. A login inside another address with no `https://` or other scheme before it is not seen, and a page without a title is
-listed under its whole URL. An index built by an earlier version keeps such a login until `pa reindex` runs; run it before saving such a page again,
+URL has such a login inside it is listed under that URL without the login. A login inside another address with no `https://` or other scheme before it is not seen. A page without a title takes
+its URL as its title, also without such a login. A page saved by an earlier version keeps the login in its `meta.json`, its reader copy and the name of its folder,
+which the output of `pa list` and `pa search` does not show. An index built by an earlier version keeps such a login until `pa reindex` runs; run it before saving such a page again,
 or the new save does not find the version before it and its tags. A command that has to build the index itself says on stderr how many it left out. The
 index keeps that number: if the command was stopped before it said so, the next one does, and while such folders are still there a command says it
 again once a day, counted from the last time it was said or `pa reindex` ran. It can say it sooner when the

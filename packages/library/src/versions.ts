@@ -1,6 +1,5 @@
-import type { PageMeta } from "@page-archiver/core";
+import { listedUrl, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { listedUrl } from "./nested-login.ts";
 import { reading } from "./shape.ts";
 
 export const CUT_WARNING = "the file does not match its own hash: it was edited or cut short after it was saved";

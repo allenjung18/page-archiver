@@ -1,7 +1,7 @@
+import { listedUrl } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { APPLICATION_ID, isSqlError, TEXT_INDEX, TEXT_INDEXES, UNSPACED_INDEX } from "./index-file.ts";
 import { listedCanonical, storedBytes, type FolderEntry } from "./layout.ts";
-import { listedUrl } from "./nested-login.ts";
 import { assertCurrent, SCHEMA_VERSION } from "./shape.ts";
 import { isUnspaced, spread, wordMarks } from "./unspaced.ts";
 import { isWhole, urlKey, VERSIONS_VIEW } from "./versions.ts";
@@ -115,6 +115,7 @@ export function mergeText(db: Database.Database, schema: string, how: "optimize"
 
 export function indexEntry(db: Database.Database, entry: FolderEntry, schema = MAIN): void {
   const m = entry.meta;
+  const title = entry.hasUrlAsTitle ? listedUrl(m.title) : m.title;
   const write = db.transaction(() => {
     if (schema === MAIN) assertCurrent(db);
     const old = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(m.id) as { rowid: number } | undefined;
@@ -132,7 +133,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
         urlKey(m.url),
         hostOf(m.url),
         listedCanonical(m),
-        m.title,
+        title,
         m.byline ?? null,
         m.site ?? null,
         m.excerpt ?? null,
@@ -145,7 +146,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
         storedBytes(m),
         entry.hasReader ? 1 : 0,
       );
-    const texts = [m.title, m.byline ?? "", m.site ?? "", entry.text].map(unmarked);
+    const texts = [title, m.byline ?? "", m.site ?? "", entry.text].map(unmarked);
     addText(db, `${schema}.${TEXT_INDEX}`, lastInsertRowid, texts);
     if (texts.some(isUnspaced)) addText(db, `${schema}.${UNSPACED_INDEX}`, lastInsertRowid, texts.map(spread));
   });

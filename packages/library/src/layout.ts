@@ -1,11 +1,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { ARCHIVE_FILE, captureDate, META_FILE, pageUrl, READER_FILE, type PageMeta } from "@page-archiver/core";
+import { ARCHIVE_FILE, captureDate, hidesLogin, listedUrl, META_FILE, pageUrl, READER_FILE, type PageMeta } from "@page-archiver/core";
 import { LibraryError } from "./errors.ts";
 import { isPageId, looksLikeMark } from "./mark-names.ts";
-import { hidesLogin } from "./nested-login.ts";
-import { archiveText, readerText } from "./text.ts";
+import { archiveText, namesPage, readerText } from "./text.ts";
 
 export const DEFAULT_LIBRARY_DIR = "~/Archive/pages";
 export const LIBRARY_ENV = "PA_LIBRARY";
@@ -41,6 +40,7 @@ export interface FolderEntry {
   meta: PageMeta;
   text: string;
   hasReader: boolean;
+  hasUrlAsTitle?: boolean;
 }
 
 export interface Skipped {
@@ -156,14 +156,28 @@ export function readListableMeta(root: string, dir: string): PageMeta {
   return meta;
 }
 
+function wroteTitle(archivePath: string, title: string): boolean {
+  try {
+    return namesPage(readFileSync(archivePath, "utf8"), title);
+  } catch {
+    return false;
+  }
+}
+
+function isUrlWithLogin(title: string, archivePath: string): boolean {
+  if (!URL.canParse(title) || new URL(title).href !== title) return false;
+  return listedUrl(title) !== title && !wroteTitle(archivePath, title);
+}
+
 export function readCaptureFolder(root: string, dir: string): FolderEntry {
   const abs = join(root, dir);
   const meta = readListableMeta(root, dir);
   const readerPath = join(abs, READER_FILE);
-  if (existsSync(readerPath)) return { dir, meta, text: readerText(readFileSync(readerPath, "utf8")), hasReader: true };
   const archivePath = join(abs, ARCHIVE_FILE);
+  const hasUrlAsTitle = isUrlWithLogin(meta.title, archivePath);
+  if (existsSync(readerPath)) return { dir, meta, text: readerText(readFileSync(readerPath, "utf8")), hasReader: true, hasUrlAsTitle };
   const text = existsSync(archivePath) ? archiveText(readFileSync(archivePath, "utf8")) : "";
-  return { dir, meta, text, hasReader: false };
+  return { dir, meta, text, hasReader: false, hasUrlAsTitle };
 }
 
 export function scanLibrary(root: string): { entries: FolderEntry[]; skipped: Skipped[] } {

@@ -3,6 +3,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import { randomUUID } from "node:crypto";
 import { html as parse5Html, type DefaultTreeAdapterTypes as T } from "parse5";
 import { allElements, detach, getAttr, hasAttr, parseDocument, removeAttr, serializeDocument, setAttr, tokens, type Element } from "../dom.ts";
+import { listedUrl } from "../nested-login.ts";
 import { sanitizeHtml } from "../sanitize.ts";
 
 export const READER_FILE = "reader.html";
@@ -95,7 +96,7 @@ export function extractReader(html: string, url: string, base = url): ReaderView
     if (!article?.content) return null;
     const title = clean(article.title) ?? clean(page.title);
     return {
-      title: title ?? url,
+      title: title ?? listedUrl(url),
       byline: clean(article.byline),
       siteName: clean(article.siteName),
       excerpt: clean(article.excerpt),

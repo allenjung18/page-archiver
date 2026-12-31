@@ -627,7 +627,8 @@ is still the hash of the file as it was given, so importing it again is refused.
 
 `capture` and `importHtml` share `makeReader` and `describePage` (`describe.ts`) for the reader copy
 and `meta.json`. A page without a reader view is named by its title: the live page's, or in an
-imported file the first HTML `<title>` (`documentTitle`), never an SVG's; without one, by its URL.
+imported file the first HTML `<title>` (`documentTitle`), never an SVG's; without one, by its URL,
+less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the reader copy's heading too. A title the page wrote stays, even when it is such an address.
 
 ## The library (`packages/library/src/`)
 
@@ -640,9 +641,10 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   (`scanLibrary`, `listCaptureFolders`, `readCaptureFolder`).
 - **Addresses**: a `url` that `pageUrl` refuses keeps the page out of the index (`checkUrl`). A `canonicalUrl` is resolved against `url`
   and checked by the same rule where a row is written (`listedCanonical`, `indexEntry`), as is the address read without `url`; one that is refused is left out of the
-  row and the page is listed. So is one with a login in an address inside it, written or percent-encoded, or before any scheme (`hidesLogin`, `nested-login.ts`).
+  row and the page is listed. So is one with a login in an address inside it, written or percent-encoded, or before any scheme (`hidesLogin`, `packages/core/src/nested-login.ts`).
   A `url` with such a login inside it is listed, and compared with other pages' (`urlKey`), without that login (`listedUrl`); a re-capture asks for the one in `meta.json` (`savedFrom`, `packages/server/src/api.ts`).
   A login with no scheme inside another address (`https://archive.example/name:password@site.example/`) looks like any path and stays. `meta.json` is not changed.
+  A stored title that is an address with such a login is listed and searched without it (`hasUrlAsTitle`, `readCaptureFolder`), unless the `<title>` or a title `<meta>` of `archive.html` says the same (`namesPage`, `text.ts`): then the page wrote it. The folder keeps its name.
   An `@` after a site and a blank or a slash (`https://site.example by: @name`), after the quote that ends an address, or in the next field of a query, is no login; `first.last:12+34@` can be read both ways, and is taken for one.
   So can a site, a `+` or an encoded slash, and a later `:` before the `@` (`https://site.example+at+10:30+@name`). An address with ten or more logins one behind the other is listed as its site alone.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema

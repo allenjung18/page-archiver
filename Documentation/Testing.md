@@ -49,7 +49,8 @@ a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, a
 `saves.test.ts` (a save that cannot be written, and one page saved twice), `refused-copy.test.ts` (what
 a save refused as a copy says and leaves), `damaged-while-settling.test.ts` (an index that is damaged or
 moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page),
-`canonical-url.test.ts` (a login in `canonicalUrl`), `nested-login.test.ts` (a login in an address inside `url`),
+`canonical-url.test.ts` (a login in `canonicalUrl`), `nested-login.test.ts` (a page whose `url` has a login in an address inside it; the rule itself is tested in core),
+`untitled.test.ts` (such a page without a title),
 `linked-folders.test.ts` (a delete in a library whose year or month folders are links; another disk is played by a rename that fails),
 `unreached.test.ts` (an index built while a linked folder leads to a disk that is away)
 and `db.test.ts`. What

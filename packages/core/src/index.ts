@@ -17,5 +17,6 @@ export { STOPPED } from "./answers.ts";
 export { DEFAULT_DISMISS_SELECTORS } from "./consent.ts";
 export { MAX_FRAME_DEPTH } from "./frames.ts";
 export { pageUrl, RefusedUrlError } from "./page-url.ts";
+export { hidesLogin, listedUrl } from "./nested-login.ts";
 export { hostClass, isServer, refusal, type HostClass } from "./hosts.ts";
 export { FONTS_CAP_MS, fontsWarning, summarizeWarnings } from "./warnings.ts";
