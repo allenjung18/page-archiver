@@ -11,6 +11,9 @@ const saved: SaveResult = { kind: "saved", url: URL_, title: "t", pageId: "p", l
 const downloaded: SaveResult = { kind: "downloaded", url: URL_, title: "t", filename: "page-archiver/x.html", downloadId: 1, reason: "the library server is not running", warnings: [] };
 const failed: SaveResult = { kind: "failed", url: URL_, error: "boom" };
 
+const LEFT_MARK = "the page is saved and in the list, but .saving-a-1 could not be erased (EACCES: permission denied): once that is put right, pa reindex erases what is left (stop pa serve first, if it runs)";
+const LEFT_FOLDER = "/lib/2026/05/x/.work was left after a save that was cut off and can hold files of an earlier capture: look in it, then delete it";
+
 describe("the popup", () => {
   it("reads tags split by commas, without empties or repeats", () => {
     expect(parseTags(" machine learning, long-read ,,ideas, ideas ")).toEqual(["machine learning", "long-read", "ideas"]);
@@ -27,6 +30,9 @@ describe("the popup", () => {
     ["failed", failed, "Not saved: boom"],
     ["unsure", { ...failed, look: "the download folder" }, "Perhaps not saved: boom. Look in the download folder before you save it again"],
     ["another page", { ...saved, url: "https://t.test/two" }, "https://t.test/two: Saved ✓"],
+    ["a mark left on the disk", { ...saved, warnings: ["a", LEFT_MARK] }, `Saved ✓ (2 warnings). ${LEFT_MARK}`],
+    ["a folder left on the disk, and tags too late", { ...saved, warnings: [LEFT_FOLDER], lostTags: ["t"] }, `Saved ✓ (1 warning). Tags not saved: t. Add them in the library. ${LEFT_FOLDER}`],
+    ["control characters in what is left", { ...saved, warnings: [LEFT_FOLDER.replace("/lib/", "/l\u0000i\nb\u202e<b>\u2028/")] }, `Saved ✓ (1 warning). ${LEFT_FOLDER.replace("/lib/", "/l i b <b> /")}`],
   ])("says what happened: %s", (_, result, text) => {
     expect(describeResult(result, `${URL_}#part`)).toBe(text);
   });

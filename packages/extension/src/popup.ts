@@ -8,13 +8,23 @@ export function parseTags(text: string): string[] {
   return [...new Set(text.split(",").map((t) => t.trim()).filter(Boolean))];
 }
 
+const LEFT_ON_DISK = [/^the page is saved and in the list, but .* could not be erased \(/s, / was left after a save that was cut off and /];
+
+function leftOnDisk(warnings: readonly string[]): string {
+  return warnings
+    .filter((w) => LEFT_ON_DISK.some((kind) => kind.test(w)))
+    .map((w) => `. ${w.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]+/gu, " ")}`)
+    .join("");
+}
+
 export function describe(result: SaveResult, shownUrl = result.url): string {
   const notes = result.kind !== "failed" && result.warnings.length ? ` (${result.warnings.length} warning${result.warnings.length === 1 ? "" : "s"})` : "";
   const page = result.url && !samePage(result.url, shownUrl) ? `${result.url}: ` : "";
   const lost = result.kind !== "failed" && result.lostTags?.length ? result.lostTags.join(", ") : "";
+  const left = result.kind !== "failed" ? leftOnDisk(result.warnings) : "";
   switch (result.kind) {
     case "saved":
-      return `${page}Saved ✓${notes}${lost ? `. Tags not saved: ${lost}. Add them in the library` : ""}`;
+      return `${page}Saved ✓${notes}${lost ? `. Tags not saved: ${lost}. Add them in the library` : ""}${left}`;
     case "downloaded":
       return `${page}Downloaded ${result.filename.split(/[\\/]/).pop()} instead: ${result.reason}${notes}${lost ? `. The file does not hold the tags: ${lost}` : ""}`;
     case "failed":
