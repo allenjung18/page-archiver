@@ -12,6 +12,7 @@ const encoded = (text: string) => encodeURIComponent(text);
 const SERVER_PAGE = page(meta(TOKEN));
 const linked = (html: string, links: number): string => (links ? linked(`<a href="data:text/html,${attr(html)}">x</a>`, links - 1) : html);
 const inBase64 = (html: string) => page(`<a href="data:text/html;base64,${base64(html)}">x</a>`);
+const framed = (html: string, frames: number): string => (frames ? framed(frame(html), frames - 1) : html);
 const load = (html: string) => importHtml(html, { url: "https://made.test/p", reader: false });
 
 it.each([
@@ -44,9 +45,11 @@ it.each([
   ["in a url() after another in base64", page(`<style>p{b:url(data:;base64,aGk=);c:url(data:;base64,${base64(SERVER_PAGE)})}</style>`)],
   ["in a link in base64, with the token's name written with a reference", inBase64(SERVER_PAGE.replace("pa-token", "pa&#45;token"))],
   ["in a frame of a link in base64, with the token's name written with a reference", inBase64(frame(SERVER_PAGE.replace("pa-token", "pa&#45;token")))],
+  ["in a frame seven frames deep in a link in base64, with the token's name written with a reference", inBase64(framed(SERVER_PAGE.replace("pa-token", "pa&#45;token"), 7))],
+  ["in a link in base64, with the token's name written with references to references", inBase64(frame(SERVER_PAGE.replace("pa-token", "pa&#45;token")).replace("&amp;#45;", "&#38;#45;"))],
   ["in a frame of a link in base64, with its tags written with references too", inBase64(frame(SERVER_PAGE.replace("pa-token", "pa&#45;token")).replaceAll("<!", "&lt;!").replaceAll("<meta", "&lt;meta"))],
   ["in a link in base64, with a slash after the tag's name", inBase64(SERVER_PAGE.replace("<meta ", "<meta/"))],
-  ...["data&colon;", "data&#58;", "d&#x61;ta:", "da&Tab;ta:", "da&NewLine;ta:", "DATA&#x3A;"].map((scheme) => [`in a link of a link in base64, written ${scheme}`, inBase64(linked(SERVER_PAGE, 1).replace("data:", scheme))]),
+  ...["data&colon;", "da&Tab;ta:", "da&NewLine;ta:", ..."dat:DAT\t\n\r".split("").flatMap((c) => [`&#0${c.charCodeAt(0)};`, `&#x0${c.charCodeAt(0).toString(16)};`].map((ref) => (c < " " ? `da${ref}ta:` : "data:".replace(c.toLowerCase(), ref))))].map((scheme) => [`in a link of a link in base64, written ${scheme}`, inBase64(linked(SERVER_PAGE, 1).replace("data:", scheme))]),
   ["in a link of a frame of a link in base64, written data&colon;", inBase64(frame(linked(SERVER_PAGE, 1).replace("data:", "data&colon;")))],
   ["in base64 in a link of a link in base64, written data&colon;", inBase64(inBase64(SERVER_PAGE).replace("data:", "data&colon;"))],
   ["in a url() after an open tag in another", page(`<style>p{b:url("data:image/svg+xml,%3Cstyle%3E");c:url("data:text/html,${encoded(SERVER_PAGE)}")}</style>`)],
@@ -81,5 +84,11 @@ it("reads data: URIs nested in base64, each with a reference written many times 
 it("reads a deeply nested page in base64 that has a meta and a reference of its own in one go", () => {
   const start = performance.now();
   expect(load(inBase64(`<meta name="x">&amp;${"<div>".repeat(50_000)}`)).html).toContain("data:text/html;base64,");
+  expect(performance.now() - start).toBeLessThan(5000);
+});
+
+it("reads a reference written many times over in a page in base64 that has a meta in one go", () => {
+  const start = performance.now();
+  expect(load(inBase64(`<meta name="x&${"#38;".repeat(20_000)}">`)).html).toContain("data:text/html;base64,");
   expect(performance.now() - start).toBeLessThan(5000);
 });

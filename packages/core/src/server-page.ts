@@ -7,7 +7,7 @@ const WRITE_TOKEN = /^[0-9a-f]{32,}$/;
 const NAME = "pa-token";
 const HOLDS_NAMES = /<meta[\s/]|srcdoc/i;
 const DATA = /data:/i;
-const MAY_DECODE_TO_DATA = /data:|srcdoc|&(?:#x?[0-9a-f]|colon;|tab;|newline;)/i;
+const MAY_DECODE_TO_DATA = /data:|srcdoc|&(?:#0*(?:9|10|13|58|65|68|84|97|100|116)(?!\d)|#x0*(?:[9ad]|3a|[46][14]|[57]4)(?![0-9a-f])|colon;|tab;|newline;)/i;
 
 function hasTokenMeta(doc: Document): boolean {
   return allElements(doc).some((el) => el.tagName === "meta" && getAttr(el, "name") === NAME && WRITE_TOKEN.test(getAttr(el, "content") ?? ""));
@@ -34,7 +34,7 @@ function namesToken(markup: string, rounds = 5): boolean {
 }
 
 function markupHolds(markup: string): boolean {
-  return HOLDS_NAMES.test(markup) && namesToken(markup) && holdsServerPage(parseDocument(markup), false);
+  return HOLDS_NAMES.test(markup) && namesToken(markup.replace(/amp;/gi, "")) && holdsServerPage(parseDocument(markup), false);
 }
 
 function dataUriHolds(written: string, rounds = 5, read = new Set<string>(), start = DATA): boolean {
