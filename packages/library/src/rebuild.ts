@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { clearOnce, warnNotCleared, withBigCache } from "./erase.ts";
+import { clearOnce, warnNotCleared, withBigCache, writesElsewhere } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { copyIndex, createTables, indexEntry, mergeText, removeIndexed } from "./schema.ts";
@@ -12,6 +12,10 @@ import { assertNotNewer, isOutdated } from "./shape.ts";
 export interface RebuildReport {
   indexed: number;
   skipped: Skipped[];
+}
+
+export interface Build extends RebuildReport {
+  version: unknown;
 }
 
 interface Scan {
@@ -30,7 +34,7 @@ export function ensureIndex(db: Database.Database, root: string): RebuildReport 
   return report;
 }
 
-export function rebuildIndex(db: Database.Database, root: string): RebuildReport {
+export function rebuildIndex(db: Database.Database, root: string): Build {
   const report = buildAndCopy(db, root, () => {
     assertNotNewer(db);
     return true;
@@ -39,7 +43,7 @@ export function rebuildIndex(db: Database.Database, root: string): RebuildReport
   return report;
 }
 
-function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
+function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boolean): Build | null {
   if (!db.transaction(isNeeded).immediate()) return null;
   const scan = scanLibrary(root);
   db.exec(`ATTACH '' AS ${BESIDE}`);
@@ -59,7 +63,7 @@ function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boole
           const now = lookAgain(db, root, scan);
           catchUp(db, scan.entries, now.entries);
           copyIndex(db, BESIDE, now.skipped.length);
-          return { indexed: now.entries.length, skipped: now.skipped };
+          return { indexed: now.entries.length, skipped: now.skipped, version: writesElsewhere(db) };
         })
         .immediate(),
     );

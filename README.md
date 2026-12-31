@@ -246,7 +246,8 @@ an optional field such as `byline`, can be tagged and deleted while it is still 
 case, repair that file or move the folder out of the library. A `canonicalUrl` that has a user name or a password, or is
 not an http or https URL, does not keep a page out: the page is listed without it, and `meta.json` stays as it is. A command that has to build the index itself says on stderr how many it left out. The
 index keeps that number: if the command was stopped before it said so, the next one does, and while such folders are still there a command says it
-again once a day, counted from the last time it was said or `pa reindex` ran. It can say it sooner when the
+again once a day, counted from the last time it was said or `pa reindex` ran. While a year, month or page folder is a link to
+a disk that is not mounted, the number is kept, and it is said again once the disk is back. It can say it sooner when the
 index was locked, could not be written or was written by another command at that moment, so that the time was not kept.
 
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the

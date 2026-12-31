@@ -107,12 +107,12 @@ function stillSkipped(db: Database.Database, root: string, skipped: readonly Ski
 
 function reindexAll(db: Database.Database, root: string): RebuildReport {
   const deletes = settleDeletes(db, root);
-  const scanned = rebuildIndex(db, root).skipped;
+  const built = rebuildIndex(db, root);
   const saves = settleSaves(db, root);
   const tags = settleTags(db, root);
-  const skipped = stillSkipped(db, root, scanned).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
+  const skipped = stillSkipped(db, root, built.skipped).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
   const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
-  markTold(db);
+  markTold(db, built.version);
   emptyLog(db);
   return { indexed, skipped: [...deletes, ...saves, ...tags, ...skipped] };
 }

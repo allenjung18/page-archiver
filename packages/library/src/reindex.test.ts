@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -362,6 +362,93 @@ describe("folders left out when an open builds the index", () => {
     expect(existsSync(ends)).toBe(false);
     expect(started).toBeGreaterThan(2);
     expect(warned()).toEqual([]);
+  });
+
+  const onADisk = (part: string) => {
+    const link = join(lib.root, part);
+    const disk = join(tmp, "disk");
+    const away = join(tmp, "away");
+    renameSync(link, disk);
+    symlinkSync(disk, link);
+    return { link, unmount: () => renameSync(disk, away), mount: () => renameSync(away, disk) };
+  };
+  const kept = () => lib.db.prepare("SELECT folders FROM pages_left_out").pluck().all();
+  const kelpFolder = () => lib.search("zanzibarite")[0]!.dir;
+
+  it.each<[string, () => string]>([
+    ["year", () => "2026"],
+    ["month", () => "2026/05"],
+    ["page", kelpFolder],
+  ])("are said once the disk their linked %s folder is on is back, and forgotten when the link is gone", (_, part) => {
+    const disk = onADisk(part());
+    spoil("zanzibarite");
+    builtByAProcessThatDied();
+    disk.unmount();
+    reopen();
+    expect(warned()).toEqual([]);
+    disk.mount();
+    reopen();
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    unlinkSync(disk.link);
+    writeFileSync(join(lib.root, "1999"), "a file, not a year");
+    symlinkSync("nowhere", join(lib.root, "notes"));
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 3_600_000);
+    reopen();
+    expect(kept()).toEqual([]);
+    expect(warned()).toHaveLength(1);
+  });
+
+  it("are said without the ones on a disk that is away, and with them once it is back", () => {
+    const disk = onADisk("2026/05");
+    spoil("zanzibarite");
+    spoil("ledger");
+    builtByAProcessThatDied();
+    disk.unmount();
+    reopen();
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    disk.mount();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 3_600_000);
+    reopen();
+    expect(warned().slice(1)).toEqual([[expect.stringMatching(/^2 folders were left out /)]]);
+  });
+
+  it.each([
+    ["goes away", false],
+    ["comes back", true],
+  ])("are kept when their disk %s while they are counted", (_, isAway) => {
+    const { unmount, mount } = onADisk("2026/05");
+    spoil("zanzibarite");
+    builtByAProcessThatDied();
+    if (isAway) unmount();
+    whenTheRowsAreRead(() => {}, isAway ? mount : unmount);
+    reopen();
+    expect(warned()).toEqual([]);
+    expect(kept()).toEqual([1]);
+  });
+
+  it.each([
+    ["clears what is left of the old index", "SELECT v FROM main.pages_fts_config WHERE k = 'secure-delete'"],
+    ["gets its report ready", "SELECT count(*) FROM pages"],
+  ])("are said by the next open when another process builds the index while a reindex %s", (_, step) => {
+    spoil("zanzibarite");
+    const later = lib.pathOf(lib.search("ledger")[0]!, META_FILE);
+    const prepare = Database.prototype.prepare;
+    let built = false;
+    vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
+      if (sql === step && !built) {
+        built = true;
+        writeFileSync(later, "{");
+        const other = new Database(join(lib.root, DB_FILE));
+        other.pragma("user_version = 1");
+        other.close();
+        openIndex(lib.root).close();
+      }
+      return prepare.call(this, sql) as ReturnType<typeof prepare>;
+    });
+    expect(lib.reindex().skipped.map(({ dir }) => dir)).toEqual([expect.stringContaining("kelp")]);
+    expect(built).toBe(true);
+    reopen();
+    expect(warned()).toEqual([[expect.stringMatching(/^2 folders were left out /)]]);
   });
 
   it("are said by the next open when a reindex stopped before its report was ready", () => {
