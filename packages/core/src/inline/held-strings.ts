@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import postcss, { type AtRule, type Declaration, type Root } from "postcss";
 import { allElements, getAttr, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Document } from "../dom.ts";
 import { atRuleName } from "./css-import.ts";
@@ -7,8 +8,6 @@ export interface HeldStrings {
   hold(asWritten: string, image: string): string;
   settle(doc: Document): void;
 }
-
-const HELD = /"page-archiver-string-(\d+)"/g;
 
 interface Uses {
   image: Set<string>;
@@ -26,7 +25,7 @@ function readValue(value: string): { names: string[]; makesImage: boolean } {
       const { name } = identAt(value, i);
       const fn = functionAt(value, i);
       if (name.startsWith("--")) names.push(name);
-      if (fn && (isImageSet(fn.name) || fn.name.startsWith("--"))) makesImage = true;
+      if (fn && (isImageSet(fn.name) || fn.name === "src" || fn.name.startsWith("--"))) makesImage = true;
     }
     i = afterToken(value, i);
   }
@@ -46,10 +45,10 @@ function inFunction(decl: Declaration): boolean {
   return false;
 }
 
-function readDeclaration(decl: Declaration, uses: Uses): void {
+function readDeclaration(decl: Declaration, marks: RegExp, uses: Uses): void {
   const { names, makesImage } = readValue(decl.value);
   const own = declaredName(decl);
-  if (own) for (const m of decl.value.matchAll(HELD)) uses.declaredBy.set(Number(m[1]), own);
+  if (own) for (const m of decl.value.matchAll(marks)) uses.declaredBy.set(Number(m[1]), own);
   if (makesImage || inFunction(decl)) {
     for (const name of own ? [own, ...names] : names) uses.image.add(name);
   } else if (own) {
@@ -57,7 +56,7 @@ function readDeclaration(decl: Declaration, uses: Uses): void {
   } else for (const name of names) uses.text.add(name);
 }
 
-function readCss(css: string, uses: Uses): void {
+function readCss(css: string, marks: RegExp, uses: Uses): void {
   let root: Root;
   try {
     root = postcss.parse(css, { from: undefined, map: false });
@@ -65,7 +64,10 @@ function readCss(css: string, uses: Uses): void {
     for (const name of readValue(css).names) uses.image.add(name);
     return;
   }
-  root.walkDecls((decl) => readDeclaration(decl, uses));
+  root.walkDecls((decl) => readDeclaration(decl, marks, uses));
+  root.walkAtRules((at) => {
+    if (atRuleName(at) === "function") for (const name of readValue(at.params).names) uses.image.add(name);
+  });
 }
 
 function reaches(name: string, ends: ReadonlySet<string>, passedTo: Uses["passedTo"]): boolean {
@@ -79,14 +81,16 @@ function reaches(name: string, ends: ReadonlySet<string>, passedTo: Uses["passed
 
 export function holdStrings(): HeldStrings {
   const held: Array<{ asWritten: string; image: string }> = [];
+  const prefix = `page-archiver-string-${randomUUID()}-`;
+  const marks = new RegExp(`"${prefix}(\\d+)"`, "g");
 
   function readUses(doc: Document): Uses {
     const uses: Uses = { image: new Set(), text: new Set(), passedTo: new Map(), declaredBy: new Map() };
     for (const el of allElements(doc)) {
-      if (el.tagName === "style") readCss(textOf(el), uses);
+      if (el.tagName === "style") readCss(textOf(el), marks, uses);
       for (const { name, value } of el.attrs) {
-        if (name === "style") readCss(value, uses);
-        else if (el.namespaceURI === SVG_NAMESPACE) {
+        if (name === "style") readCss(value, marks, uses);
+        else if (el.namespaceURI === SVG_NAMESPACE && /--|\\/.test(value)) {
           const { names, makesImage } = readValue(value);
           if (makesImage) for (const n of names) uses.image.add(n);
         }
@@ -98,24 +102,23 @@ export function holdStrings(): HeldStrings {
   return {
     hold(asWritten, image) {
       held.push({ asWritten, image });
-      return `"page-archiver-string-${held.length - 1}"`;
+      return `"${prefix}${held.length - 1}"`;
     },
     settle(doc) {
       if (!held.length) return;
       const { image, text, passedTo, declaredBy } = readUses(doc);
       const isText = (name: string | undefined) => name !== undefined && reaches(name, text, passedTo) && !reaches(name, image, passedTo);
       const settled = (css: string) =>
-        css.replace(HELD, (mark, n: string) => {
-          const string = held[Number(n)];
-          if (!string) return mark;
+        css.replace(marks, (_mark, n: string) => {
+          const string = held[Number(n)]!;
           return isText(declaredBy.get(Number(n))) ? string.asWritten : string.image;
         });
       for (const el of allElements(doc)) {
         const style = getAttr(el, "style");
-        if (style?.includes("page-archiver-string-")) setAttr(el, "style", settled(style));
+        if (style?.includes(prefix)) setAttr(el, "style", settled(style));
         if (el.tagName !== "style") continue;
         const css = textOf(el);
-        if (css.includes("page-archiver-string-")) setStyleText(el, settled(css));
+        if (css.includes(prefix)) setStyleText(el, settled(css));
       }
     },
   };

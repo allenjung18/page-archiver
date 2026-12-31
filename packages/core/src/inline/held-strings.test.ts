@@ -55,6 +55,8 @@ it.each([
   ["an image-set() behind an escaped name", String.raw`<style>${TEXT}p{background:image-set(var(--\6e) 1x)}</style>${SET}`],
   ["a custom function's argument", `<style>${TEXT}p{background:--img(var(--n))}</style>${SET}`],
   ["a custom function's body", `<style>${TEXT}@function --img(){result:var(--n)}p{background:image-set(--img() 1x)}</style>${SET}`],
+  ["a custom function's default argument", `<style>${TEXT}@function --img(--a:var(--n)){result:image-set(var(--a) 1x)}p{background:--img()}</style>${SET}`],
+  ["a src()", `<style>${TEXT}p{background:src(var(--n))}</style>${SET}`],
   ["a sheet that does not parse", `<style>${TEXT}</style><style>p{background:image-set(var(--n) 1x)}b{</style>${SET}`],
   ["an SVG attribute", `<style>${TEXT}</style>${SET}<svg><rect mask="image-set(var(--n) 1x)"/></svg>`],
   ["no rule at all", SET],
@@ -63,7 +65,7 @@ it.each([
 });
 
 it("inlines a fallback in a custom property that is itself an image, and leaves the page's own marker-like text", async () => {
-  const out = await archive(`<style>p{--b:image-set(var(--no,"photo.png") 1x);background:var(--b)}b{--t:"page-archiver-string-7"}</style>`);
+  const out = await archive(`<style>p{--b:image-set(var(--no,"photo.png") 1x);background:var(--b)}b{--t:"page-archiver-string-0"}</style>`);
   expect(out).toContain(`--b:image-set(var(--no,"${URI}") 1x)`);
-  expect(out).toContain(`--t:"page-archiver-string-7"`);
+  expect(out).toContain(`--t:"page-archiver-string-0"`);
 });

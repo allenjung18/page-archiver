@@ -339,9 +339,9 @@ element that was not in that place as the clone was made, or one tree ends befor
   (`HeldStrings.hold`, `inline/held-strings.ts`), and `settle` replaces the marks when every sheet
   is in the document. The string is put back as written when a declaration uses its property and
   none can make an image of it; else it gets the image. A use makes an image when its value holds an
-  `image-set()` or a custom function's call, when it is in an `@function` or in a sheet postcss
-  cannot parse, or when it is an SVG attribute with an `image-set()`; a use in another custom
-  property counts as that property's uses do. This goes by the property's name in the whole
+  `image-set()`, a `src()` or a custom function's call, when it is in an `@function` (its body or
+  its parameters' defaults) or in a sheet postcss cannot parse, or when it is an SVG attribute with
+  one of those calls; a use in another custom property counts as that property's uses do. This goes by the property's name in the whole
   document, not by element: a name used both ways gets the image everywhere, and so does one that
   nothing uses. `inlineCss` called directly has no `held` and always puts the image in.
 - `img src` (with `srcset`, `sizes`, `loading` removed, and `srcset` and `sizes` of a `<source>` too), `input type=image`, `video poster`,
