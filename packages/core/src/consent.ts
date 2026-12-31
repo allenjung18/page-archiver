@@ -33,6 +33,8 @@ export const DEFAULT_DISMISS_SELECTORS: readonly string[] = [
 const AFTER_CLICK_MS = 400;
 
 async function dismissIn(frame: Frame, selectors: readonly string[], wanted: () => boolean): Promise<string | undefined> {
+  const present = await frame.locator(selectors.join(", ")).count().catch(() => undefined);
+  if (present === 0) return undefined;
   for (const selector of selectors) {
     try {
       const target = frame.locator(selector).first();

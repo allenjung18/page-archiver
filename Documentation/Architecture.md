@@ -67,7 +67,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    the wait for it on `framenavigated` and `framedetached`), an optional `waitFor`
    selector, the `dismiss` selectors, then `dismissConsent` (`consent.ts`), which clicks the
    first visible button of `DEFAULT_DISMISS_SELECTORS` in every frame (each consent manager's
-   *reject* button is listed before its *accept* button). A child frame that does not answer
+   *reject* button is listed before its *accept* button; a frame that has none of them is asked only once). A child frame that does not answer
    (`answers.ts`), such as a `loading="lazy"` one far down the page or one whose server never
    replies, is waited for `FRAME_DEADLINE_MS` (5 s), all the frames at the same time, and then
    passed over at once in this step and the next two until it does answer (one that goes silent while its buttons or its videos are
