@@ -346,7 +346,7 @@ element that was not in that place as the clone was made, or one tree ends befor
 - **An HTML page is no image, font or stylesheet.** `getFile` (`inline/file.ts`) sets one aside, with the
   warning of a file that could not be fetched, wherever such a file is inlined, so a page
   on 127.0.0.1 cannot bring a page of the library server, write token included, into its archive.
-  Where the page came from fetching again after a repeat that broke off, and the same file had loaded whole earlier,
+  Where the page came from fetching again, because the last recording could not be used, and the same file had loaded whole earlier,
   that answer is used in its place (`getAnswer`).
   `isHtmlPage` (`inline/datauri.ts`) goes by how the body begins (a doctype or a common tag of HTML, those in
   `PAGE_START` and `FRAGMENT_START`, after white space,
