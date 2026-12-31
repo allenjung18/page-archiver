@@ -35,6 +35,8 @@ it.each([
   ["a tab in an encoded link in a url()", `<style>p{b:url("/r?u=https%3A%2F%2Fbob%3As3\tcret%40a.test%2F")}</style>`, `url("/r?u=https%3A%2F%2Fa.test%2F")`],
   ["a style end tag written as a CSS escape in a url()", `<style>p{b:url("https://bob:s3\tcret@a.test/\\3c /style>\\3c img src=x>")}</style>`, `url("https://a.test/\\3c /style>\\3c img src=x>")}</style>`],
   ["a space in a password in one line of CSS", `<p style="b:url('https://bob:s3 cret@a.test/i.png')">x</p>`, `url(&quot;https://a.test/i.png&quot;)`],
+  ...["data-src", "data-href", "data-url", "data-page-archiver-unfetched-data-src"].map((name) => [`white space in a ${name}`, `<img ${name}="https://bob.x s3cret@a.test">`, `${name}="https://a.test"`]),
+  ["a password with a quote after a number in text", `<p data-n='https://bob:12" s3cret@a.test'>x</p>`, `data-n="https://a.test"`],
   ["a tab in a lowsrc", `<img lowsrc="https://bob.x&#9;s3cret@a.test">`, `lowsrc="https://a.test"`],
 ])("reads %s as a browser does, and drops the password in it", (_, body, clean) => {
   expect(stored(body)).toContain(clean);
@@ -54,8 +56,11 @@ it.each([
   "(https://a.test:8443)\nbob@a.test",
   "is it https://a.test or bob@a.test? ask",
   "https: write to bob@a.test/",
+  ...[`"`, "'", "}", "*", "…", "`", ">", "”", `"},`, "**."].map((mark) => `https://a.test:8443${mark} or ask bob@a.test`),
+  "see https://a.test:8443*\nbob@a.test",
 ])("keeps the text %j of a data attribute whole, on an http page too", (text) => {
-  for (const url of [URL_OF_PAGE, "http://a.test/k"]) expect(stored(`<p data-note="${text}">x</p>`, url)).toContain(`data-note="${text}"`);
+  const written = text.replaceAll('"', "&quot;");
+  for (const url of [URL_OF_PAGE, "http://a.test/k"]) expect(stored(`<p data-note="${written}">x</p>`, url)).toContain(`data-note="${written}"`);
 });
 
 it("leaves CSS that holds no password as it is written", () => {
@@ -63,9 +68,17 @@ it("leaves CSS that holds no password as it is written", () => {
   expect(stored(`<style>${css}</style>`)).toContain(`<style>${css}</style>`);
 });
 
+it("reads a stylesheet with an @ and thousands of nested image-set()s in one go", () => {
+  const css = `p{b:${"image-set(".repeat(50_000)}"https://bob:s3\tcret@a.test/i.png" 1x${")".repeat(50_000)}}`;
+  const start = performance.now();
+  expect(stored(`<style>${css}</style>`)).toContain(`("https://a.test/i.png" 1x)`);
+  expect(performance.now() - start).toBeLessThan(5000);
+});
+
 it.each([
   ["many split passwords", "http://u\t:p@a.test/ ".repeat(50_000)],
   ["a long run of commas", `https://a.b${",".repeat(200_000)}:p@a.test`],
+  ["a long run of quotes", `https://a.b:1${"'".repeat(200_000)}:p@a.test`],
 ])("reads an attribute with %s in one go", (_, value) => {
   const start = performance.now();
   expect(stored(`<p data-n="${value}">x</p>`)).not.toContain(":p@");
