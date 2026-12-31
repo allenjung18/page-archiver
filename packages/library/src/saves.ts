@@ -227,8 +227,7 @@ function oldestFirst(root: string, marks: Mark[]): Mark[] {
 
 export function settleSaves(db: Database.Database, root: string): Skipped[] {
   let busy: unknown = null;
-  eraseOrphans(root);
-  return oldestFirst(root, listMarked(root, "saving")).flatMap(({ name, id, stamp: pid }) => {
+  const unsettled = oldestFirst(root, listMarked(root, "saving")).flatMap(({ name, id, stamp: pid }) => {
     try {
       if (busy) throw busy;
       settleSave(db, root, name, id, pid);
@@ -240,4 +239,5 @@ export function settleSaves(db: Database.Database, root: string): Skipped[] {
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
   });
+  return [...unsettled, ...eraseOrphans(root)];
 }

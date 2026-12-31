@@ -168,6 +168,56 @@ test.each([
   expect(box.querySelector("iframe") === null).toBe(said !== null);
 });
 
+async function openRefused(): Promise<void> {
+  await recaptureWith(async () => {});
+  answers["GET /archive/kelp-v1/original"] = REFUSED_COPY;
+  answers["GET /api/pages/kelp-v1"] = answerFor(1, 2);
+  await press("v1");
+  expect(box.querySelector("iframe")).toBeNull();
+  answers["GET /archive/kelp-v1/original"] = GOOD_COPY;
+}
+
+const loadCopy = () => act(async () => void box.querySelector("iframe")!.dispatchEvent(new Event("load")));
+
+test("a refused copy is asked for again when its page is opened again, and a shown one is left as it is", async () => {
+  await openRefused();
+  answers["GET /api/pages"] = { status: 200, body: [version(1, 2)] };
+  await press("Try again");
+  answers["GET /archive/kelp-v1/original"] = REFUSED_COPY;
+  await press("Original");
+  const told = box.querySelector('.viewer [role="alert"]');
+  await press("Try again");
+  expect(box.querySelector('.viewer [role="alert"]')).not.toBe(told);
+  answers["GET /archive/kelp-v1/original"] = GOOD_COPY;
+  await press("Kelp");
+  const shown = box.querySelector("iframe");
+  expect(shown).not.toBeNull();
+  await press("Kelp");
+  expect(box.querySelector("iframe")).toBe(shown);
+});
+
+test.each([
+  ["goes to the copy that Try again brought", false],
+  ["stays in a field that was chosen meanwhile", true],
+])("the focus %s", async (_, moves) => {
+  await openRefused();
+  button("Try again")!.focus();
+  await press("Try again");
+  if (moves) draft().focus();
+  await loadCopy();
+  expect(document.activeElement).toBe(moves ? draft() : box.querySelector("iframe"));
+});
+
+test("a copy that is refused after a clicked link is not said to be loaded again", async () => {
+  (document.activeElement as HTMLElement).blur();
+  await loadCopy();
+  expect(document.activeElement).toBe(document.body);
+  answers["GET /archive/kelp-v1/original"] = REFUSED_COPY;
+  await loadCopy();
+  expect(box.querySelector(".copy-note")!.textContent).toBe("");
+  expect(box.querySelector('.viewer [role="alert"]')!.textContent).toBe("This copy cannot be shown: wrong folder");
+});
+
 test("a tag reply that comes after another version was opened leaves that version alone", async () => {
   await recaptureWith(async () => {});
   const tagged = held("POST /api/pages/kelp-v2/tags");

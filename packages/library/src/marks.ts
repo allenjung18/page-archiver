@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { isCaptureDir, listCaptureFolders } from "./layout.ts";
+import { causeOf, REINDEX_AGAIN } from "./errors.ts";
+import { isCaptureDir, listCaptureFolders, type Skipped } from "./layout.ts";
 import { carriedName, isStagedName, parseCarried, parseMark, stagedName, tempName, type Mark, type MarkKind } from "./mark-names.ts";
 
 export interface TagChange {
@@ -123,8 +124,11 @@ export function readCarried(root: string, mark: string): Carried | null {
 }
 
 export function eraseMark(root: string, mark: string): void {
-  eraseMarked(root, mark);
-  eraseMarked(root, carriedName(mark));
+  try {
+    eraseMarked(root, mark);
+  } finally {
+    eraseMarked(root, carriedName(mark));
+  }
 }
 
 export const folderEnding = (root: string, id: string): string | null => listCaptureFolders(root).find((found) => found.endsWith(`-${id}`)) ?? null;
@@ -149,10 +153,17 @@ export function beingWritten(root: string): Set<string | null> {
   );
 }
 
-export function eraseOrphans(root: string): void {
-  for (const carried of readdirSync(root).map(parseCarried)) {
-    if (!carried) continue;
+export function eraseOrphans(root: string): Skipped[] {
+  return readdirSync(root).flatMap((name) => {
+    const carried = parseCarried(name);
+    if (!carried) return [];
     const { file, mark, writer } = carried;
-    if (!existsSync(join(root, mark.name)) && !isRunning(mark.stamp) && !isRunning(writer)) eraseMarked(root, file);
-  }
+    if (existsSync(join(root, mark.name)) || isRunning(mark.stamp) || isRunning(writer)) return [];
+    try {
+      eraseMarked(root, file);
+      return [];
+    } catch (err) {
+      return [{ dir: file, reason: `the notes of a save that has ended could not be erased (${causeOf(err)}); put that right, ${REINDEX_AGAIN}` }];
+    }
+  });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import * as api from "./api.ts";
 import type { PageRecord, VersionRef } from "./api.ts";
 import { day } from "./dates.ts";
@@ -9,12 +9,15 @@ export type View = "original" | "reader";
 
 const GONE = "This page is no longer in the archive.";
 
-function Copy({ src, title }: { src: string; title: string }) {
+function Copy({ src, title, generation }: { src: string; title: string; generation: number }) {
   const [attempt, setAttempt] = useState(0);
   const [tries, setTries] = useState(0);
   const [allowed, setAllowed] = useState<string | null>(null);
   const [failure, setFailure] = useState<LoadError | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const isRefused = useRef(false);
+  const wasRetried = useRef(false);
   const turn = `${attempt}/${tries}`;
 
   useEffect(() => {
@@ -24,29 +27,46 @@ function Copy({ src, title }: { src: string; title: string }) {
       .mayShow(src)
       .then(() => {
         if (!live) return;
+        isRefused.current = false;
         setAllowed(turn);
         setFailure(null);
       })
       .catch((e: Error) => {
-        if (live) setFailure({ message: e.message, retrying: false, attempt: tries });
+        if (!live) return;
+        isRefused.current = true;
+        setFailure({ message: e.message, retrying: false, attempt: tries });
       });
     return () => {
       live = false;
     };
   }, [src, turn, tries]);
 
+  useEffect(() => {
+    if (isRefused.current) setTries((n) => n + 1);
+  }, [generation]);
+
+  useEffect(() => {
+    if (!loaded || !wasRetried.current) return;
+    wasRetried.current = false;
+    if (document.activeElement === document.body) frame.current?.focus();
+  }, [loaded]);
+
   const isShown = allowed === turn;
   const onLoad = () => {
     if (loaded) setAttempt((n) => n + 1);
     setLoaded(!loaded);
+  };
+  const onRetry = () => {
+    wasRetried.current = true;
+    setTries((n) => n + 1);
   };
   return (
     <>
       <p className="hint copy-note" role="status">
         {attempt > 0 && isShown && "Links do not open inside a saved copy, so it was loaded again. The page's own address is above."}
       </p>
-      {failure && <Failure error={failure} what="This copy cannot be shown" onRetry={() => setTries((n) => n + 1)} />}
-      {isShown && <iframe key={turn} inert={!loaded} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />}
+      {failure && <Failure error={failure} what="This copy cannot be shown" onRetry={onRetry} />}
+      {isShown && <iframe key={turn} ref={frame} inert={!loaded} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />}
     </>
   );
 }
@@ -208,7 +228,7 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
           </form>
         </div>
       </header>
-      <Copy key={`${page.id}/${view}/${presses}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} />
+      <Copy key={`${page.id}/${view}/${presses}`} title={`${view === "reader" ? "Reader copy" : "Archived page"}: ${page.title}`} src={`/archive/${page.id}/${view}`} generation={generation} />
     </section>
   );
 }

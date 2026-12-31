@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARCHIVE_FILE, capture, importHtml, normalizeTags, readSavedHeader, writeCapture, type Archive, type CaptureOptions } from "@page-archiver/core";
+import { ARCHIVE_FILE, capture, importHtml, normalizeTags, printable, readSavedHeader, writeCapture, type Archive, type CaptureOptions } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { openIndex, rebuildIndex, type Index, type RebuildReport } from "./db.ts";
 import { emptyLog, withoutWaiting } from "./erase.ts";
@@ -264,7 +264,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     },
     async importFile(file, opts = {}) {
       const { html, ...source } = readSource(file);
-      return (await importText(html, { ...opts, ...source }, (left) => console.warn(left))).page;
+      return (await importText(html, { ...opts, ...source }, (left) => console.warn(`warning: ${printable(basename(file))}: ${left}`))).page;
     },
     importHtml: (html, opts) => importText(html, opts),
     list: (filters) => run((db) => listPages(db, filters)),

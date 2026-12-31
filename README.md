@@ -372,7 +372,7 @@ it is stored, and the errors `pa serve` logs for a request are printed without c
 `pa save` takes at most one of `-o`, `-d` and `--library`; `--tag` and the `--no-*` extras are
 refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `warning:` line
 (a warning is not a failure), unless `-o` or `-d` names an earlier save. So is a page that is in the list when only the
-library's own notes on the save (`.saving-…`) could not be erased: the warning names them, and `pa reindex` erases them once the cause is put right. `pa serve --library <dir>` serves another library, `--port 0`
+library's own notes on the save (`.saving-…`) could not be erased: the warning names them, and `pa reindex` erases them once the cause is put right (stop `pa serve` first, if it runs). `pa serve --library <dir>` serves another library, `--port 0`
 picks any free port, and a port in use fails with `port N is in use: pass another with --port`.
 Environment: `PA_LIBRARY` (the library folder; set but empty it means `~/Archive/pages`, while
 `--library ""` is refused), `PA_NO_OPEN=1` (no browser), and `PAGES_PORT` / `ASSETS_PORT` for the
