@@ -15,6 +15,7 @@ const TAKEN = [
   ...techs(["features-opentype", "features-aat", "color-COLRv0", "color-COLRv1", "color-sbix", "color-CBDT", "variations", "palettes"]),
   ...techs(["variations, palettes", " /**/VARIATIONS ", "\\76 ariations"]),
   "url($U) format(woff2)/**/tech(variations)",
+  "url($U) tech(variations)/**/",
 ];
 
 const PASSED_OVER = [

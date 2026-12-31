@@ -465,14 +465,15 @@ not parse.
 
 Fonts (`inline/fonts.ts`): `createFontFilter` keeps an `@font-face` rule only when the page's
 `FontFaceSet` loaded that face (a rule the set does not know is kept). `pruneFontSrc` then keeps, of
-the `url()` entries in the rule's `src`, only the one that loaded, and every `local()`. The page may have fetched
-more than one of them (another for another face, by a preload or as a picture), so it takes those
-the page fetched and Chromium would try (`chromiumTries`), and of these the first whose file is a font by its
-first bytes (`isFontFile`), or the first when none is. When Chromium would try none of the fetched
-ones, the first fetched is kept; when the page fetched none, the list stays as it is.
-Chromium tries an entry with no `format()` and no `tech()`; a `format()` has to be one it knows (`woff2`, `woff`,
-`truetype`, `opentype`, `collection`; the `-variations` names only in quotes), every name in a `tech()` one it supports, and
-nothing else may follow. `test/e2e/font-entries.ts` lists the forms, checked against Chromium.
+the `url()` entries in the rule's `src`, only the one that loaded, and every `local()`. The page may
+have fetched more than one of them (another for another face, by a preload or as a picture), so it
+takes those the page fetched and Chromium would try (`chromiumTries`), and of these the first whose
+file is a font by its first bytes (`isFontFile`), or the first when none is. When Chromium would try
+none of the fetched ones, the first fetched is kept; when the page fetched none, the list stays as
+it is. Chromium tries an entry with no `format()` and no `tech()`; a `format()` has to be one it
+knows (`woff2`, `woff`, `truetype`, `opentype`, `collection`, and, only in quotes, the first four
+with `-variations` after them), every name in a `tech()` one it supports, and nothing else may
+follow. `test/e2e/font-entries.ts` lists the forms, checked against Chromium.
 
 `toDataUri` (`inline/datauri.ts`) takes the response's MIME type, or sniffs the bytes for the
 common image and font signatures when it is missing or generic (`sniffMime`, `effectiveMime`).
