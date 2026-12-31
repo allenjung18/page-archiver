@@ -135,7 +135,7 @@ test("a page that shows a server page in an <object> gets no MHTML copy, since t
     const [refused, other] = [await save("/server"), await save("/other")];
     expect(refused.mhtml).toBeUndefined();
     expect(refused.html).not.toContain(token);
-    expect(refused.warnings).toContain("no MHTML copy: the page holds a page of the page-archiver server, which carries the write token: it is not saved");
+    expect(refused.warnings).toContain("no MHTML copy: it would hold a page of the page-archiver server, which carries the write token");
     expect(mhtmlText(other.mhtml!)).toContain("abc123");
   } finally {
     server.close();

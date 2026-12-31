@@ -30,6 +30,10 @@ it.each([
   ["in a frame's address set aside", page(`<iframe data-page-archiver-unfetched-src="data:text/html;base64,${base64(SERVER_PAGE)}"></iframe>`)],
   ["in a data: URI of a frame's srcdoc", page(frame(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`)))],
   ["in a data: URI of a data: URI", page(`<a href="data:text/html;base64,${base64(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`))}">x</a>`)],
+  ["in a link of a link, encoded twice", page(`<a href="data:text/html,${encoded(page(`<a href="data:text/html,${encoded(SERVER_PAGE)}">x</a>`))}">x</a>`)],
+  ["in a link, behind an icon of its own", page(`<a href="data:text/html,${encoded(`<link rel="icon" href="data:image/png;base64,aGk=">${SERVER_PAGE}`)}">x</a>`)],
+  ["in a url() after another in base64", page(`<style>p{b:url(data:;base64,aGk=);c:url(data:;base64,${base64(SERVER_PAGE)})}</style>`)],
+  ["in a url() after an open tag in another", page(`<style>p{b:url("data:image/svg+xml,%3Cstyle%3E");c:url("data:text/html,${encoded(SERVER_PAGE)}")}</style>`)],
 ])("refuses a file that carries the server's write token %s, without repeating it", (_, html) => {
   expect(() => load(html)).toThrow(/^(?!.*0123456789)the file holds a page of the page-archiver server, which carries the write token: it is not saved$/);
 });
@@ -42,4 +46,11 @@ it("imports a page whose data: URI holds a pa-token meta that is not the server'
   const kept = [`data:text/html;base64,${base64(page(meta("abc123")))}`, "data:text/html;base64,pa-token!", "data:text/html,100%&pa-token"];
   const { html } = load(page(kept.map((href) => `<a href="${href}">x</a>`).join("")));
   for (const href of kept) expect(html).toContain(href.replace("&", "&amp;"));
+});
+
+it("reads a stylesheet with many data: URIs and a class named like the token in one go", () => {
+  const css = 'p{b:url("data:image/svg+xml,%3Csvg/%3E")}'.repeat(3000) + "data:".repeat(20000) + ".spa-token{}";
+  const start = performance.now();
+  expect(load(page(`<style>${css}</style>`)).html).toContain(".spa-token");
+  expect(performance.now() - start).toBeLessThan(5000);
 });

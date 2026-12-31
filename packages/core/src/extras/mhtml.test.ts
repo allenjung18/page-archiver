@@ -1,5 +1,6 @@
+import type { Page } from "playwright";
 import { describe, expect, it } from "vitest";
-import { MhtmlError, parseMhtml } from "./mhtml.ts";
+import { captureMhtml, MhtmlError, parseMhtml } from "./mhtml.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 250]);
 
@@ -67,5 +68,23 @@ describe("parseMhtml", () => {
     ];
     for (const [text, why] of cases) expect(() => parseMhtml(text), String(why)).toThrow(why);
     expect(() => parseMhtml(sample({ close: false }))).toThrow(MhtmlError);
+  });
+});
+
+describe("captureMhtml", () => {
+  const pageWith = (data: string) => ({ context: () => ({ newCDPSession: async () => ({ send: async () => ({ data }), detach: async () => {} }) }) }) as unknown as Page;
+  const withMeta = (meta: string) => sample().replace("<head>", `<head>${meta}`);
+  const TOKEN = "0123456789abcdef".repeat(2);
+
+  it.each([
+    ["on one line", "pa-token"],
+    ["split by a soft line break", "pa-to=\r\nken"],
+  ])("refuses a copy that holds a server page, its token's name %s", async (_, name) => {
+    await expect(captureMhtml(pageWith(withMeta(`<meta name=3D"${name}" content=3D"${TOKEN}">`)))).rejects.toThrow("it would hold a page of the page-archiver server");
+  });
+
+  it("returns a copy that only names the token", async () => {
+    const data = withMeta(`<meta name=3D"pa-token" content=3D"none">`);
+    expect(await captureMhtml(pageWith(data))).toBe(data);
   });
 });

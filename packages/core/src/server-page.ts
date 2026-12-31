@@ -10,28 +10,32 @@ function hasTokenMeta(doc: Document): boolean {
   return allElements(doc).some((el) => el.tagName === "meta" && getAttr(el, "name") === NAME && WRITE_TOKEN.test(getAttr(el, "content") ?? ""));
 }
 
-function percentDecoded(text: string): string {
-  return text.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+function percentDecoded(text: string, rounds = 5): string {
+  const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return decoded === text || rounds === 1 ? decoded : percentDecoded(decoded, rounds - 1);
 }
 
-function base64Run(text: string, start: number): string {
-  const other = /[^A-Za-z0-9+/ \t\n\r\f]/g;
-  other.lastIndex = start;
-  const run = text.slice(start, other.exec(text)?.index).replace(/\s/g, "");
+function base64Run(text: string): string {
+  const run = /^[A-Za-z0-9+/\s]*/.exec(text)![0].replace(/\s/g, "");
   return run.length % 4 === 1 ? run.slice(0, -1) : run;
 }
 
+function markupHolds(markup: string): boolean {
+  return markup.includes(NAME) && holdsServerPage(parseDocument(markup), false);
+}
+
 function dataUriHolds(written: string): boolean {
-  const text = written.replace(/[\t\n\r]/g, "");
-  if (!/data:/i.test(text)) return false;
-  const decoded = percentDecoded(text);
-  for (const m of decoded.matchAll(/data:[^,]*,/gi)) {
-    const start = m.index + m[0].length;
-    const body = /;\s*base64\s*,$/i.test(m[0]) ? atob(base64Run(decoded, start)) : decoded.includes(NAME) ? decoded.slice(start) : "";
-    if (body.includes(NAME) && holdsServerPage(parseDocument(body))) return true;
-    if (body !== "" && body.length < decoded.length && dataUriHolds(body)) return true;
-  }
-  return false;
+  const joined = written.replace(/[\t\n\r]/g, "");
+  if (!/data:/i.test(joined)) return false;
+  const text = percentDecoded(joined);
+  const uris = [...text.matchAll(/data:[^,<>]{0,500},/gi)];
+  return uris.some((uri, i) => {
+    const body = text.slice(uri.index + uri[0].length, uris[i + 1]?.index);
+    if (markupHolds(body)) return true;
+    if (!/;\s*base64\s*,$/i.test(uri[0])) return false;
+    const bytes = atob(base64Run(body));
+    return markupHolds(bytes) || dataUriHolds(bytes);
+  });
 }
 
 const cssHolds = (text: string) => dataUriHolds(text) || (text.includes("\\") && dataUriHolds(unescapeCss(text)));
@@ -54,9 +58,12 @@ function refuse(where: string): never {
   throw new RefusedUrlError(`${where} ${SERVER_PAGE}: it is not saved`);
 }
 
+export function showsServerPage(doc: Document): boolean {
+  return hasTokenMeta(doc) || frameHolds(doc, false);
+}
+
 export function refuseServerPage(doc: Document, topFrame: boolean): void {
-  if (hasTokenMeta(doc)) refuse(topFrame ? "the page ends on" : "the page holds");
-  if (frameHolds(doc, false)) refuse("the page holds");
+  if (showsServerPage(doc)) refuse(topFrame && hasTokenMeta(doc) ? "the page ends on" : "the page holds");
 }
 
 export function refuseServerFile(doc: Document): void {

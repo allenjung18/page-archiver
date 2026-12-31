@@ -52,7 +52,7 @@ function importStrings(text: string): CssRef[] {
   return found;
 }
 
-const cssString = (value: string) => `"${value.replace(/["\\]/g, "\\$&").replace(/[\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
+const cssString = (value: string) => `"${value.replace(/["\\]/g, "\\$&").replace(/[\n\r\f<]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}"`;
 
 function dropCssUrls(css: string, refs: readonly CssRef[], drop: typeof dropLinkCredentials, hosts: ReadonlySet<string>): string {
   let out = "";
@@ -70,27 +70,33 @@ function dropCssUrls(css: string, refs: readonly CssRef[], drop: typeof dropLink
 
 export function dropCssCredentials(text: string, hosts: ReadonlySet<string>): string {
   let css = CSS.reduce((written, form) => written.replace(form, dropFor(hosts)), text);
-  if (!/[\t\n\r\\]/.test(css) || !/@|\\0*40/.test(css)) return css;
+  if (!/[\t\n\r\\]/.test(css) || !/@|%40|\\0*40/.test(css)) return css;
   for (const refsOf of [urlTokens, imageSetStrings, importStrings]) css = dropCssUrls(css, refsOf(css), dropLinkCredentials, hosts);
   return dropCssUrls(css, customPropertyStrings(css, "list"), dropTextCredentials, hosts);
 }
 
-type IsLogin = (written: string) => boolean;
+type IsLogin = (written: string, start: string, rest: string) => boolean;
 
 const isAnyLogin: IsLogin = () => true;
 
-const isLoginInText: IsLogin = (written) => !/\s/.test(written) || (/^[\t\n\r]*[^\s:]*:\S/.test(written) && !/^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+(?::\d*)?\s/.test(written));
+const HOST_NAME_THEN_TEXT = /^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+(?::\d*)?\s/;
+
+const isLoginInText: IsLogin = (written, start, rest) => {
+  if (/[\\/][\t\n\r]*$/.test(start) && /^[^\s\\/?#]*(?:[\\/]|[?#]\S)/.test(rest)) return true;
+  return !HOST_NAME_THEN_TEXT.test(written) && (/^[^:]*:\S/.test(written) || /^\S[^ ]*$/.test(written));
+};
 
 function dropSplit(text: string, form: RegExp, hosts: ReadonlySet<string>, isLogin: IsLogin): string {
   const at: number[] = [];
   for (let i = 0; i < text.length; i++) if (!/[\t\n\r]/.test(text[i]!)) at.push(i);
   let out = "";
   let end = 0;
-  for (const m of at.map((i) => text[i]).join("").matchAll(form)) {
+  const joined = at.map((i) => text[i]).join("");
+  for (const m of joined.matchAll(form)) {
     const [whole, start, host] = m as unknown as [string, string, string];
     const from = at[m.index + start.length - 1]! + 1;
     const to = at[m.index + whole.length - host.length - 1]! + 1;
-    if (!hostIn(hosts, `http://${host}`) || !isLogin(text.slice(from, to).replace(/(?:@|%40)$/, ""))) continue;
+    if (!hostIn(hosts, `http://${host}`) || !isLogin(text.slice(from, to), start, host + joined.slice(m.index + whole.length))) continue;
     out += text.slice(end, from);
     end = to;
   }
@@ -103,7 +109,7 @@ function dropWritten(value: string, base: string, hosts: ReadonlySet<string>, is
     if (!URL.canParse(value, from)) continue;
     const u = new URL(value, from);
     if (!/^https?:$/.test(u.protocol) || !hasCredentials(u) || !hostIn(hosts, u.href)) continue;
-    value = value.replace(LINK, (whole, start: string) => (isLogin(whole.slice(start.length, -1)) ? start : whole));
+    value = value.replace(LINK, (whole, start: string) => (isLogin(whole.slice(start.length), start, value.slice(whole.length)) ? start : whole));
   }
   const safe = dropCredentials(value, hosts);
   return /[\t\n\r]/.test(safe) ? [WRITTEN, ENCODED].reduce((text, form) => dropSplit(text, form, hosts, isLogin), safe) : safe;

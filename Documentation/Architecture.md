@@ -532,12 +532,14 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 
 A file that holds a page of the library server is refused before anything is written: `refuseServerFile` (`server-page.ts`) looks
 at the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, and decodes each `data:` URI in their
-attributes and stylesheets, and one inside that.
+attributes and stylesheets, and one inside that. A `data:` document in a frame or an `<object>` is gone by then: the
+sanitizer has taken it out.
 
 `dropLinkCredentials` (`page-url.ts`) reads a URL attribute as a browser does, without tabs and line breaks, and takes out
 every user name and password of the page's host. In any other attribute `dropTextCredentials` leaves what looks like a
-sentence: words between the `https:` and the `@` that hold no password. `dropCssCredentials` reads each URL in a stylesheet
-with its escapes undone, and writes it anew only when it held a password.
+sentence: words between the `https:` and the `@` with white space in them, no `name:password` and no path after the host
+(`isLoginInText`). `dropCssCredentials` reads each URL in a stylesheet
+with its escapes undone, and writes it anew only when it took a user name or password out.
 
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
 the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, before anything is stamped or read

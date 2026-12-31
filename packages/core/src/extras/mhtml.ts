@@ -1,6 +1,7 @@
 import type { Page } from "playwright";
 import { parseDocument } from "../dom.ts";
-import { refuseServerPage } from "../server-page.ts";
+import { SERVER_PAGE } from "../page-url.ts";
+import { showsServerPage } from "../server-page.ts";
 
 export const MHTML_FILE = "archive.mhtml";
 
@@ -19,7 +20,8 @@ const TOKEN_NAME = new RegExp([..."pa-token"].join(String.raw`(?:=\r?\n)?`));
 
 function refuseServerCopy(mhtml: string): void {
   if (!TOKEN_NAME.test(mhtml)) return;
-  for (const { type, body } of parseMhtml(mhtml).parts) if (type.includes("html")) refuseServerPage(parseDocument(body.toString("utf8")), false);
+  const holds = parseMhtml(mhtml).parts.some(({ type, body }) => type.includes("html") && showsServerPage(parseDocument(body.toString("utf8"))));
+  if (holds) throw new Error(`it would hold ${SERVER_PAGE}`);
 }
 
 export interface MhtmlPart {

@@ -265,12 +265,13 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   keep, and do not print it. `save` also refuses a page that ends on such a URL, on the
   `pa serve` of the default port, or on the page of one on any port that holds its write token, and one that holds such a page in a
   frame; one that shows it in an `<object>`, an `<embed>` or a `<frame>` is saved without an MHTML copy. `import`
-  refuses a file that holds such a page, in a frame or a `data:` URI too.
+  refuses a file that holds such a page, in a frame or a `data:` URI too; a `data:` page that a frame or an `<object>` shows is taken out.
   For a file saved from a URL with a user name or password, give `import` the URL without them (`--url`).
   `import` also takes a user name or password out of the http and https URLs of the page's own host in the file, links and text, share links that hold one included,
   and in links and CSS also when a tab or a line break splits the URL, which a browser reads past;
   one written in another way (on its own, encoded twice, or without `http:` anywhere but in a
-  link, a `srcset` or a URL in CSS) stays.
+  link, a `srcset` or a URL in CSS) stays, and so does one in text that reads as a sentence. A page imported by an earlier version
+  can still hold one: delete that page, then import its file again.
 - `import` keeps the values of secret fields out of what it stores, by the rule under **State** above, read from the
   file's markup: in the page, in a frame's `srcdoc`, in one set aside, and in a `<template>` in any of them. A warning
   says how many fields held one, and never what it was. The file you import is not changed, so it still holds them.

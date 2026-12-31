@@ -23,6 +23,17 @@ it.each([
   ["a quote and an escaped newline in a url()", `<style>p{b:url('https://bob:s3\tcret@a.test/"\\a .png')}</style>`, `url("https://a.test/\\"\\a .png")`],
   ["a newline in an encoded link in a link", `<a href="/r?u=https%3A%2F%2Fbob%3As3\ncret%40a.test%2F">x</a>`, `href="/r?u=https%3A%2F%2Fa.test%2F"`],
   ["a space and a tab in a data attribute", `<img data-src="https://bob:s3 c\tret@a.test/i.png">`, `data-src="https://a.test/i.png"`],
+  ["a tab in the user name in a data attribute", `<img data-src="https://bo&#9;b:s3cret@a.test">`, `data-src="https://a.test"`],
+  ["a tab after the colon in a data attribute", `<img data-src="https://bob:&#9;s3cret@a.test">`, `data-src="https://a.test"`],
+  ["a tab in a user name alone in a data attribute", `<img data-src="https://s3&#9;cret@a.test">`, `data-src="https://a.test"`],
+  ["a space in the user name in a data attribute", `<img data-src="https://bob smith:s3cret@a.test">`, `data-src="https://a.test"`],
+  ["a login that reads like a host in a data attribute", `<img data-src="https://bob.x:12 s3cret@a.test/i.png">`, `data-src="https://a.test/i.png"`],
+  ["a space in the user name before a query in a data attribute", `<img data-src="https://bob x@a.test?i">`, `data-src="https://a.test?i"`],
+  ["a newline after the slashes of a link in text", `<p data-n="see https://\nbob:s3cret@a.test ok">x</p>`, `data-n="see https://a.test ok"`],
+  ["a newline in a login that reads like a host in text", `<p data-n="see https://bob.x:1\ns3cret@a.test/i">x</p>`, `data-n="see https://a.test/i"`],
+  ["a newline in a longdesc", `<img longdesc="https://bob.x\ncret@a.test">`, `longdesc="https://a.test"`],
+  ["a tab in an encoded link in a url()", `<style>p{b:url("/r?u=https%3A%2F%2Fbob%3As3\tcret%40a.test%2F")}</style>`, `url("/r?u=https%3A%2F%2Fa.test%2F")`],
+  ["a style end tag written as a CSS escape in a url()", `<style>p{b:url("https://bob:s3\tcret@a.test/\\3c /style>\\3c img src=x>")}</style>`, `url("https://a.test/\\3c /style>\\3c img src=x>")}</style>`],
 ])("reads %s as a browser does, and drops the password in it", (_, body, clean) => {
   expect(stored(body)).toContain(clean);
 });
@@ -35,6 +46,9 @@ it.each([
   "https://b.test/\nhttps://a.test\nbob@a.test",
   "write to https:\nbob@a.test",
   "//TODO: ask bob@a.test",
+  "see https://\na.test:8443\nbob@a.test",
+  "is it https://a.test or bob@a.test? ask",
+  "https: write to bob@a.test/",
 ])("keeps the text %j of a data attribute whole, on an http page too", (text) => {
   for (const url of [URL_OF_PAGE, "http://a.test/k"]) expect(stored(`<p data-note="${text}">x</p>`, url)).toContain(`data-note="${text}"`);
 });
