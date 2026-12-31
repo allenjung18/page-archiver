@@ -567,15 +567,17 @@ attributes and stylesheets, and one inside that, also when its quotes are writte
 written with references too (`data&colon;`, `pa&#45;token`). The references in its bytes are decoded only when the bytes
 hold `srcdoc`, `<meta` (`HOLDS_NAMES`), `data:` or a reference that writes a character of `data:`, a tab or a line break
 (`MAY_DECODE_TO_DATA`), which the bytes of an image seldom do. References are decoded before tabs and line breaks are
-taken out, as a browser does. A `data:` page is also read by its charset (`charsetOf`, `bytes.ts`): its byte order mark,
-then the charset of its media type, then its own `<meta>`. Only UTF-16 and ISO-2022-JP need it; every other encoding
-writes these names in ASCII. A `data:`
+taken out, as a browser does. A `data:` page may be in UTF-16 or ISO-2022-JP, the encodings that do not write these names
+in plain ASCII. Its bytes say so, not the charset it declares, which can be written in many ways: `readingsOf` (`bytes.ts`)
+decodes UTF-16 when it finds a tag written in it, and takes out the escapes of ISO-2022-JP, with the Japanese text between
+them read as one character. Such text is known only while it holds no byte above 127. A `data:`
 document in a frame or an `<object>` is gone by then: the
 sanitizer has taken it out.
 
 A page with more than 2,000 elements one inside the other, or more than 20 frames, is refused too, by the first parse of
 it (`parseBounded`, `nesting.ts`), before anything is written: parse5's serializer calls itself for each level and
-runs out of stack near 6,000. A browser nests no more than 513, so a page saved from one is never refused. The limits
+runs out of stack near 6,000. A browser's HTML parser nests no more than 513;
+only a page that a script built deeper can reach the limit. The limits
 hold in each frame and template, and in a `data:` page that names the token. Above 513 the page gets no reader copy, with a warning:
 Readability's time grows faster than the square of the depth.
 

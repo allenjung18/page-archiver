@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { base64, utf8, utf8Length } from "./bytes.ts";
+import { base64, readingsOf, utf8, utf8Length } from "./bytes.ts";
 
 function withoutBuffer<T>(fn: () => T): T {
   const g = globalThis as { Buffer?: unknown };
@@ -51,4 +51,8 @@ describe("utf8 and utf8Length", () => {
   it("keeps a leading BOM, as Buffer does", () => {
     expect(utf8(Buffer.from("﻿body{}"))).toBe("﻿body{}");
   });
+});
+
+it.each([["left open", ""], ["closed", "\u001b(B"]])("reads a Japanese run of 9 MB, %s, without running out of stack", (_, end) => {
+  expect(readingsOf(`\u001b$B${"x".repeat(9e6)}${end}`)).toContain(end ? "\ufffd" : `\u001b$B${"x".repeat(9e6)}`);
 });

@@ -291,6 +291,8 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   file again does not clean that copy: it is refused, or kept beside it as a new version.
 - `save` and `import` refuse a page whose HTML still reads differently after ten rounds of cleaning,
   since a script hidden in it could run when the saved page is opened. Nothing is written.
+- `import` refuses a page with more than 2,000 elements one inside the other, or more than 20 frames, and saves nothing.
+  A page with more than 513 is imported without a reader copy, and a warning says so.
 - `import` brings in archives page-archiver made, such as the extension's downloads, and pages
   saved by SingleFile: the URL and date from the page-archiver stamp or SingleFile's header
   comment (`--url` when the file has none), scripts and handlers removed, the file stamped,

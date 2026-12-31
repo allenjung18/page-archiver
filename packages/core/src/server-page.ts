@@ -1,4 +1,4 @@
-import { charsetOf, decodeBinary } from "./bytes.ts";
+import { readingsOf } from "./bytes.ts";
 import { allElements, getAttr, parseDocument, textOf, type Document } from "./dom.ts";
 import { unescapeCss } from "./inline/css-scan.ts";
 import { FRAME_ATTRIBUTES, parseBoundedWithFrames } from "./nesting.ts";
@@ -8,7 +8,6 @@ const WRITE_TOKEN = /^[0-9a-f]{32,}$/;
 const NAME = "pa-token";
 const HOLDS_NAMES = /<meta[\s/]|srcdoc/i;
 const AMPERSAND = /amp;|#0*38(?!\d);?|#x0*26(?![0-9a-f]);?/gi;
-const NOT_ASCII = /^(?:utf-16|iso-2022)/;
 const DATA = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:/i;
 const MAY_DECODE_TO_DATA = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:|srcdoc|&(?:#0*(?:9|10|13|58|65|68|84|97|100|116)(?!\d)|#x0*(?:[9ad]|3a|[46][14]|[57]4)(?![0-9a-f])|colon;|tab;|newline;)/i;
 
@@ -42,24 +41,27 @@ function markupHolds(markup: string): boolean {
 
 function bodyHolds(type: string, body: string, read: Set<string>): boolean {
   const inBase64 = /;\s*base64\s*,$/i.test(type);
-  const run = inBase64 ? base64Run(body) : "";
-  const bytes = inBase64 ? atob(run) : body;
-  const charset = charsetOf(bytes, type);
-  const encoded = charset !== null && NOT_ASCII.test(charset);
-  if (!inBase64 && !encoded) return false;
-  const seen = `${encoded ? charset : ""} ${inBase64 ? run : body}`;
-  if (read.has(seen)) return false;
-  read.add(seen);
-  return [bytes, ...(encoded ? [decodeBinary(bytes, charset)] : [])].some((page) => markupHolds(page) || dataUriHolds(page, read, MAY_DECODE_TO_DATA));
+  const bytes = inBase64 ? atob(base64Run(body)) : body;
+  if (read.has(bytes)) return false;
+  read.add(bytes);
+  return readingsOf(bytes).some((page) => markupHolds(page) || dataUriHolds(page, read, MAY_DECODE_TO_DATA));
+}
+
+function dataUrisIn(text: string): { type: string; start: number }[] {
+  const starts = [...text.matchAll(/data:/gi)].map((scheme) => scheme.index);
+  return starts.flatMap((start, i) => {
+    const type = /^[^,<>]*,/.exec(text.slice(start, starts[i + 1]))?.[0];
+    return type ? [{ type, start }] : [];
+  });
 }
 
 function dataUriHolds(written: string, read = new Set<string>(), start = DATA, rounds = 5): boolean {
   if (!start.test(written)) return false;
   const text = percentDecoded(written.replace(/[\t\n\r]/g, ""));
-  const uris = [...text.matchAll(/data:[^,<>]{0,500},/gi)];
+  const uris = dataUrisIn(text);
   const holds = uris.some((uri, i) => {
-    const body = text.slice(uri.index + uri[0].length, uris[i + 1]?.index);
-    return markupHolds(body) || bodyHolds(uri[0], body, read);
+    const body = text.slice(uri.start + uri.type.length, uris[i + 1]?.start);
+    return markupHolds(body) || bodyHolds(uri.type, body, read);
   });
   if (holds || rounds === 1) return holds;
   const isPage = start === MAY_DECODE_TO_DATA && rounds === 5 && written.includes("&");
