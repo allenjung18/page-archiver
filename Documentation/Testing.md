@@ -196,6 +196,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   with another; a save cut off by stopping the service worker is reported on the badge and in the
   popup; a page whose URL holds a password and one of the library server are
   neither saved nor downloaded.
+- **`badge.spec.ts`**: with no popup open, a closed tab's news reaches the badge, and a page that
+  changes its own address without loading loses its old mark.
 
 Run one spec: `npx playwright test test/e2e/offline.spec.ts -g media` after `npm run build`.
 

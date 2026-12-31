@@ -907,14 +907,18 @@ written, nothing is sent. Records hold no user name or password (`withoutLogin`)
 those of pages that need no telling once their tab has left them. A port held open in the saved page starts the worker
 again when it was stopped; if that page is gone too, the next event of the extension does.
 The popup's Save button is disabled until its handlers are in place, and
-Enter in the tags field presses it. The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
+Enter in the tags field presses it. The server form is handled from the start, so the browser never
+sends it itself; the stored address fills the field only while it is empty, and whether an address
+was set is said under the form, apart from a save's message. The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
 or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
 `page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
 (`markSeen`). `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
 save of the tab, then a failure not yet shown, then the page's own record, then `•` for
-other news: `✓` and `↓` are only drawn for the page in the tab, though one stays when the page
-changes its address without loading. A closed tab's news goes on the badge of no particular tab, a
-private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts it in place of
+other news: `✓` and `↓` are only drawn for the page in the tab. The badge is drawn again when a tab
+closes and when its address changes, with or without a load (`tabs.onRemoved`, `tabs.onUpdated`;
+the host permissions give the address, so `tabs` is not asked for). A tab with nothing of its own
+has its badge cleared, not set empty, so it shows the badge of no particular tab. A closed tab's
+news goes there, a private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts it in place of
 `dist/unpacked` only when every step has passed.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 

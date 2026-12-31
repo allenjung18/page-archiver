@@ -460,19 +460,20 @@ self-contained archive `pa save` does, and posts it to the server, which sanitiz
 adds it to the library. The popup then says **Saved** and **Open in library** opens the reader.
 Each save pairs with the server by reading the write token from its page, so a token only ever
 goes to the server that gave it; the server address is a setting in the popup (default
-`http://127.0.0.1:47320/`). Tags are split at commas, so a tag may hold spaces.
+`http://127.0.0.1:47320/`; **Set** says whether it was stored). Tags are split at commas, so a
+tag may hold spaces.
 
 You can close the popup or go on to another page while a save runs. The button's badge shows
 `…`, then `✓` (saved), `↓` (downloaded instead) or `!` (not saved, or perhaps not), and the popup
 says the rest when you open it again. Once the tab shows another page, or is closed, the popup
 tells only what you may have to act on: a page that was not saved, one that was downloaded instead,
 or tags that were not saved. The badge is no list of these, and a blank one does not mean that all
-went well: Chrome clears a tab's badge when the tab loads a new page (a page that changes its own
-address without loading keeps the old mark), and the extension draws it again only when a save or
-the popup gives it cause to. When it does, a running save shows `…`; else a page that was not saved
-shows `!`; else the page now shown keeps its own mark; else `•` stands for the other two. News of a
-tab that is already closed may not reach the badge at all, and news of a closed private tab never
-does: the popup is where to look. A private window's pages are told in private windows only. A page the
+went well: Chrome clears a tab's badge when the tab loads a new page, and the extension draws it
+again when the tab's address changes, with or without a load, when a tab closes, and when a save or
+the popup gives it cause to. A running save shows `…`; else a page that was not saved shows `!`;
+else the page now shown keeps its own mark; else `•` stands for the other two. News of a tab that is
+already closed shows on the tabs that have no mark of their own, and news of a closed private tab
+never reaches the badge: the popup is where to look. A private window's pages are told in private windows only. A page the
 tab left before it was read is not saved. When a save is cut off after the page was sent, the popup
 says **Perhaps not saved** and where to look, in the library or the download folder, before you
 save it again.
