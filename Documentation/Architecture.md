@@ -553,7 +553,8 @@ without tabs and line breaks, and takes out
 every user name and password of the page's host. In any other attribute `dropTextCredentials` leaves what looks like a
 sentence: words between the `https:` and the `@` with white space in them, no `name:password` and no path or query after the host
 (`isLoginInText`). A host name reads as a sentence too when white space and a
-word follow it, also with a port and any punctuation marks, a backtick or `>` between, as in `a.test:8080" or`. `dropCssCredentials` reads each URL in a stylesheet
+word follow it, also after a port and any punctuation marks, a backtick or `>`, as in `a.test:8080" or`, or, with no
+port, after `.,;:!?)]`. `dropCssCredentials` reads each URL in a stylesheet
 with its escapes undone, and writes it anew only when it took a user name or password out.
 
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
