@@ -40,6 +40,9 @@ describe("a login inside another address", () => {
     ["with an encoded e-mail address with a + as user name", `${OLD}?u=https%3A%2F%2Ffirst.last+tag%40mail.example%3As3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
     ["with a dotted user name and a password in a path that reads as a field", `${OLD}https://first.last:12&b=s3cret@blog.example/`, `${OLD}https://blog.example/`],
     ["behind more logins than are taken out one by one", `https://site.example/https:${"x@//".repeat(20)}s3cret@blog.example/`, "https://site.example/"],
+    ["with a blank in a dotted user name", `${OLD}https://first.last%20jr:s3+cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with an encoded blank in a dotted user name", `${OLD}?u=https%3A%2F%2FJ.R.%20Smith%3As3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
+    ["with an encoded quote in a user name", `${OLD}https://first%22x:s3cret@blog.example/`, `${OLD}https://blog.example/`],
     ["twice", `${OLD}https://a:s3cret@b.example/https://c:s3cret@d.example/`, `${OLD}https://b.example/https://d.example/`],
   ])("is taken out: %s", (_, url, listed) => {
     expect(listedUrl(url)).toBe(listed);
@@ -82,6 +85,9 @@ describe("a login inside another address", () => {
     "https://site.example/?text=https://b.example%20by%20@name%20at%2010:30%20with%20@other",
     "https://site.example/?text=https://b.example%20by%20@name:%20with%20@other",
     "https://site.example/?text=https://b.example%20by%20@name:next",
+    "https://site.example/?text=https://b.example+@name:b.example+@other:b.example",
+    "https://site.example/?text=https://b.example%20by:@name",
+    "https://site.example/?u=https%3A%2F%2Fb.example%26to%3Dmailto%3Ame%40c.example",
     "https://site.example/?q='https://b.example'+@name",
     "https://site.example/?body=%3Chttps%3A%2F%2Fwiki%3E%20cc%3A%20me%40c.example",
     "https://site.example/?state=%7B%22next%22%3A%22https%3A%2F%2Fb.example%22%2C%22email%22%3A%22me%40c.example%22%7D",
