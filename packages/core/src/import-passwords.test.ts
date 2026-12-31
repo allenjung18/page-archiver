@@ -37,6 +37,8 @@ it.each([
   ["a space in a password in one line of CSS", `<p style="b:url('https://bob:s3 cret@a.test/i.png')">x</p>`, `url(&quot;https://a.test/i.png&quot;)`],
   ...["data-src", "data-href", "data-url", "data-page-archiver-unfetched-data-src"].map((name) => [`white space in a ${name}`, `<img ${name}="https://bob.x s3cret@a.test">`, `${name}="https://a.test"`]),
   ["a password with a quote after a number in text", `<p data-n='https://bob:12" s3cret@a.test'>x</p>`, `data-n="https://a.test"`],
+  ["a password of punctuation and a word behind a name with a dot in text", `<p data-n='https://bob.x:* s3cret@a.test'>x</p>`, `data-n="https://a.test"`],
+  ["a password of a number, a mark and a tab in text", `<p data-n="https://bob.x:12*&#9;@a.test">x</p>`, `data-n="https://a.test"`],
   ["a tab in a lowsrc", `<img lowsrc="https://bob.x&#9;s3cret@a.test">`, `lowsrc="https://a.test"`],
 ])("reads %s as a browser does, and drops the password in it", (_, body, clean) => {
   expect(stored(body)).toContain(clean);
@@ -56,6 +58,7 @@ it.each([
   "(https://a.test:8443)\nbob@a.test",
   "is it https://a.test or bob@a.test? ask",
   "https: write to bob@a.test/",
+  "see https://a.test: ask bob@a.test",
   ...[`"`, "'", "}", "*", "…", "`", ">", "”", `"},`, "**."].map((mark) => `https://a.test:8443${mark} or ask bob@a.test`),
   "see https://a.test:8443*\nbob@a.test",
 ])("keeps the text %j of a data attribute whole, on an http page too", (text) => {

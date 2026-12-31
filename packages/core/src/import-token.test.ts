@@ -10,6 +10,7 @@ const frame = (html: string, name = "srcdoc") => `<iframe ${name}="${attr(html)}
 const base64 = (text: string) => Buffer.from(text).toString("base64");
 const encoded = (text: string) => encodeURIComponent(text);
 const SERVER_PAGE = page(meta(TOKEN));
+const linked = (html: string, links: number): string => (links ? linked(`<a href="data:text/html,${attr(html)}">x</a>`, links - 1) : html);
 const load = (html: string) => importHtml(html, { url: "https://made.test/p", reader: false });
 
 it.each([
@@ -32,8 +33,10 @@ it.each([
   ["in a data: URI of a frame's srcdoc", page(frame(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`)))],
   ["in a data: URI of a data: URI", page(`<a href="data:text/html;base64,${base64(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`))}">x</a>`)],
   ["in a link of a link, encoded twice", page(`<a href="data:text/html,${encoded(page(`<a href="data:text/html,${encoded(SERVER_PAGE)}">x</a>`))}">x</a>`)],
-  ["in a link of a link, with its quotes written &quot;", page(`<a href="data:text/html,${attr(`<a href="data:text/html,${attr(SERVER_PAGE)}">x</a>`)}">x</a>`)],
-  ["in a link of a link of a link, with quotes written &quot; twice over", page(`<a href="data:text/html,${attr(`<a href="data:text/html,${attr(`<a href="data:text/html,${attr(SERVER_PAGE)}">x</a>`)}">x</a>`)}">x</a>`)],
+  ["in a link of a link, with its quotes written &quot;", page(linked(SERVER_PAGE, 2))],
+  ["in a link four links deep, with quotes written &quot; again and again", page(linked(SERVER_PAGE, 5))],
+  ["in a link of a link, behind the end of a text area", page(linked(`</textarea>${linked(SERVER_PAGE, 1)}`, 1))],
+  ["in a link of a link in a link in base64", page(`<a href="data:;base64,${base64(linked(SERVER_PAGE, 2))}">x</a>`)],
   ["in a link of a link, with its quotes written &quot; and encoded", page(`<a href="data:text/html,${encoded(`<a href="data:text/html,${encoded(attr(SERVER_PAGE))}">x</a>`)}">x</a>`)],
   ["in a link of a link, in base64 with characters written as numbers", page(`<a href="data:text/html,${attr(`<a href="data:;base64,${base64(SERVER_PAGE).replace(/^./, (c) => `&#${c.charCodeAt(0)};`)}">x</a>`)}">x</a>`)],
   ["in a link, behind an icon of its own", page(`<a href="data:text/html,${encoded(`<link rel="icon" href="data:image/png;base64,aGk=">${SERVER_PAGE}`)}">x</a>`)],
