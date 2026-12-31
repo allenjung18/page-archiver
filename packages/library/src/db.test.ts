@@ -987,3 +987,26 @@ it("a wait for an index that was closed meanwhile ends, so the write that follow
   await expect(index.inTurn(() => "wrote")).resolves.toBe("wrote");
   rmSync(root, { recursive: true, force: true });
 });
+
+it("the writes that wait for one index run in the order they came, whenever it is free, and one that fails stops no other", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pa-db-turns-"));
+  const index = openIndex(root);
+  const other = new Database(join(root, DB_FILE));
+  const ran: string[] = [];
+  other.exec("BEGIN IMMEDIATE");
+  const first = index.inTurn(() => {
+    ran.push("first");
+    throw new Error("the first failed");
+  });
+  const refused = expect(first).rejects.toThrow("the first failed");
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  const second = index.inTurn(() => ran.push("second"));
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  other.exec("ROLLBACK");
+  await refused;
+  await second;
+  expect(ran).toEqual(["first", "second"]);
+  other.close();
+  index.close();
+  rmSync(root, { recursive: true, force: true });
+});
