@@ -88,7 +88,7 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     const index = openIndex(lib.root);
     expect([rebuilds, versionIn(), listPages(index.db).length]).toEqual([0, SCHEMA_VERSION, 3]);
     index.close();
-    rebuilds = 4;
+    rebuilds = 2;
     expect(() => openIndex(lib.root)).toThrow("made by an earlier version of pa: stop that one");
   });
 
@@ -175,24 +175,29 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     expect(refused).toMatchObject({ code: "SQLITE_BUSY" });
   });
 
-  it("does not mark a later version's index as cleared when it was built after the check", () => {
+  it.each<[string, number, string]>([
+    ["a later", SCHEMA_VERSION + 1, REFUSED],
+    ["an earlier", SCHEMA_VERSION - 1, "made by an earlier version of pa"],
+  ])("does not mark %s version's index as cleared when it was built after the check", (_, version, refusal) => {
     other.exec("INSERT INTO pages_fts (pages_fts, rank) VALUES ('secure-delete', 0)");
     const { pragma } = lib.db;
     let isRebuilt = false;
     vi.spyOn(lib.db, "pragma").mockImplementation(function (this: Database.Database, ...args) {
       if (args[0] === "main.data_version" && !isRebuilt) {
         isRebuilt = true;
-        other.exec(NEWER);
+        other.pragma(`user_version = ${version}`);
       }
       return pragma.apply(this, args);
     });
-    expect(() => clearOnce(lib.db, () => {})).toThrow(REFUSED);
+    expect(() => clearOnce(lib.db, () => {})).toThrow(refusal);
     expect(other.prepare("SELECT v FROM pages_fts_config WHERE k = 'secure-delete'").pluck().get()).toBe(0);
   });
 
   it("clears nothing in a later version's index", () => {
     other.exec(`INSERT INTO pages_fts (pages_fts, rank) VALUES ('secure-delete', 0); ${NEWER}`);
+    const before = other.pragma("main.data_version");
     expect(() => clearOnce(lib.db, () => {})).toThrow(REFUSED);
+    expect(other.pragma("main.data_version")).toEqual(before);
     expect(other.prepare("SELECT v FROM pages_fts_config WHERE k = 'secure-delete'").pluck().get()).toBe(0);
   });
 

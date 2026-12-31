@@ -657,7 +657,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   before each use, unless the index is locked then, and what lists, searches or changes pages asks again in the
   transaction that reads or writes (`reading`, `indexEntry`, `removeIndexed`, `setIndexedTags`). A few small reads
   rely on the first question alone (Review.md row 103). Rebuilds go upwards only: an index of an earlier version is
-  built anew and the use starts again (`OutdatedIndexError`, `run`), and one of a later version is refused, on open,
+  built anew and the use, or the open, starts again once (`OutdatedIndexError`, `run`, `bringUpToDate`); when it happens a second time, the use is refused. One of a later version is always refused, on open,
   while open and by a reindex, with what to do in the message. If each built the index as it knows it, two versions
   used in turn would build it for ever. Versions with a `SCHEMA_VERSION` up to 5 do not refuse: one of them that opens the
   library still builds its own index, and the next use by this version builds it again. Before SQLite opens the file, `assertMayOpen` reads its header: one
