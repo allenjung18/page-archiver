@@ -7,6 +7,7 @@ import { clearOnce, emptyLog, warnNotCleared } from "./erase.ts";
 import { causeOf, DELETE_AGAIN, firstLine, isBusy, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
+import { isThere, moveAside, refuseBrokenLink } from "./linked-folders.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -23,7 +24,7 @@ function foldersOf(root: string, page: { id: string; dir: string }): string[] {
       return false;
     }
   };
-  const inPlace = isCaptureDir(page.dir) && statSync(join(root, page.dir), { throwIfNoEntry: false }) !== undefined;
+  const inPlace = isCaptureDir(page.dir) && isThere(join(root, page.dir));
   if (inPlace && holdsPage(page.dir)) return [page.dir];
   const writing = beingWritten(root);
   const found = listCaptureFolders(root).filter(holdsPage);
@@ -257,9 +258,9 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
     if (holders.length > 1) throw new LibraryError("delete-many", `more than one folder holds page ${id} (${holders.join(", ")}): not deleted; move all but one out of the library, ${DELETE_AGAIN}`);
     const [holder] = holders;
     if (holder) {
-      renameSync(join(root, holder), join(root, trash));
+      moveAside(root, holder, trash);
       movedFrom = holder;
-    }
+    } else refuseBrokenLink(root);
     removeIndexed(db, id);
     db.exec("COMMIT");
     return { page, trash: movedFrom && trash };

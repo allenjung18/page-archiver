@@ -17,6 +17,7 @@ export type LibraryErrorKind =
   | "delete-unreadable"
   | "delete-saving"
   | "delete-many"
+  | "delete-elsewhere"
   | "delete-mislabelled"
   | "delete-undone"
   | "delete-unfinished"

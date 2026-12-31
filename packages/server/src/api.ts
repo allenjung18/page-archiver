@@ -40,6 +40,7 @@ const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string }> = {
   "delete-unreadable": { status: 409, answer: `${NOT_DELETED}: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMES_FOLDER})` },
   "delete-saving": { status: 409, answer: `${NOT_DELETED}: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMES_FOLDER})` },
   "delete-many": { status: 409, answer: `${NOT_DELETED}: more than one folder holds it; move all but one out of the library, then delete the page again (${NAMES_FOLDER}s)` },
+  "delete-elsewhere": { status: 409, answer: `${NOT_DELETED}: its folder is on another disk or in another library; do what the output of pa serve says, then delete the page again` },
   "delete-mislabelled": { status: 409, answer: `${NOT_DELETED}: a folder left by an earlier delete holds a different page than its name says; move it as the output of pa serve says, delete the page again, then run pa reindex` },
   "delete-undone": { status: 500, answer: `${NOT_DELETED}, but the delete stopped partway: run pa reindex to put the page back, then delete it again` },
   "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },

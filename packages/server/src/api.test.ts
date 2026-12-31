@@ -388,6 +388,7 @@ describe("an error that leaves something to do", () => {
     "delete-unreadable": { status: 409, answer: `the page was not deleted: a folder that may hold it cannot be read; repair that folder or move it out of the library, then delete the page again (${NAMED})` },
     "delete-saving": { status: 409, answer: `the page was not deleted: a folder that may hold it is still being saved; delete the page again when that save ends; if no save is running, repair that folder or move it out of the library first (${NAMED})` },
     "delete-many": { status: 409, answer: "the page was not deleted: more than one folder holds it; move all but one out of the library, then delete the page again (the output of pa serve names the folders)" },
+    "delete-elsewhere": { status: 409, answer: "the page was not deleted: its folder is on another disk or in another library; do what the output of pa serve says, then delete the page again" },
     "delete-mislabelled": { status: 409, answer: "the page was not deleted: a folder left by an earlier delete holds a different page than its name says; move it as the output of pa serve says, delete the page again, then run pa reindex" },
     "delete-undone": { status: 500, answer: "the page was not deleted, but the delete stopped partway: run pa reindex to put the page back, then delete it again" },
     "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },
@@ -443,6 +444,32 @@ describe("an error that leaves something to do", () => {
     expect(await res.json()).toEqual({ error: CASES["delete-unreadable"].answer });
     expect(String(printed.mock.calls[0]![0])).toContain(page.dir);
     expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("answers a delete of a page in a folder linked to a disk that is away, and prints the link", async () => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = tides();
+    fs.renameSync(join(lib.root, "2026"), join(tmp, "away"));
+    fs.symlinkSync(join(tmp, "disk"), join(lib.root, "2026"));
+    const res = await write("DELETE", `/api/pages/${page.id}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: CASES["delete-unreadable"].answer });
+    expect(String(printed.mock.calls[0]![0])).toContain("2026 is a link to a folder that is not there");
+    expect(tides().id).toBe(page.id);
+  });
+
+  it("answers a delete of a page that a link takes from another library, which keeps it", async () => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = tides();
+    const other = openLibrary(join(tmp, "other"));
+    fs.renameSync(join(lib.root, "2026"), join(other.root, "2026"));
+    fs.symlinkSync(join(other.root, "2026"), join(lib.root, "2026"));
+    other.close();
+    const res = await write("DELETE", `/api/pages/${page.id}`);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: CASES["delete-elsewhere"].answer });
+    expect(String(printed.mock.calls[0]![0])).toContain(`${page.dir} is in another library, through a link`);
+    expect(existsSync(join(other.root, page.dir, "meta.json"))).toBe(true);
   });
 
   it("answers a tag for a page whose folder cannot be read, and prints the folder", async () => {
