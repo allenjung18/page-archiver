@@ -204,6 +204,7 @@ describe("the warnings about a data: sheet, or the CSS of a data: page", () => {
 
   it.each([
     ["does not parse", "a{s3cret}", PAGE, /^data:text\/html: CSS did not parse \(<css input>:1:3: Unknown word\); url\(\)s inlined, @import set aside$/],
+    ["does not parse at a line separator", "a{x\u2028s3cret}", PAGE, /^data:text\/html: CSS did not parse \(<css input>:1:3: Unknown word\); url\(\)s inlined, @import set aside$/],
     ["is not CSS", `@import url("data:text/plain,s3cret") print;`, PAGE, /^data:text\/html: @import url\("data:text\/plain not understood; dropped$/],
     ["is not CSS, in CSS escapes", `@import "\\64 a\\9 ta:text/plain,s3cret";`, PAGE, /^data:text\/html: @import "data:text\/plain not understood; dropped$/],
     ["imports itself", `@import "${sheet("s3cret{}")}";`, sheet("s3cret{}"), /^data:text\/css: @import data:text\/css is a cycle; dropped$/],
@@ -213,6 +214,15 @@ describe("the warnings about a data: sheet, or the CSS of a data: page", () => {
     const { ctx, warnings } = site({});
     await inlineCss(css, at, ctx);
     expect(warnings).toEqual([expect.stringMatching(warning)]);
+  });
+
+  it.each([
+    ["of the page", (css: string) => css],
+    ["it imports", (css: string) => `@import "${sheet(css)}";`],
+  ])("does not read a source map that a sheet %s names", async (_, from) => {
+    const { ctx, warnings } = site({});
+    expect(await inlineCss(from("a{b:c}\n/*# sourceMappingURL=data:application/json,s3cret */"), PAGE, ctx)).toContain("a{b:c}");
+    expect(warnings).toEqual([]);
   });
 
   it("is left out of the comment on an @import set aside or dropped too", async () => {

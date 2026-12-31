@@ -250,13 +250,15 @@ function holdsCustomValue(decl: Declaration): boolean {
   return holdsSubstitutedValue(identAt(decl.prop, 0).name, blocks);
 }
 
-const parseReason = (err: unknown) => (err as Error).message.split("\n")[0]!.replace(/(: Unknown word) .*/, "$1");
+const PARSE = { from: undefined, map: false };
+
+const parseReason = (err: unknown) => (err as Error).message.split("\n")[0]!.replace(/(: Unknown word) [^]*/, "$1");
 
 export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, stack: readonly string[] = []): Promise<string> {
   const label = frameName(sheetUrl);
   let root: Root;
   try {
-    root = postcss.parse(css, { from: undefined });
+    root = postcss.parse(css, PARSE);
   } catch (err) {
     ctx.warn(`${label}: CSS did not parse (${parseReason(err)}); url()s inlined, @import set aside`);
     const urls = await inlineUrls(setImportsAside(css, sheetUrl), sheetUrl, ctx);
@@ -326,7 +328,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
       at.replaceWith(postcss.comment({ text: `page-archiver dropped @import: ${frameName(url).replace(/\*\//g, "*%2F")} (CSS did not parse)` }));
     };
     try {
-      postcss.parse(text, { from: undefined });
+      postcss.parse(text, PARSE);
     } catch (err) {
       dropped(err);
       continue;
@@ -334,7 +336,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
     const inner = await inlineCss(text, url, ctx, chain);
     let parsed: Root;
     try {
-      parsed = postcss.parse(inner, { from: undefined });
+      parsed = postcss.parse(inner, PARSE);
     } catch (err) {
       dropped(err);
       continue;
