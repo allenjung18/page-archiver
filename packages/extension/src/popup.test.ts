@@ -32,7 +32,7 @@ describe("the popup", () => {
     ["another page", { ...saved, url: "https://t.test/two" }, "https://t.test/two: Saved ✓"],
     ["a mark left on the disk", { ...saved, warnings: ["a", LEFT_MARK] }, `Saved ✓ (2 warnings). ${LEFT_MARK}`],
     ["a folder left on the disk, and tags too late", { ...saved, warnings: [LEFT_FOLDER], lostTags: ["t"] }, `Saved ✓ (1 warning). Tags not saved: t. Add them in the library. ${LEFT_FOLDER}`],
-    ["control characters in what is left", { ...saved, warnings: [LEFT_FOLDER.replace("/lib/", "/l\u0000i\nb\u202e<b>\u2028/")] }, `Saved ✓ (1 warning). ${LEFT_FOLDER.replace("/lib/", "/l i b <b> /")}`],
+    ["control characters in what is left", { ...saved, warnings: [LEFT_FOLDER.replace("/lib/", "/l\u0000i\nb\u202e<b>\u2028\u2029/")] }, `Saved ✓ (1 warning). ${LEFT_FOLDER.replace("/lib/", "/l i b <b> /")}`],
   ])("says what happened: %s", (_, result, text) => {
     expect(describeResult(result, `${URL_}#part`)).toBe(text);
   });
