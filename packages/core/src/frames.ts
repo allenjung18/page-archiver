@@ -81,6 +81,11 @@ export function frameName(url: string): string {
   return data ? data[1]! + (data[2] ?? "") : url;
 }
 
+export function withoutDataContent(text: string): string {
+  const at = text.search(/data:/i);
+  return at < 0 ? text : text.slice(0, at) + frameName(text.slice(at));
+}
+
 export function firstLine(err: unknown): string {
   return ((err as Error)?.message ?? String(err)).split("\n")[0]!;
 }

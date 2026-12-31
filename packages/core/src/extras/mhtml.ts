@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { parseDocument } from "../dom.ts";
-import { frameName } from "../frames.ts";
+import { frameName, withoutDataContent } from "../frames.ts";
 import { SERVER_PAGE } from "../page-url.ts";
 import { showsServerPage } from "../server-page.ts";
 
@@ -40,17 +40,19 @@ export interface Mhtml {
 
 export class MhtmlError extends Error {}
 
+const quoted = (line: string) => JSON.stringify(withoutDataContent(line).slice(0, 60));
+
 function parseHeaders(block: string): Record<string, string> {
   const out: Record<string, string> = {};
   let last: string | null = null;
   for (const line of block.split(/\r?\n/)) {
     if (/^[ \t]/.test(line)) {
-      if (last === null) throw new MhtmlError(`continuation line before any header: ${JSON.stringify(line.slice(0, 60))}`);
+      if (last === null) throw new MhtmlError(`continuation line before any header: ${quoted(line)}`);
       out[last] += " " + line.trim();
       continue;
     }
     const m = /^([!-9;-~]+):\s*(.*)$/.exec(line);
-    if (!m) throw new MhtmlError(`not a header line: ${JSON.stringify(line.slice(0, 60))}`);
+    if (!m) throw new MhtmlError(`not a header line: ${quoted(line)}`);
     last = m[1]!.toLowerCase();
     out[last] = m[2]!.trim();
   }

@@ -65,6 +65,9 @@ describe("parseMhtml", () => {
       [sample().replace(PNG.toString("base64").slice(8), "!!!"), /part 2 .*bad base64/],
       [sample().replace("http://assets.test/i.png", "data:text/html,s3cret").replace(PNG.toString("base64").slice(8), "!!!"), /^part 2 \(data:text\/html\): bad base64/],
       [sample().replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: x-gzip"), /unknown Content-Transfer-Encoding x-gzip/],
+      [sample().replace("Content-Location: http://assets.test/i.png", "see Data:text/html,s3cret"), /^not a header line: "see Data:text\/html"$/],
+      [` data:text/html,s3cret\r\n${sample()}`, /^continuation line before any header: " data:text\/html"$/],
+      ["only words\r\n\r\n", /^not a header line: "only words"$/],
       ["no headers at all", /no empty line/],
     ];
     for (const [text, why] of cases) expect(() => parseMhtml(text), String(why)).toThrow(why);

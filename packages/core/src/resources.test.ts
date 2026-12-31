@@ -56,7 +56,7 @@ describe("createResolver: a resource the browser did not keep", () => {
   });
 
   it.each([
-    ["is used, and both count, since another caller may keep the page", held, 15, 7, { recorded: 1, fetched: 0 }, []],
+    ["is used, and both count, since another caller may keep the page", held, 15, 7, { recorded: 1, fetched: 1 }, []],
     ["is not used when the two are over the total cap", held, 11, null, { recorded: 0, fetched: 1 }, []],
     ["is not there when it was lost", heldLost, 11, null, { recorded: 0, fetched: 1 }, []],
   ])("an earlier answer a caller asks for after the fetch %s", async (_, found, totalCap, kept, stats, warnings) => {
