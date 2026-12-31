@@ -626,6 +626,9 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   time: a SingleFile header's or a stamp's is replaced by the file's own, and `captureFolder` and
   `meta.json`'s check refuse one, since the scan reads four-digit year folders only. A folder without `meta.json` is an unfinished capture and is passed over
   (`scanLibrary`, `listCaptureFolders`, `readCaptureFolder`).
+- **Addresses**: a `url` that `pageUrl` refuses keeps the page out of the index (`checkUrl`). A `canonicalUrl` is resolved against `url`
+  and checked by the same rule where a row is written (`listedCanonical`, `indexEntry`), as is the address read without `url`; one that is refused is left out of the
+  row and the page is listed. `meta.json` is not changed.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
   and row writes in `schema.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)

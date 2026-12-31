@@ -48,7 +48,8 @@ a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, a
 `erased.test.ts` (what a delete leaves in the bytes of the index),
 `saves.test.ts` (a save that cannot be written, and one page saved twice), `refused-copy.test.ts` (what
 a save refused as a copy says and leaves), `damaged-while-settling.test.ts` (an index that is damaged or
-moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page)
+moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page),
+`canonical-url.test.ts` (a login in `canonicalUrl`)
 and `db.test.ts`. What
 they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.
 

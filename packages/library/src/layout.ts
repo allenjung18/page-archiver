@@ -119,6 +119,17 @@ function checkFields(m: PageMeta): void {
   checkUrl(m.url);
 }
 
+export function listedCanonical({ url, canonicalUrl }: PageMeta): string | null {
+  if (!canonicalUrl) return null;
+  try {
+    pageUrl(new URL(canonicalUrl, url).href);
+    if (URL.canParse(canonicalUrl)) pageUrl(canonicalUrl);
+    return canonicalUrl;
+  } catch {
+    return null;
+  }
+}
+
 export function pathIn(root: string, dir: string, file: string): string {
   if (!isCaptureDir(dir)) throw new LibraryError("page-misplaced", notAFolder(dir));
   return join(root, dir, file);

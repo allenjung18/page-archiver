@@ -1,10 +1,10 @@
 import type Database from "better-sqlite3";
 import { APPLICATION_ID, isSqlError, TEXT_INDEX, TEXT_INDEXES, UNSPACED_INDEX } from "./index-file.ts";
-import { storedBytes, type FolderEntry } from "./layout.ts";
+import { listedCanonical, storedBytes, type FolderEntry } from "./layout.ts";
 import { isUnspaced, spread, wordMarks } from "./unspaced.ts";
 import { isWhole, urlKey, VERSIONS_VIEW } from "./versions.ts";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
 const unmarked = (text: string) => text.replace(SNIPPET_MARKS, "");
@@ -132,7 +132,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
         m.url,
         urlKey(m.url),
         hostOf(m.url),
-        m.canonicalUrl ?? null,
+        listedCanonical(m),
         m.title,
         m.byline ?? null,
         m.site ?? null,
