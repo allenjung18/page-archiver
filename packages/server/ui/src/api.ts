@@ -25,16 +25,24 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = {};
   if (method !== "GET") headers["Authorization"] = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }).catch(() => {
     throw new Error("the server did not answer");
   });
-  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (res.status === 401) throw new ApiError(RESTARTED, 401);
-  if (!res.ok) throw new ApiError(data?.error ?? `the server answered with an error (${res.status})`, res.status);
+  if (!res.ok) {
+    const said = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new ApiError(said?.error ?? `the server answered with an error (${res.status})`, res.status);
+  }
+  return res;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body);
+  const data = (await res.json().catch(() => null)) as T | null;
   if (data === null) throw new Error("the server's answer could not be read");
   return data;
 }
@@ -69,6 +77,10 @@ export function find(query: Query): Promise<Array<PageRecord | Hit>> {
 
 export const facets = () => call<Facets>("GET", "/api/facets");
 export const page = (id: string) => call<{ page: PageRecord; versions: VersionRef[] }>("GET", `/api/pages/${encodeURIComponent(id)}`);
+export async function mayShow(copy: string): Promise<void> {
+  const res = await send("GET", copy);
+  await res.body?.cancel();
+}
 export const remove = (id: string) => call<{ deleted: string }>("DELETE", `/api/pages/${encodeURIComponent(id)}`);
 export const recapture = (id: string) => call<{ page: PageRecord; warnings: string[] }>("POST", `/api/pages/${encodeURIComponent(id)}/recapture`);
 export const tag = (id: string, add: string[], removeTags: string[] = []) =>

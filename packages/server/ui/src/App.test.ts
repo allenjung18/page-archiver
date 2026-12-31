@@ -26,6 +26,8 @@ beforeEach(async () => {
     "GET /api/pages": { status: 200, body: [version(1, 1)] },
     "GET /api/facets": { status: 200, body: { sites: [], tags: [] } },
     "GET /api/pages/kelp-v1": answerFor(1, 1),
+    "GET /archive/kelp-v1/original": { status: 200, body: "kelp" },
+    "GET /archive/kelp-v2/original": { status: 200, body: "kelp" },
   };
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const call = `${init.method} ${path.split("?")[0]}`;
@@ -144,6 +146,26 @@ test("the first load of the new version's copy is not taken for a clicked link",
   await recaptureWith(async () => {});
   await loaded();
   expect(box.querySelector(".copy-note")!.textContent).toBe("");
+});
+
+const REFUSED_COPY = { status: 409, body: { error: "wrong folder" } };
+const GOOD_COPY = { status: 200, body: "kelp" };
+test.each([
+  ["a refusal", REFUSED_COPY, GOOD_COPY, null],
+  ["a good answer", GOOD_COPY, REFUSED_COPY, "This copy cannot be shown: wrong folder"],
+])("%s that comes late does not replace what the last try for a copy brought", async (_, late, last, said) => {
+  await recaptureWith(async () => {});
+  answers["GET /archive/kelp-v1/original"] = REFUSED_COPY;
+  answers["GET /api/pages/kelp-v1"] = answerFor(1, 2);
+  await press("v1");
+  const first = held("GET /archive/kelp-v1/original");
+  await press("Try again");
+  const second = held("GET /archive/kelp-v1/original");
+  await press("Trying again…");
+  await second(last);
+  await first(late);
+  expect(box.querySelector('.viewer [role="alert"]')?.textContent ?? null).toBe(said);
+  expect(box.querySelector("iframe") === null).toBe(said !== null);
 });
 
 test("a tag reply that comes after another version was opened leaves that version alone", async () => {

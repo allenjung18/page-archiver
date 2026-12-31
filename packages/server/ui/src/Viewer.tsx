@@ -11,7 +11,31 @@ const GONE = "This page is no longer in the archive.";
 
 function Copy({ src, title }: { src: string; title: string }) {
   const [attempt, setAttempt] = useState(0);
+  const [tries, setTries] = useState(0);
+  const [allowed, setAllowed] = useState<string | null>(null);
+  const [failure, setFailure] = useState<LoadError | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const turn = `${attempt}/${tries}`;
+
+  useEffect(() => {
+    let live = true;
+    setFailure(retrying);
+    api
+      .mayShow(src)
+      .then(() => {
+        if (!live) return;
+        setAllowed(turn);
+        setFailure(null);
+      })
+      .catch((e: Error) => {
+        if (live) setFailure({ message: e.message, retrying: false, attempt: tries });
+      });
+    return () => {
+      live = false;
+    };
+  }, [src, turn, tries]);
+
+  const isShown = allowed === turn;
   const onLoad = () => {
     if (loaded) setAttempt((n) => n + 1);
     setLoaded(!loaded);
@@ -19,9 +43,10 @@ function Copy({ src, title }: { src: string; title: string }) {
   return (
     <>
       <p className="hint copy-note" role="status">
-        {attempt > 0 && "Links do not open inside a saved copy, so it was loaded again. The page's own address is above."}
+        {attempt > 0 && isShown && "Links do not open inside a saved copy, so it was loaded again. The page's own address is above."}
       </p>
-      <iframe key={attempt} inert={!loaded} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />
+      {failure && <Failure error={failure} what="This copy cannot be shown" onRetry={() => setTries((n) => n + 1)} />}
+      {isShown && <iframe key={turn} inert={!loaded} title={title} src={src} sandbox="" referrerPolicy="no-referrer" onLoad={onLoad} />}
     </>
   );
 }
