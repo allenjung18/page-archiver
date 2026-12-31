@@ -3,6 +3,7 @@ import { type FolderEntry } from "./layout.ts";
 import { type Library } from "./library.ts";
 import { indexEntry, removeIndexed } from "./schema.ts";
 import { QueryError, toFtsQuery } from "./search.ts";
+import { archiveText } from "./text.ts";
 import { save, ARTICLES, fileIn, seededLibrary, removeLibrary } from "./library.testkit.ts";
 
 let tmp: string;
@@ -207,6 +208,30 @@ describe("search in text written without spaces", () => {
     expect(lib.search(query, { raw }).map((h) => h.title).sort()).toEqual([...found].sort());
   });
 
+  it.each<[string, string, string]>([
+    ["漢字", "<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>の本", "[漢字]の本"],
+    ["漢字の本", "<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>の本", "[漢字の本]"],
+    ["かんじ", "<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>の本", "[かんじ]"],
+    ["がくせい", "か\u3099くせいのハ\u309aン", "[か\u3099くせい]のハ\u309aン"],
+    ["か\u3099くせい", "がくせいのパン", "[がくせい]のパン"],
+    ["か\u3099くせい", "か\u3099くせいのパン", "[か\u3099くせい]のパン"],
+    ["パン", "か\u3099くせいのハ\u309aン", "か\u3099くせいの[ハ\u309aン]"],
+    ["くせい", "か\u3099くせいのハ\u309aン", "か\u3099[くせい]のハ\u309aン"],
+    ["せいの", "あ\u3099くせいのか\u0331", "あ\u3099く[せいの]か\u0331"],
+  ])("finds %s in %s, and shows the text as it is on the page", (query, html, snippet) => {
+    add("written", "Reader", archiveText(`<body><p>${html}</p></body>`));
+    const hit = lib.search(query).find((h) => h.id === "written");
+    removeIndexed(lib.db, "written");
+    expect(hit?.snippet).toContain(snippet);
+  });
+
+  it("takes a kana for another only when both have the same mark", () => {
+    add("apart", "Reader", "か\u3099くせい");
+    const found = ["かくせい", "か\u309aくせい"].map((query) => lib.search(query).length);
+    removeIndexed(lib.db, "apart");
+    expect(found).toEqual([0, 0]);
+  });
+
   it("shows the text around a hit as it is on the page", () => {
     const [hit] = lib.search("東京 NOT hotel");
     expect(hit!.snippet).toContain("私は[東京]に住んでいます。新しいiPhone");
@@ -279,6 +304,19 @@ describe("search in text written without spaces", () => {
     expect(lib.search("winkle OR abalone").map((h) => h.id)).toEqual(["both", "one"]);
     add("aside", "海の本", "海の入門書");
     expect(lib.search("入門").map((h) => h.title)).toEqual(["quahogの入門", "海の本"]);
+  });
+
+  it("orders the few pages in such text among many in English", () => {
+    lib.db.transaction(() => {
+      for (let i = 0; i < 300; i++) add(`text${i}`, `Notes ${i}`, `${i % 10 ? "Clams" : "One scallop"} and ${"tide ".repeat(20)}`);
+      add("titled", "scallopの本", "鷲");
+      add("body", "鷲の本", `海とscallopの話。${"海".repeat(40)}`);
+      add("rare", "鷲の話", "磯巾着の本");
+    })();
+    const ids = (query: string, limit: number) => lib.search(query, { limit }).map((h) => h.id);
+    expect(ids("scallop", 1)).toEqual(["titled"]);
+    expect(ids("scallop OR 磯巾着", 2)).toEqual(["rare", "titled"]);
+    expect(ids("鷲", 3)).toEqual(["rare", "body", "titled"]);
   });
 
   it("marks every hit of a page that also has the word between spaces", () => {

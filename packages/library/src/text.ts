@@ -1,5 +1,6 @@
 import { parse } from "parse5";
 import type { DefaultTreeAdapterTypes as T } from "parse5";
+import { endsUnspaced } from "./unspaced.ts";
 
 const SKIPPED = new Set(["head", "script", "style", "noscript", "svg", "math", "iframe", "object", "embed", "canvas"]);
 const BREAKS = new Set(
@@ -15,18 +16,51 @@ const breaksWords = (el: T.Element): boolean => BREAKS.has(el.tagName) || el.tag
 
 function collect(root: T.ParentNode): string[] {
   const out: string[] = [];
-  const left: Array<T.ChildNode | string> = [...root.childNodes].reverse();
+  const readings: string[] = [];
+  let into = out;
+  let base = "";
+  const left: Array<T.ChildNode | (() => void)> = [...root.childNodes].reverse();
+
+  const space = () => void into.push(" ");
+  const breakText = () => {
+    space();
+    if (into === readings) return;
+    for (const reading of readings) out.push(reading);
+    if (readings.length > 0) space();
+    readings.length = 0;
+  };
+  const endReading = () => {
+    into = out;
+  };
+  const endRuby = () => {
+    if (readings.length > 0) readings.push(" ");
+  };
+  const startReading = () => {
+    into = readings;
+    if (!endsUnspaced(readings.at(-1) ?? "")) space();
+  };
+
   for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    if (typeof next === "string") out.push(next);
-    else if (next.nodeName === "#text") out.push((next as T.TextNode).value);
-    else if ("tagName" in next && !SKIPPED.has(next.tagName)) {
-      if (breaksWords(next)) {
-        out.push(" ");
-        left.push(" ");
-      }
+    if (typeof next === "function") next();
+    else if (next.nodeName === "#text") {
+      const { value } = next as T.TextNode;
+      into.push(value);
+      if (into === out && value.trim()) base = value.trimEnd();
+    } else if ("tagName" in next && !SKIPPED.has(next.tagName)) {
+      const isRubyPart = next.tagName === "rt" || next.tagName === "rp";
+      if (isRubyPart && into === out && endsUnspaced(base)) {
+        if (next.tagName === "rp") continue;
+        startReading();
+        left.push(endReading);
+      } else if (breaksWords(next)) {
+        const separate = isRubyPart ? space : breakText;
+        separate();
+        left.push(separate);
+      } else if (next.tagName === "ruby") left.push(endRuby);
       for (const child of [...contentOf(next).childNodes].reverse()) left.push(child);
     }
   }
+  breakText();
   return out;
 }
 

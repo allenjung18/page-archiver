@@ -57,6 +57,17 @@ describe("indexed text", () => {
     ["one<progress>two</progress>three", "one two three"],
     ["one<input>two<meter>three</meter><progress>four</progress><output>five</output>six", "one two three four five six"],
     ["<ruby>WWW<rt>World Wide Web</rt></ruby>", "WWW World Wide Web"],
+    ["<p>この<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>を読む。</p><p>次</p>", "この漢字を読む。 かんじ 次"],
+    ["<ruby>東<rp>(</rp><rt>とう</rt><rp>)</rp></ruby><ruby>京<rp>(</rp><rt>きょう</rt><rp>)</rp></ruby>都", "東京都 とう きょう"],
+    ["<ruby><rb>日</rb><rb>本</rb><rtc><rt>に<b>ほ</b></rt><rt>ん</rt></rtc></ruby>", "日本 にほん"],
+    ["<ruby>北<rt>běi</rt>京<rt>jīng</rt></ruby> today", "北京 today běi jīng"],
+    ["<ruby>韓國<rt>한국</rt></ruby>은 <ruby>WWW<rt>ワールド</rt></ruby>", "韓國은 WWW ワールド 한국"],
+    ["<ruby>漢<rt>かん</rt></ruby>page <ruby><rt>かな</rt></ruby>", "漢page かな かん"],
+    ["<ruby>本はWWW<rt>Web</rt></ruby>の話", "本はWWW Web の話"],
+    ["<ruby>漢<rt>か<br>ん</rt>字</ruby>", "漢字 か ん"],
+    ["<ruby>漢<rt>kan</rt><rt>han</rt></ruby>字", "漢字 kan han"],
+    ["<ruby><b>漢</b> <rt>かん</rt></ruby>字", "漢 字 かん"],
+    ["<ruby>日<rt>に<b><rt>ち</rt></b></rt>本<rt>ほん</rt></ruby>", "日本 に ち ほん"],
     ["<x-card>One</x-card><x-card>Two</x-card>", "One Two"],
   ])("keeps words whole, and apart from the next block: %s", (body, text) => {
     expect(archiveText(`<body>${body}</body>`)).toBe(text);
