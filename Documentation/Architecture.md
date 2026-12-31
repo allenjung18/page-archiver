@@ -646,7 +646,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   waited for the lock of the old file would hold a lock that keeps nobody out. SQLite guards the underlying tables, so
   the copy runs in `unsafeMode`, and nothing may read the new text index before it is whole, since FTS5 remembers what it read.
   The old tables are renamed and dropped at the end, since dropping them first kept savers waiting
-  about three times as long (measured: 2.8 and 5.3 s against 1.0 and 1.7 s); a table that cannot be renamed, such as a
+  longer (2.8 and 5.3 s against 1.0 to 2.6 s, with about 3,000 pages); a table that cannot be renamed, such as a
   text index too damaged for it, is dropped at once (`putAside`). `legacy_alter_table` is on meanwhile, so a view someone added to the file stays as it is.
   Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
   the copy of a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
