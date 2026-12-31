@@ -917,7 +917,8 @@ save of the tab, then a failure not yet shown, then the page's own record, then 
 other news: `✓` and `↓` are only drawn for the page in the tab. The badge is drawn again when a tab
 closes and when its address changes, with or without a load (`tabs.onRemoved`, `tabs.onUpdated`;
 the host permissions give the address, so `tabs` is not asked for). A tab with nothing of its own
-has its badge cleared, not set empty, so it shows the badge of no particular tab. A closed tab's
+has its badge cleared, not set empty, so it shows the badge of no particular tab. Its colour cannot be cleared, so it is
+set to that of the closed-tab news at the time, or of `•` when there is none. A closed tab's
 news goes there, a private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts it in place of
 `dist/unpacked` only when every step has passed.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
