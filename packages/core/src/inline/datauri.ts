@@ -24,20 +24,31 @@ export function sniffMime(bytes: Uint8Array): string | null {
   return null;
 }
 
-const HTML_START = /^<(?:!doctype\s+html|(?:html|head|body|title|meta|link|base|script|iframe|div|table|h1|font|a|b|br|p)(?=[\s/>]))/i;
+const PAGE_START = /^<(?:!doctype\s+html|(?:html|head|body|title|meta)(?=[\s/>]))/i;
+const FRAGMENT_START =
+  /^<(?:link|base|script|noscript|iframe|div|main|section|article|header|footer|nav|aside|form|table|h[1-6]|p|a|b|i|span|center|font|br|hr|ul|ol|dl|pre|img|button|strong)(?=[\s/>])/i;
+
+export function isWholeHtmlPage(bytes: Uint8Array): boolean {
+  return PAGE_START.test(firstMarkup(bytes));
+}
 
 export function isHtmlPage(bytes: Uint8Array): boolean {
+  const start = firstMarkup(bytes);
+  return PAGE_START.test(start) || FRAGMENT_START.test(start);
+}
+
+function firstMarkup(bytes: Uint8Array): string {
   let at = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
   while (bytes[at] === 0x20 || (bytes[at]! >= 0x09 && bytes[at]! <= 0x0d)) at++;
-  if (bytes[at] !== 0x3c) return false;
+  if (bytes[at] !== 0x3c) return "";
   const text = utf8(bytes.subarray(at));
   let start = 0;
   for (;;) {
     while (/\s/.test(text.charAt(start))) start++;
     const close = text.startsWith("<!--", start) ? "-->" : text.startsWith("<?", start) ? "?>" : null;
-    if (!close) return HTML_START.test(text.slice(start, start + 64));
+    if (!close) return text.slice(start, start + 64);
     const end = text.indexOf(close, start + 2);
-    if (end === -1) return false;
+    if (end === -1) return "";
     start = end + close.length;
   }
 }

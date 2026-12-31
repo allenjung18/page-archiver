@@ -281,7 +281,8 @@ element that was not in that place as the clone was made, or one tree ends befor
   postcss cannot parse, but
   only when its URL, resolved against the sheet it is written in, is one the browser got a
   response for while the page loaded: an image it fetched (`ctx.fetched`, and an image by
-  `imageMime`, since `"/"` or `"app.css"` names the page or a sheet the browser did fetch: the
+  `imageMime`, since `"/"` or `"app.css"` names the page or a sheet the browser did fetch: never
+  an HTML page (`isHtmlPage`), else the
   declared type when it is an image's, else the bytes, sniffed by `sniffMime` when the type is
   generic, and for a raster signature only (PNG, JPEG, GIF, WebP, AVIF, icon) when it is not an
   image's, a PNG served as `text/html` or `application/json` say, as Chromium decodes one whatever
@@ -333,9 +334,12 @@ element that was not in that place as the clone was made, or one tree ends befor
 - **An HTML page is no image, font or stylesheet.** `getFile` (`inline/file.ts`) sets one aside, with the
   warning of a file that could not be fetched, wherever such a file is inlined, so a page
   on 127.0.0.1 cannot bring a page of the library server, write token included, into its archive.
-  `isHtmlPage` (`inline/datauri.ts`) goes by how the body begins (a doctype or a tag of HTML, after white space,
+  `isHtmlPage` (`inline/datauri.ts`) goes by how the body begins (a doctype or a common tag of HTML, those in
+  `PAGE_START` and `FRAGMENT_START`, after white space,
   comments and an XML declaration), never by the declared type: an image, a font or a stylesheet
-  served as `text/html` is inlined, and a page served as `image/png` is not. For an `<object>` or `<embed>` and for
+  served as `text/html` is inlined, and a page served as `image/png` is not. A stylesheet (`getSheet`) is dropped
+  only for a start in `PAGE_START` (`isWholeHtmlPage`): one that begins with a stray tag, a notice of the site's
+  server for one, still styles the page, since the browser skips the first broken rule. For an `<object>` or `<embed>` and for
   a string in a custom property such a page is not an image.
 - **The type of a `data:` URI** (`effectiveMime`, `inline/datauri.ts`) is the response's
   `Content-Type` only when it is written as a type (`MIME_TYPE`); any other text, a quote in it for
@@ -518,7 +522,7 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 `<noscript>`, `<base>` and hints are not mentioned.
 
 A file that holds a page of the library server is refused before anything is written: `cleanDocument` runs `refuseWriteToken`
-on the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them.
+on the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them. It does not look inside a `data:` URI.
 
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
 the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, before anything is stamped or read

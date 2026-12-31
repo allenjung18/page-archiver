@@ -3,7 +3,7 @@ import { utf8 } from "../bytes.ts";
 import type { Resource } from "../resources.ts";
 import { afterToken, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isUrlEntry, parseImport, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
-import { getFile } from "./file.ts";
+import { getFile, getSheet } from "./file.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
 
 export interface CssContext {
@@ -309,7 +309,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
     }
     let text = data;
     if (text === null) {
-      const res = await getFile(url, ctx);
+      const res = await getSheet(url, ctx);
       if (!res) {
         at.replaceWith(postcss.comment({ text: unfetchedNote("@import", url).trim() }));
         continue;

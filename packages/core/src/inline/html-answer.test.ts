@@ -3,7 +3,7 @@ import { parseDocument, serializeDocument } from "../dom.ts";
 import type { Resource } from "../resources.ts";
 import { summarizeWarnings } from "../warnings.ts";
 import { inlineCss } from "./css.ts";
-import { isHtmlPage } from "./datauri.ts";
+import { isHtmlPage, isWholeHtmlPage } from "./datauri.ts";
 import { inlineDocument, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./html.ts";
 
 const PAGE = `<!doctype html><html><head><meta name="pa-token" content="c0ffee"></head></html>`;
@@ -42,6 +42,24 @@ describe("isHtmlPage", () => {
   ])("is false for %s", (_, text) => {
     expect(isHtmlPage(Buffer.from(text))).toBe(false);
   });
+});
+
+const PAGE_STARTS = "html head body title meta".split(" ");
+const FRAGMENT_STARTS = "link base script noscript iframe div main section article header footer nav aside form table h1 h2 h3 h4 h5 h6 p a b i span center font br hr ul ol dl pre img button strong".split(" ");
+
+it.each([...PAGE_STARTS, ...FRAGMENT_STARTS])("isHtmlPage knows <%s>, whose start drops a sheet only when it opens a whole page", (tag) => {
+  const answer = Buffer.from(`<${tag}>`);
+  expect(isHtmlPage(answer)).toBe(true);
+  expect(isWholeHtmlPage(answer)).toBe(PAGE_STARTS.includes(tag));
+});
+
+it("keeps a sheet that begins with a notice of the server's, by a link and by an @import", async () => {
+  const { ctx, warnings } = answering("<br />\n<b>Notice</b>: x in <b>/s.php</b>\nbody{margin:0}\n.kept{color:red}", "text/css");
+  expect(await inlineCss(`@import "/f";`, ctx.baseUrl, ctx)).toContain(".kept{color:red}");
+  const doc = parseDocument(`<link rel="stylesheet" href="/f">`);
+  await inlineDocument(doc, ctx);
+  expect(serializeDocument(doc)).toContain(".kept{color:red}");
+  expect(warnings).toEqual([]);
 });
 
 describe("a file that the site answers with an HTML page", () => {

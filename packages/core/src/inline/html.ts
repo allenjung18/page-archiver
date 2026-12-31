@@ -3,7 +3,7 @@ import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, isHtmlPage, normalizeMime, toDataUri } from "./datauri.ts";
-import { getFile } from "./file.ts";
+import { getFile, getSheet } from "./file.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
@@ -30,7 +30,7 @@ async function inlineStylesheetLink(link: Element, ctx: HtmlContext): Promise<vo
   }
   let text = data;
   if (text === null) {
-    const res = await getFile(href, ctx);
+    const res = await getSheet(href, ctx);
     if (!res) {
       setUnfetchedAside(link, "href", href);
       return;
