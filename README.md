@@ -436,7 +436,9 @@ as long again to be listed. When the index cannot even be read after the wait, t
 Restart `pa serve` after an update, before any other `pa` command: a page saved by one still
 running the old version may not be found by its text until `pa reindex`. Do not use two versions of
 `pa` on one library: the newer one rebuilds the search index of the older, and the older one
-refuses an index of the newer ("library.db was made by a newer version of pa") until it is updated. After a restart of `pa serve`, reload a reader tab that was open before it:
+refuses an index of the newer ("library.db was made by a newer version of pa") until it is updated.
+A version from before this rule does not refuse: it rebuilds the index as it knows it, so stop it
+or update it, then run `pa reindex`. After a restart of `pa serve`, reload a reader tab that was open before it:
 its token is no longer good.
 An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most

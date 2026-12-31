@@ -642,7 +642,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   and checked by the same rule where a row is written (`listedCanonical`, `indexEntry`), as is the address read without `url`; one that is refused is left out of the
   row and the page is listed. `meta.json` is not changed.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
-  and row writes in `schema.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
+  and row writes in `schema.ts`; its version in `shape.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)
   builds it again from the folders, and `ensureIndex` does so on open when it is
   missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. A build keeps the number of folders it left out, and no name of one,
@@ -653,9 +653,10 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   (SQLite may still fold in a journal or write-ahead file left beside it), unless its
   application id is 0 and it either holds exactly the tables of an index made before the id, or
   holds nothing and has `user_version` 0 (`assertOurs`, read in one transaction, on open and
-  again inside a rebuild). The version is asked again by every use of an open index (`shape.ts`), in the transaction that
-  reads or writes (`reading`, `indexEntry`, `removeIndexed`, `setIndexedTags`), since another version of `pa` can
-  rebuild the file in place meanwhile. Rebuilds go upwards only: an index of an earlier version is
+  again inside a rebuild). Another version of `pa` can rebuild the file in place while it is open, so `run` asks the version
+  before each use, unless the index is locked then, and what lists, searches or changes pages asks again in the
+  transaction that reads or writes (`reading`, `indexEntry`, `removeIndexed`, `setIndexedTags`). A few small reads
+  rely on the first question alone (Review.md row 103). Rebuilds go upwards only: an index of an earlier version is
   built anew and the use starts again (`OutdatedIndexError`, `run`), and one of a later version is refused, on open,
   while open and by a reindex, with what to do in the message. If each built the index as it knows it, two versions
   used in turn would build it for ever. Versions with a `SCHEMA_VERSION` up to 5 do not refuse: one of them that opens the
@@ -726,7 +727,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   is the reader copy's article, or the archive's visible text when there is no reader copy
   (`readerText`, `archiveText`, `text.ts`; capped at `MAX_TEXT`, 2 MB). A space goes before and after
   each element that ends a word (`BREAKS`: the block-level ones, `br`, ruby text and form controls, and
-  every custom element, whose display the markup does not tell) and nothing around any other, so a word
+  every custom element, whose display the markup does not tell; for ruby text over Chinese or Japanese see Readings) and nothing around any other, so a word
   with a tag inside it stays whole. The walk keeps its own stack, so a deeply nested page is read too. The two private-use
   characters the server's snippet marks are made of (U+E000, U+E001) are never indexed
   (`indexEntry`): an icon font draws its glyphs there.
