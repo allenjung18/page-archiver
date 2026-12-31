@@ -41,7 +41,7 @@ function clear(db: Database.Database): void {
   mergeText(db, "main", "optimize");
   withBigCache(db, () => db.exec("VACUUM"));
   const markClean = db.transaction(() => {
-    if (writesElsewhere(db) !== before) return;
+    if (writesElsewhere(db) !== before) throw new Error("another program wrote to the index meanwhile");
     for (const index of TEXT_INDEXES) db.exec(`INSERT INTO main.${index} (${index}, rank) VALUES ('secure-delete', ${ERASES})`);
   });
   markClean.immediate();

@@ -46,6 +46,10 @@ function stopErasing(db: Database.Database): void {
   for (const index of TEXT_INDEXES) db.exec(`INSERT INTO ${index} (${index}, rank) VALUES ('secure-delete', 0)`);
 }
 
+function clearedFlag(): unknown {
+  return lib.db.prepare("SELECT v FROM pages_fts_config WHERE k = 'secure-delete'").pluck().get();
+}
+
 function deleteWithoutErasing(db: Database.Database): void {
   stopErasing(db);
   const { rowid } = db.prepare("SELECT rowid FROM pages WHERE id = ?").get(page.id) as { rowid: number };
@@ -134,34 +138,70 @@ it.each(["delete", "wal"])("opening a library whose index did not erase clears w
   isSound();
 });
 
-function onVacuum(during: (vacuum: () => void) => void): void {
+function onExec(part: string, during: (run: () => void) => void): void {
   const { exec } = Database.prototype;
   vi.spyOn(Database.prototype, "exec").mockImplementation(function (this: Database.Database, sql) {
-    if (sql === "VACUUM") during(() => exec.call(this, sql));
+    if (sql.includes(part)) during(() => exec.call(this, sql));
     else exec.call(this, sql);
     return this;
   });
 }
 
-it("what another program deletes while an index is cleared is cleared by the next open", () => {
+it.each(["'optimize'", "VACUUM"])("what another program deletes right after the %s of a clearing is cleared by the next open", (step) => {
   stopErasing(connect());
-  onVacuum((vacuum) => {
-    vacuum();
-    deleteWithoutErasing(others[0]!);
+  let deleted = false;
+  onExec(step, (run) => {
+    run();
+    if (!deleted) deleteWithoutErasing(others[0]!);
+    deleted = true;
   });
   lib = reopened(lib);
-  expect(wordsLeft()).toContain(WORDS.title);
   vi.restoreAllMocks();
+  expect(clearedFlag()).toBe(0);
   lib = reopened(lib);
+  expect(clearedFlag()).toBe(1);
   expect(wordsLeft()).toEqual([]);
 });
 
-it.each<[string, () => unknown, string[]]>([
-  ["delete", () => lib.remove(page.id), []],
-  ["reindex", () => lib.reindex(), Object.values(WORDS)],
-])("a %s that has no room to clear the index says so and stands, and the next open clears it", (_, change, left) => {
+it("no other program can write between the last look for its writes and the mark that the index is clean", () => {
   stopErasing(connect());
-  onVacuum(() => {
+  const { pragma } = Database.prototype;
+  const writes: string[] = [];
+  vi.spyOn(Database.prototype, "pragma").mockImplementation(function (this: Database.Database, source, options) {
+    const value = pragma.call(this, source, options);
+    if (source !== "main.data_version") return value;
+    try {
+      others[0]!.exec("BEGIN IMMEDIATE; ROLLBACK");
+      writes.push("let in");
+    } catch {
+      writes.push("kept out");
+    }
+    return value;
+  });
+  lib = reopened(lib);
+  expect(writes).toEqual(["let in", "kept out"]);
+});
+
+it("a delete says so when another program wrote while the index was cleared", () => {
+  stopErasing(connect());
+  onExec("VACUUM", (vacuum) => {
+    vacuum();
+    others[0]!.exec("UPDATE pages SET title = title || '.'");
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  lib.remove(page.id);
+  expect(warn.mock.calls).toEqual([[expect.stringContaining("another program wrote to the index meanwhile")]]);
+});
+
+it.each<[string, () => unknown]>([
+  ["delete", () => lib.remove(page.id)],
+  ["reindex", () => {
+    rmSync(join(lib.root, page.dir), { recursive: true });
+    lib.reindex();
+  }],
+])("a %s that has no room to clear the index says so and stands, and the next open clears it", (_, change) => {
+  stopErasing(connect());
+  onExec("VACUUM", () => {
     throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
   });
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -170,7 +210,8 @@ it.each<[string, () => unknown, string[]]>([
   expect(wordsLeft()).toContain(WORDS.title);
   vi.restoreAllMocks();
   lib = reopened(lib);
-  expect(wordsLeft()).toEqual(left);
+  expect(lib.list()).toHaveLength(3);
+  expect(wordsLeft()).toEqual([]);
 });
 
 it("a delete that finds an uncleared index busy fails after one wait", () => {

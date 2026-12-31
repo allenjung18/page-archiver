@@ -247,9 +247,10 @@ case, repair that file or move the folder out of the library. A command that has
 
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by
-the next command that opens it while nothing else uses it, or by the next delete. While the disk has
-no room for that, the text of earlier deletes stays, each command that opens the index tries again, and a delete or
-`pa reindex` says so on stderr. A `pa serve` of an earlier version that still runs does not overwrite everything it
+the next command that opens it while nothing else uses it, or by the next delete. While that cannot be done
+(the disk has no room, or another program wrote meanwhile), what was removed can stay in the file, by the delete or tag
+change that runs just then too; each command that opens the index tries again, and a delete or `pa reindex` says so on
+stderr. A `pa serve` of an earlier version that still runs does not overwrite everything it
 removes: stop it before you upgrade, or run `pa reindex` afterwards. What can still be found in the file after a delete:
 the first letters of a few words, and, seldom and only after many saves and deletes, the title, URL, excerpt
 and tags of a deleted page. If you switched `library.db` to a write-ahead log yourself, what
