@@ -79,7 +79,7 @@ type IsLogin = (written: string, start: string, rest: string) => boolean;
 
 const isAnyLogin: IsLogin = () => true;
 
-const HOST_NAME_THEN_TEXT = /^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+(?::\d+[\p{P}`>]*|(?<![.,;:!?)\]])[.,;:!?)\]]+)?\s+(?!@|%40)\S/u;
+const HOST_NAME_THEN_TEXT = /^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+(?::\d+[\p{P}`>]*|(?<![.,;:!?)\]])[.,;:!?)\]]+)?\s+(?!(?:@|%40)$)\S/u;
 
 const isLoginInText: IsLogin = (written, start, rest) => {
   if (/[\\/][\t\n\r]*$/.test(start) && /^[^\s\\/?#]*(?:[\\/]|[?#]\S)/.test(rest)) return true;
