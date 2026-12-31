@@ -92,6 +92,20 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     expect(() => openIndex(lib.root)).toThrow("made by an earlier version of pa: stop that one");
   });
 
+  it("starts a use again once, not for ever, when an earlier version rebuilds the index during each", () => {
+    const index = openIndex(lib.root);
+    let uses = 0;
+    const list = () =>
+      index.run((db) => {
+        uses++;
+        other.pragma(`user_version = ${SCHEMA_VERSION - 1}`);
+        return listPages(db);
+      });
+    expect(list).toThrow("made by an earlier version of pa: stop that one");
+    expect(uses).toBe(2);
+    index.close();
+  });
+
   it("goes on once the index is of its own version again", () => {
     other.pragma(`user_version = ${SCHEMA_VERSION + 1}`);
     expect(() => lib.list()).toThrow(REFUSED);
