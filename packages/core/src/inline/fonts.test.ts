@@ -124,7 +124,8 @@ it.each([
 ])("of two entries for one fetched file passes over %s, whose format() Chromium does not know", async (refused, used) => {
   const check = { isUrl: isUrlEntry, fetched: () => true, isFont: async () => true };
   expect(await pruneFontSrc(`${refused}, ${used}`, check)).toBe(used);
-  expect(await pruneFontSrc(refused, check)).toBe(refused);
+  const onlyRefused = { ...check, fetched: (entry: string) => entry !== used };
+  expect(await pruneFontSrc(`${refused}, ${used}`, onlyRefused), "never a file the page did not fetch").toBe(refused);
 });
 
 it.each(["woff2", "WOFF", "truetype", "opentype", "collection", "woff-variations", "truetype-variations", "opentype-variations"])("knows the format %s", async (format) => {

@@ -458,7 +458,9 @@ not parse.
 Fonts (`inline/fonts.ts`): `createFontFilter` keeps an `@font-face` rule only when the page's
 `FontFaceSet` loaded that face (a rule the set does not know is kept); `pruneFontSrc` inlines
 only the `src` entry that loaded: of those the page fetched whose `format()` Chromium knows, the first whose file is a
-font by its first bytes (`isFontFile`), or the first of them when none is. A later one may have been fetched for another face, by a preload or as a picture.
+font by its first bytes (`isFontFile`), or the first of them when none is; when Chromium knows the
+`format()` of none, the first the page fetched. `tech()` is not looked at. A later one may have been fetched for another
+face, by a preload or as a picture.
 
 `toDataUri` (`inline/datauri.ts`) takes the response's MIME type, or sniffs the bytes for the
 common image and font signatures when it is missing or generic (`sniffMime`, `effectiveMime`).
