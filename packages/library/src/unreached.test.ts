@@ -91,7 +91,10 @@ describe("an index built while a linked folder leads to a disk that is away", ()
   });
 
   it("is told of only for links with no listed page, in words a terminal cannot act on", () => {
-    const listed = [kelpFolder(), "2026/07"].map(onADisk);
+    const kelp = kelpFolder();
+    const nearlyKelp = kelp.slice(0, -1);
+    const listed = [kelp, "2026/07"].map(onADisk);
+    symlinkSync("nowhere", join(lib.root, nearlyKelp));
     symlinkSync("nowhere", join(lib.root, "2026/03/odd\u001b[2Jname"));
     rmSync(join(lib.root, DB_FILE));
     reopen();
@@ -99,7 +102,7 @@ describe("an index built while a linked folder leads to a disk that is away", ()
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 3_600_000);
     vi.mocked(console.warn).mockClear();
     reopen();
-    expect(warned()).toEqual([expect.stringMatching(/^2026\/03\/odd[^,]*name in .* cannot be reached/)]);
+    expect(warned()).toEqual([expect.stringMatching(new RegExp(`^2026/03/odd[^,]*name, ${nearlyKelp} in .* cannot be reached`))]);
     expect(warned()[0]).not.toContain("\u001b");
   });
 
