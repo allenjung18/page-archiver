@@ -37,7 +37,10 @@ beforeEach(async () => {
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
   await act(async () => root.render(createElement(App)));
-  await vi.waitFor(() => act(async () => expect(box.querySelector("[data-id]")).not.toBeNull()));
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(box.querySelector("[data-id]")).not.toBeNull();
+  });
   await press("Kelp");
 });
 
@@ -87,15 +90,17 @@ test("a tag typed while the page is re-captured is kept, with the focus, and is 
 });
 
 test("from the re-capture until the new version is loaded, nothing can change the page", async () => {
-  const off = () => ["Re-capture", "Add", "×"].map((name) => button(name)?.disabled);
+  const off = () => ["Re-capture", "Add", "×", "Yes, delete"].map((name) => button(name)?.disabled);
   const captured = held("POST /api/pages/kelp-v1/recapture");
   const load = held("GET /api/pages/kelp-v2");
   await press("Re-capture");
-  expect(off()).toEqual([true, true, true]);
+  await press("Delete");
+  expect(off()).toEqual([true, true, true, true]);
   await captured({ status: 201, body: { page: version(2, 2), warnings: [] } });
-  expect(off()).toEqual([true, true, true]);
+  expect(off()).toEqual([true, true, true, true]);
   await load(answerFor(2, 2));
-  expect(off()).toEqual([false, false, false]);
+  await press("Delete");
+  expect(off()).toEqual([false, false, false, false]);
 });
 
 test("a delete that waits for its yes is not carried to the new version", async () => {
