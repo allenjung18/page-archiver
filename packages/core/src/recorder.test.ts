@@ -258,6 +258,25 @@ describe("recorder", () => {
       expect(rec.documentBreaks(frame, "http://a.test/frame#part")()).toBe(expected);
       expect(rec.documentBreaks(frame, "about:srcdoc")()).toBe(false);
     });
+
+    it("is so when two downloads answered before either was reported stopped", () => {
+      const { page, start, fail } = fakePage();
+      const rec = createRecorder(page);
+      let stopped = "";
+      const download = (): ResponseLike => {
+        const r = from(true);
+        const request = { ...r.request(), failure: () => ({ errorText: stopped }) };
+        return { ...r, request: () => request };
+      };
+      const cut = from(true);
+      start(cut);
+      fail(cut);
+      const downloads = [download(), download()];
+      downloads.forEach(start);
+      stopped = "net::ERR_ABORTED";
+      downloads.forEach(fail);
+      expect(rec.documentBreaks(frame, "http://a.test/frame")()).toBe(true);
+    });
   });
 
   it("keeps a good answer a redirect led to when the same redirect then leads to an error", async () => {

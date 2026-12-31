@@ -187,8 +187,8 @@ function trackDocuments(brokeOff: (response: ResponseLike) => boolean) {
       const frame = response.request().isNavigationRequest?.() ? childFrameOf(response) : undefined;
       if (!frame) return;
       const key = resourceKey(response.url());
-      const shown = documents.get(frame)?.get(key)?.filter((r) => !aborted(r)) ?? [];
-      documents.set(frame, new Map(documents.get(frame)).set(key, [...shown.slice(-1), response]));
+      const earlier = documents.get(frame)?.get(key) ?? [];
+      documents.set(frame, new Map(documents.get(frame)).set(key, [...earlier, response]));
     },
     breaks(frame: Frame, address: string): () => boolean {
       const responses = documents.get(frame)?.get(resourceKey(address)) ?? [];
