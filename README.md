@@ -427,12 +427,13 @@ You can close the popup or go on to another page while a save runs. The button's
 `…`, then `✓` (saved), `↓` (downloaded instead) or `!` (not saved, or perhaps not), and the popup
 says the rest when you open it again. Once the tab shows another page, or is closed, the popup
 tells only what you may have to act on: a page that was not saved, one that was downloaded instead,
-or tags that were not saved. The badge is no list of these: Chrome clears a tab's badge when the
-tab goes to another page, and the extension draws it again only when a save or the popup gives it
-cause to. When it does, a running save shows `…`; else a page that was not saved shows `!`; else
-the page now shown keeps its own mark; else `•` stands for the other two. News of a tab that is
-already closed is marked, `!` or `•`, only on tabs that have no mark of their own, and news of a
-closed private tab is not marked at all. A private window's pages are told in private windows only. A page the
+or tags that were not saved. The badge is no list of these, and a blank one does not mean that all
+went well: Chrome clears a tab's badge when the tab loads a new page (a page that changes its own
+address without loading keeps the old mark), and the extension draws it again only when a save or
+the popup gives it cause to. When it does, a running save shows `…`; else a page that was not saved
+shows `!`; else the page now shown keeps its own mark; else `•` stands for the other two. News of a
+tab that is already closed may not reach the badge at all, and news of a closed private tab never
+does: the popup is where to look. A private window's pages are told in private windows only. A page the
 tab left before it was read is not saved. When a save is cut off after the page was sent, the popup
 says **Perhaps not saved** and where to look, in the library or the download folder, before you
 save it again.

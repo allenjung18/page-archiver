@@ -27,15 +27,17 @@ test("a build that fails leaves the last built extension as it was", () => {
   expect(readdirSync(join(ext.at, "dist"))).toEqual(["unpacked"]);
 });
 
-test("a build replaces a link where the extension goes, and keeps what the link pointed to", () => {
-  const ext = extensionCopy(test.info().outputPath("copy"));
-  const elsewhere = test.info().outputPath("elsewhere");
-  mkdirSync(elsewhere);
-  writeFileSync(join(elsewhere, "mine.txt"), "mine");
-  mkdirSync(join(ext.at, "dist"));
-  symlinkSync(elsewhere, ext.out);
-  ext.build();
-  expect(contents(elsewhere)).toEqual({ "mine.txt": "mine" });
-  expect(lstatSync(ext.out).isDirectory()).toBe(true);
-  expect(readdirSync(ext.out)).toContain("manifest.json");
-});
+for (const name of ["unpacked", "unpacked.next"]) {
+  test(`a build replaces a link at dist/${name}, and keeps what the link pointed to`, () => {
+    const ext = extensionCopy(test.info().outputPath("copy"));
+    const elsewhere = test.info().outputPath("elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "mine.txt"), "mine");
+    mkdirSync(join(ext.at, "dist"));
+    symlinkSync(elsewhere, join(ext.at, "dist", name));
+    ext.build();
+    expect(contents(elsewhere)).toEqual({ "mine.txt": "mine" });
+    expect(lstatSync(ext.out).isDirectory()).toBe(true);
+    expect(readdirSync(ext.out)).toContain("manifest.json");
+  });
+}

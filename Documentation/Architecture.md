@@ -792,15 +792,16 @@ marked as running reports it as cut off (`recover`). When the record before the 
 written, nothing is sent. Records hold no user name or password (`withoutLogin`), and `prune` drops
 those of pages that need no telling once their tab has left them. A port held open in the saved page starts the worker
 again when it was stopped; if that page is gone too, the next event of the extension does.
-The popup's Save button is disabled until its handlers are in place, so no click is lost, and
+The popup's Save button is disabled until its handlers are in place, and
 Enter in the tags field presses it. The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
 or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
 `page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
 (`markSeen`). `refreshBadge` draws the badge from the records alone, one drawing at a time: a running
 save of the tab, then a failure not yet shown, then the page's own record, then `•` for
-other news: `✓` and `↓` only ever mean the page in the tab. A closed tab's news goes on the badge
-of no particular tab, a private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts
-it in place of `dist/unpacked` only when every step has passed.
+other news: `✓` and `↓` are only drawn for the page in the tab, though one stays when the page
+changes its address without loading. A closed tab's news goes on the badge of no particular tab, a
+private tab's never. `build.mjs` builds into `dist/unpacked.next` and puts it in place of
+`dist/unpacked` only when every step has passed.
 The extension makes no poster frames: a video saved from Chrome keeps its own poster, or none.
 
 ## Limits, as built

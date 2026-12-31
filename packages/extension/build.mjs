@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const out = fileURLToPath(new URL("./dist/unpacked", import.meta.url));
-const next = `${out}.next/`;
+const next = `${out}.next`;
 
 const nodeCrypto = {
   name: "node-crypto-shim",
@@ -29,7 +29,7 @@ try {
     legalComments: "none",
     logLevel: "warning",
   });
-  cpSync(fileURLToPath(import.meta.resolve("@page-archiver/serializer/iife")), `${next}serializer.iife.js`);
+  cpSync(fileURLToPath(import.meta.resolve("@page-archiver/serializer/iife")), `${next}/serializer.iife.js`);
   cpSync(fileURLToPath(new URL("./static/", import.meta.url)), next, { recursive: true });
   rmSync(out, { recursive: true, force: true });
   renameSync(next, out);
