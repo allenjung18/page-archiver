@@ -1,3 +1,4 @@
+import { LAZY_SRC_ATTRIBUTES } from "@page-archiver/serializer";
 import { TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { describePage, documentTitle, makeReader } from "./describe.ts";
@@ -80,7 +81,7 @@ export interface ImportOptions {
 }
 
 const CSS_VALUE = /(url|image-set)\(/i;
-const LINKS = new Set([...URL_ATTRIBUTES, "longdesc", "lowsrc", "data-src", "data-href", "data-url"].flatMap((name) => [name, UNFETCHED_ATTRIBUTE_PREFIX + name]));
+const LINKS = new Set([...URL_ATTRIBUTES, "longdesc", "lowsrc", ...LAZY_SRC_ATTRIBUTES, "data-href", "data-url"].flatMap((name) => [name, UNFETCHED_ATTRIBUTE_PREFIX + name]));
 const NOT_CSS = /^(title|alt|label|summary|placeholder|value|content|href|aria-.*)$/;
 
 function importNotes(header: SavedHeader | null, kept: readonly string[], removed: ScriptReport & { secrets: number }, source = "a saved file"): { stamped: string[]; warnings: string[] } {

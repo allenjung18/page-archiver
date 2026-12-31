@@ -35,7 +35,7 @@ it.each([
   ["a tab in an encoded link in a url()", `<style>p{b:url("/r?u=https%3A%2F%2Fbob%3As3\tcret%40a.test%2F")}</style>`, `url("/r?u=https%3A%2F%2Fa.test%2F")`],
   ["a style end tag written as a CSS escape in a url()", `<style>p{b:url("https://bob:s3\tcret@a.test/\\3c /style>\\3c img src=x>")}</style>`, `url("https://a.test/\\3c /style>\\3c img src=x>")}</style>`],
   ["a space in a password in one line of CSS", `<p style="b:url('https://bob:s3 cret@a.test/i.png')">x</p>`, `url(&quot;https://a.test/i.png&quot;)`],
-  ...["data-src", "data-href", "data-url", "data-page-archiver-unfetched-data-src"].map((name) => [`white space in a ${name}`, `<img ${name}="https://bob.x s3cret@a.test">`, `${name}="https://a.test"`]),
+  ...["data-src", "data-lazy-src", "data-original", "data-lazyload", "data-href", "data-url", "data-page-archiver-unfetched-data-src", "data-page-archiver-unfetched-data-original"].map((name) => [`white space in a ${name}`, `<img ${name}="https://bob.x s3cret@a.test">`, `${name}="https://a.test"`]),
   ["a password with a quote after a number in text", `<p data-n='https://bob:12" s3cret@a.test'>x</p>`, `data-n="https://a.test"`],
   ["a password of punctuation and a word behind a name with a dot in text", `<p data-n='https://bob.x:* s3cret@a.test'>x</p>`, `data-n="https://a.test"`],
   ["a password of a number, a mark and a tab in text", `<p data-n="https://bob.x:12*&#9;@a.test">x</p>`, `data-n="https://a.test"`],
