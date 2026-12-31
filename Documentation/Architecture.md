@@ -598,7 +598,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   SQLite's own busy error after `BUSY_TIMEOUT_MS`. The writes given to it in one process run one at
   a time, in the order they came, so a save that is sent after a delete sees the page gone. The server
   gives it each tag change and delete, `store` the listing of a page it has written, and
-  `refuseIfStillListed` the second look for a page that is saved again; Review.md 83 has what still stops the server.
+  `refuseIfStillListed` the second look for a page that is saved again: when that wait runs out it looks once more
+  without the lock, and the page is stored if the listed one is gone by then, after a wait of its own to be listed. Review.md 83 has what still stops the server.
   `Library.withVersions` reads a page and its versions in one transaction, so the two agree. The index uses SQLite's default rollback journal (a
   `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm`
   files and shared memory a network share or a read-only volume does not give. The indexed text
@@ -619,7 +620,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   versions, numbered from the captures' URLs and times, and by id within one millisecond, every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Errors with a next step** (`LibraryError`, `errors.ts`): a save, tag change or delete that
-  stopped halfway, or that the library refuses over the state of a folder, mostly throws one with a
+  stopped halfway, or that the library refuses over the state of a folder, and a page opened from a folder that is not one of the library's, mostly throws one with a
   `kind`; an index that is still busy (`isBusy`) when nothing has been changed gets a 503 that says to try again; any other error, such as a folder it may not write in, gets the fixed 500 (`answerError`). Its
   message is what the command line prints. The server prints the error, folder included, and answers
   with a status and a fixed text for the `kind` (`TO_DO`, `api.ts`): 409 when the library refused and
@@ -654,7 +655,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   reads `meta.json`, writes it (`writeAtomic`) and updates the index in one write transaction (`changeTags`), so two processes tagging one page
   both keep their tags; a failure once `meta.json` is written says `tags saved, but not indexed (...): pa reindex lists them`. An empty file
   `.tagging-<id>-<time>` in the library's root, written before `meta.json` and erased once the index is committed, says that the two may differ. One that
-  such a failure or a kill leaves is settled after the saves: the index takes the tags `meta.json` holds (`settleTags`). It is kept while that `meta.json` cannot be read or names another page, or the folder the index names is not one of the library's, and erased if the index no longer has the page. A reindex reports it only when the index cannot be written, as while another process has it locked. `pathOf` and
+  such a failure or a kill leaves is settled after the saves: the index takes the tags `meta.json` holds (`settleTags`). It is kept while that `meta.json` cannot be read or names another page, or the folder the index names is not one of the library's, and erased if the index no longer has the page. A reindex reports it only when the index cannot be written, as while another process has it locked; an index found damaged
+  there (`isLost`) is set aside and built again like any other. `pathOf` and
   a rebuild refuse or pass over a folder name from the index that is not one of the library's (`isCaptureDir`). `remove` checks
   by `meta.json` that the folder is the page asked for. A renamed folder is looked up by its id; if
   none holds it and the `meta.json` of some capture folder cannot be read, if that of the folder the

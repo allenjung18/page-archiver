@@ -103,6 +103,19 @@ describe("the same page imported again while another process writes the index", 
   });
 });
 
+describe("a page saved again whose second look in the index fails", () => {
+  it.each([[[]], [["kelp"]]])("says why, and not that it is saved, with the tags %j", async (tags) => {
+    await lib.importHtml(page());
+    const prepare = lib.db.prepare.bind(lib.db);
+    let looks = 0;
+    vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
+      if (sql.includes("sha256 = ?") && ++looks === 2) throw Object.assign(new Error("disk I/O error"), { code: "SQLITE_IOERR_READ" });
+      return prepare(sql);
+    });
+    await expect(lib.importHtml(page(), { tags })).rejects.toThrow(/^disk I\/O error$/);
+  });
+});
+
 describe("tags given with a page that is saved already", () => {
   const tagsIn = (saved: PageRecord) => (JSON.parse(readFileSync(join(root, saved.dir, META_FILE), "utf8")) as { tags: string[] }).tags;
 

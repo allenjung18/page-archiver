@@ -5,7 +5,7 @@ import { ARCHIVE_FILE, capture, importHtml, normalizeTags, readSavedHeader, writ
 import type Database from "better-sqlite3";
 import { openIndex, rebuildIndex, withoutWaiting, type Index, type RebuildReport } from "./db.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
-import { AlreadySavedError, firstLine, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
+import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMark, eraseMarked, writeCarried, writeFlushed, type Carried } from "./marks.ts";
@@ -150,13 +150,17 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
 
   const twinOf = (meta: Archive["meta"]) => run((db) => listedTwin(db, root, meta));
 
-  async function refuseIfStillListed(twin: string, meta: Archive["meta"], tags: readonly string[]): Promise<void> {
+  async function refuseIfStillListed(meta: Archive["meta"], tags: readonly string[]): Promise<void> {
     const refused = await index
       .inTurn(() => {
         const still = twinOf(meta);
         return still && refusal(still, tags);
       })
-      .catch((err: unknown) => new AlreadySavedError(twin, tags.length ? err : undefined));
+      .catch((err: unknown) => {
+        if (!isBusy(err)) throw err;
+        const still = twinOf(meta);
+        return still && new AlreadySavedError(still, tags.length ? err : undefined);
+      });
     if (refused) throw refused;
   }
 
@@ -213,9 +217,8 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const { had, from } = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
     const own = normalizeTags(opts.tags ?? []);
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
-    const twin = twinOf(archive.meta);
-    if (twin) {
-      await refuseIfStillListed(twin, archive.meta, own);
+    if (twinOf(archive.meta)) {
+      await refuseIfStillListed(archive.meta, own);
       return importText(html, opts);
     }
     return { archive, page: await store(archive, { had, own, from, fromLatest: false }) };

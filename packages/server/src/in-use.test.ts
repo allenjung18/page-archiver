@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,6 +91,40 @@ describe("while another process holds the index", () => {
     other.db.exec("ROLLBACK");
     expect([(await deleted).status, (await saved).status]).toEqual([200, 201]);
     expect(lib.list().map((p) => p.tags)).toEqual([tags]);
+  });
+
+  it.each([[[]], [["harbour"]]])("a save whose wait runs out after the delete of its page is kept, with the tags %j", async (tags) => {
+    await open(400);
+    const erase = lib.remove;
+    vi.spyOn(lib, "remove").mockImplementation((id) => {
+      const erased = erase(id);
+      other.db.exec("BEGIN IMMEDIATE");
+      return erased;
+    });
+    other.db.exec("BEGIN IMMEDIATE");
+    const deleted = remove();
+    const saved = send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    other.db.exec("ROLLBACK");
+    expect((await deleted).status).toBe(200);
+    const isStoring = () => readdirSync(lib.root).some((name) => name.startsWith(".saving-"));
+    for (let answered = false; !answered && !isStoring(); ) {
+      answered = await Promise.race([saved.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, 10, false))]);
+    }
+    other.db.exec("ROLLBACK");
+    expect((await saved).status).toBe(201);
+    expect(lib.list().map((p) => p.tags)).toEqual([tags]);
+  });
+
+  it("a tag by a shortened id never moves to another page that the id fits after the wait", async () => {
+    await open(10_000);
+    const short = page.id.slice(0, -1);
+    other.db.exec("BEGIN IMMEDIATE");
+    const answer = send("POST", `/api/pages/${short}/tags`, { add: ["harbour"] });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    other.db.prepare("UPDATE pages SET id = ? WHERE id = ?").run(short + (page.id.endsWith("z") ? "y" : "z"), page.id);
+    other.db.exec("COMMIT");
+    expect((await answer).status).toBe(404);
   });
 
   it.each([
