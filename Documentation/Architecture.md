@@ -30,7 +30,7 @@ at run time so the extension's service worker can bundle it (`packages/core/src/
 | `packages/serializer` | the page | `snapshot()`: the live DOM frozen into an inert clone plus a manifest of resource URLs; bundled to one IIFE, global `PageArchiverSerializer` (`packages/serializer/build.mjs`) |
 | `packages/core` | Node (and, through `portable.ts`, the extension) | `capture`, `assemble`, inlining, sanitizing, stamping, the extras, `meta.json`, `importHtml` |
 | `packages/library` | Node | the capture folders and `library.db`: `openLibrary` (`library.ts`) |
-| `packages/cli` | Node | `pa` (`index.ts`; argument parsing in `args.ts`; page text made safe to print in `text.ts`) |
+| `packages/cli` | Node | `pa` (`index.ts`; argument parsing in `args.ts`; page text made safe to print by `printable` and `printableLines`, `packages/core/src/printable.ts`) |
 | `packages/server` | Node | the local API and the reader UI: `startServer` (`index.ts`), `createApp` (`api.ts`), `archiveResponse` (`serve-archive.ts`), the React UI in `ui/` |
 | `packages/extension` | Chrome (MV3) | service worker `background.ts`, content script `content.ts`, popup `popup.ts` |
 
@@ -122,9 +122,10 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    save) is cleaned the same way (`cleanUnusedSrcdoc`). An `<iframe>` too deep,
    that failed or that stopped answering after it had loaded is warned for by `snapshotFrames`
    (`; left empty`); one that is not marked (not located, or added too late) or never loaded is warned for here, `; left empty`, with `, its srcdoc set aside` when it had one that was kept.
-   A top document with a non-empty `<meta name="pa-token">` is a page of the library server, on
+   A top document with a `<meta name="pa-token">` that holds a write token (32 or more lower-case hex
+   digits, `WRITE_TOKEN`) is a page of the library server, on
    whatever port: `refuseWriteToken` (`page-url.ts`) refuses it, so saving that page never stores
-   the write token. `importHtml` does not look for one.
+   the write token. Any other `pa-token` meta is a site's own. `importHtml` makes the same check, in frames too.
    Then `sizeWarning` (over `LARGE_ARCHIVE_BYTES`, 50 MB), `summarizeWarnings` and
    `finishArchive` (`finish.ts`): `stamp`, the last cleaning ("Sanitizing", below) and
    `finalizeStamp` (`stamp.ts`).
@@ -305,7 +306,7 @@ element that was not in that place as the clone was made, or one tree ends befor
 - `img src` (with `srcset`, `sizes`, `loading` removed, and `srcset` and `sizes` of a `<source>` too), `input type=image`, `video poster`,
   SVG `<image>`/`<feImage>` `href`, and `background` become `data:` URIs (`inlineAttr`); one that
   cannot be had is set aside and reported.
-- **Set aside**: a resource the capture cannot have (an HTTP error, a cap) never stays a
+- **Set aside**: a resource the capture cannot have (an HTTP error, a cap, an HTML page) never stays a
   live reference, so an archive opened from disk with no CSP asks the network for nothing the page
   loaded, with one kind of exception: a string a substitution may bring into an `image-set()`
   (a custom property's, a fallback's, an `if()` branch's or a custom function's) stays live when
@@ -329,6 +330,13 @@ element that was not in that place as the clone was made, or one tree ends befor
   comment or a string too. A `<style>` that starts with an at-rule and still holds the text
   `@import` gets `@page-archiver no-preload;` in front (`withoutPreload`, `inline/remote.ts`): that
   search stops at the first at-rule it does not know, and the parser drops the rule.
+- **An HTML page is no image, font or stylesheet.** `getFile` (`inline/file.ts`) sets one aside, with the
+  warning of a file that could not be fetched, wherever such a file is inlined, so a page
+  on 127.0.0.1 cannot bring a page of the library server, write token included, into its archive.
+  `isHtmlPage` (`inline/datauri.ts`) goes by how the body begins (a doctype or a tag of HTML, after white space,
+  comments and an XML declaration), never by the declared type: an image, a font or a stylesheet
+  served as `text/html` is inlined, and a page served as `image/png` is not. For an `<object>` or `<embed>` and for
+  a string in a custom property such a page is not an image.
 - **The type of a `data:` URI** (`effectiveMime`, `inline/datauri.ts`) is the response's
   `Content-Type` only when it is written as a type (`MIME_TYPE`); any other text, a quote in it for
   one, counts as no type and the bytes are read instead, so a server cannot end the string or the
@@ -509,6 +517,9 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 (`sanitize.ts`): `<script>`, handlers and script URLs; a `data:` document is counted apart, and
 `<noscript>`, `<base>` and hints are not mentioned.
 
+A file that holds a page of the library server is refused before anything is written: `cleanDocument` runs `refuseWriteToken`
+on the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them.
+
 That same sanitizing pass runs `secretCleaner` (`set-aside.ts`), which takes the values of secret fields out of
 the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, before anything is stamped or read
 for the reader copy and `meta.json`. It calls back for each field that held a value, and the warning gives that
@@ -672,6 +683,7 @@ within `SAME_STOP_MS` of the first is the same stop, sent on by a launcher such 
 Playwright then ends a browser that is still open.
 `startServer` (`index.ts`) listens on `DEFAULT_HOST` (`127.0.0.1`) only, on `DEFAULT_PORT`
 (47320) unless told otherwise, with a write token of 24 random bytes in hex (`newToken`).
+An error of a request that has no answer of its own is printed whole, stack and cause, without control characters (`printableLines`).
 `createApp` (`api.ts`) refuses (403) any request whose `Host` is not exactly the address and
 port the server bound (`127.0.0.1:<port>`, from the listener's `AddressInfo`), so a page at a
 public name that resolves to 127.0.0.1 (`127.0.0.1.nip.io`, DNS rebinding) cannot read the API or

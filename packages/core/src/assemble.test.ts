@@ -21,7 +21,19 @@ it("sets aside a remote picture that the inlining left in a captured page", asyn
   expect(html).toContain(`<img data-page-archiver-unfetched-src="http://evil.test/x.png">`);
 });
 
+const TOKEN = "c0ffee00".repeat(6);
+
 it("refuses a page that carries a write token, wherever it was served", async () => {
-  await expect(assembled(`<meta name="pa-token" content="c0ffee">`)).rejects.toThrow(/^(?!.*c0ffee)the page ends on a page of the page-archiver server/);
-  await expect(assembled(`<meta name="pa-token" content=""><meta name="author" content="c0ffee"><p name="pa-token" content="c0ffee">`)).resolves.toBeDefined();
+  await expect(assembled(`<meta name="pa-token" content="${TOKEN}">`)).rejects.toThrow(/^(?!.*c0ffee)the page ends on a page of the page-archiver server/);
+});
+
+it.each([
+  ["an empty content", `<meta name="pa-token" content="">`],
+  ["a word", `<meta name="pa-token" content="public-assistance">`],
+  ["hex shorter than a token", `<meta name="pa-token" content="${TOKEN.slice(0, 31)}">`],
+  ["a token's characters inside a longer text", `<meta name="pa-token" content="id ${TOKEN}">`],
+  ["another name", `<meta name="author" content="${TOKEN}">`],
+  ["another element", `<p name="pa-token" content="${TOKEN}">`],
+])("saves a page whose pa-token meta is not the server's: %s", async (_, html) => {
+  await expect(assembled(html)).resolves.toBeDefined();
 });

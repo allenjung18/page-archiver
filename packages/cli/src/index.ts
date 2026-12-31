@@ -2,11 +2,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, relative } from "node:path";
-import { capture, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
+import { capture, printable, printableLines, READER_FILE, serializeMeta, type Archive } from "@page-archiver/core";
 import { libraryAround, libraryKeeping, openLibrary, QueryError, resolveLibraryDir, type Library, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { CLOSE_WAIT_MS, DEFAULT_HOST, DEFAULT_PORT, startServer } from "@page-archiver/server";
 import { isLibraryCommand, parseLibraryArgs, parseSaveArgs, parseServeArgs, UsageError, type LibraryArgs, type ListArgs, type SaveArgs, type ServeArgs } from "./args.ts";
-import { printable, printableLines, size } from "./text.ts";
+import { size } from "./text.ts";
 
 const USAGE = `usage: pa <command> [args]
 

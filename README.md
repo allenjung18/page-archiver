@@ -69,8 +69,8 @@ inlines every stylesheet (`@import` chains and `url()`s resolved against each sh
 URL) and image as `data:` URIs, removes every script, event handler, `javascript:` URL,
 `<base>`, CSP `<meta>`, preload/prefetch hint and `<noscript>`, makes links absolute, and
 stamps the file with `page-archiver:*` metas (source URL, capture time, capture id, tool
-version, and a sha256 of the file). A resource that cannot be had (the site answers an error, or it is over a
-size cap) is set aside: its URL moves into a `data-page-archiver-unfetched-*` attribute or a CSS
+version, and a sha256 of the file). A resource that cannot be had (the site answers an error, or an HTML
+page for an image, a font or a stylesheet, or it is over a size cap) is set aside: its URL moves into a `data-page-archiver-unfetched-*` attribute or a CSS
 comment, and a warning names it, so the archive opened straight from disk asks the network
 for nothing the page loaded, with the exceptions below. One kind of URL is kept as written: a
 string that a CSS substitution (a custom property or an `@property`'s `initial-value`, a `var()`,
@@ -257,8 +257,9 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   `--print` prints its path instead.
 - `save` and `import` refuse a URL with a user name or password in it, which the archive would
   keep, and do not print it. `save` also refuses a page that ends on such a URL, on the
-  `pa serve` of the default port, or on the page of one on any port that holds its write token.
-  For a file saved from such a URL, give `import` the URL without them (`--url`).
+  `pa serve` of the default port, or on the page of one on any port that holds its write token, and `import` refuses a file that
+  holds such a page, in a frame too.
+  For a file saved from a URL with a user name or password, give `import` the URL without them (`--url`).
   `import` also takes a user name or password out of the http and https URLs of the page's own host in the file, links and text, share links that hold one included;
   one written in another way (on its own, encoded twice, or without `http:` anywhere but in a
   link, a `srcset` or a URL in CSS) stays.
@@ -313,7 +314,7 @@ error (an unknown command, a flag that does not fit or has an empty value, an un
 page id, a search query FTS5 refuses). A `list` with no page to show says so and exits 0. A second
 Ctrl-C ends `pa serve` with 130. `pa help`, `--help` and `-h` print the usage text.
 `pa` prints text from a page with a space in place of each control character. `--json` keeps it as
-it is stored, and the errors `pa serve` logs for a request are printed as they are.
+it is stored, and the errors `pa serve` logs for a request are printed without control characters.
 `pa save` takes at most one of `-o`, `-d` and `--library`; `--tag` and the `--no-*` extras are
 refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `warning:` line
 (a warning is not a failure), unless `-o` or `-d` names an earlier save. `pa serve --library <dir>` serves another library, `--port 0`

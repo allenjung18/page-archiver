@@ -12,6 +12,7 @@ export { META_FILE, META_SCHEMA, newPageId, normalizeTags, serializeMeta, type P
 export { VIEWPORT } from "./browser.ts";
 export { sanitizeHtml, UnsettledHtmlError } from "./sanitize.ts";
 export { readStamp, verifyStamp } from "./stamp.ts";
+export { printable, printableLines } from "./printable.ts";
 export { STOPPED } from "./answers.ts";
 export { DEFAULT_DISMISS_SELECTORS } from "./consent.ts";
 export { MAX_FRAME_DEPTH } from "./frames.ts";

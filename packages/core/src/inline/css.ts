@@ -3,6 +3,7 @@ import { utf8 } from "../bytes.ts";
 import type { Resource } from "../resources.ts";
 import { afterToken, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isUrlEntry, parseImport, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
+import { getFile } from "./file.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
 
 export interface CssContext {
@@ -159,7 +160,7 @@ export async function inlineUrls(
     refs.map(async (r) => {
       const url = resolveCssUrl(r.raw, base);
       if (!url) return /^data:/i.test(base) && isRelativeRef(r.raw) ? UNFETCHED_URL : text.slice(r.index, r.index + r.length);
-      const res = await ctx.get(url);
+      const res = await getFile(url, ctx);
       return res ? `url("${dataUri(res.bytes, res.mime)}")` : unfetched(url, r.index);
     }),
   );
@@ -308,7 +309,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
     }
     let text = data;
     if (text === null) {
-      const res = await ctx.get(url);
+      const res = await getFile(url, ctx);
       if (!res) {
         at.replaceWith(postcss.comment({ text: unfetchedNote("@import", url).trim() }));
         continue;

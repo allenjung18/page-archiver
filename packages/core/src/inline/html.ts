@@ -2,7 +2,8 @@ import { allElements, createElement, detach, getAttr, isHtml, removeAttr, replac
 import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, sheetLabel, trimUrl, UNFETCHED_URL } from "./css.ts";
-import { effectiveMime, normalizeMime, toDataUri } from "./datauri.ts";
+import { effectiveMime, isHtmlPage, normalizeMime, toDataUri } from "./datauri.ts";
+import { getFile } from "./file.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
@@ -10,7 +11,7 @@ import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_AT
 async function inlineAttr(el: Element, name: string, ctx: HtmlContext, dropOnFailure = false): Promise<void> {
   const url = fetchable(getAttr(el, name), ctx.baseUrl);
   if (!url) return;
-  const res = await ctx.get(url);
+  const res = await getFile(url, ctx);
   if (res) setAttr(el, name, toDataUri(res.bytes, res.mime));
   else if (dropOnFailure) detach(el);
   else setUnfetchedAside(el, name, url);
@@ -29,7 +30,7 @@ async function inlineStylesheetLink(link: Element, ctx: HtmlContext): Promise<vo
   }
   let text = data;
   if (text === null) {
-    const res = await ctx.get(href);
+    const res = await getFile(href, ctx);
     if (!res) {
       setUnfetchedAside(link, "href", href);
       return;
@@ -73,7 +74,7 @@ async function inlineEmbedded(el: Element, ctx: HtmlContext): Promise<void> {
   if (!declared && ext && NOT_IMAGE_EXTENSIONS.includes(ext)) return setAside(`a .${ext} file is not an image`);
   const res = await ctx.get(url);
   if (!res) return setAside(null);
-  const mime = effectiveMime(res.mime, res.bytes);
+  const mime = isHtmlPage(res.bytes) ? "text/html" : effectiveMime(res.mime, res.bytes);
   if (!mime.startsWith("image/")) return setAside(`${mime} is not an image`);
   const img = createElement("img");
   img.attrs = el.attrs.filter((a) => !EMBEDDED_ONLY_ATTRIBUTES.includes(a.name)).map((a) => ({ ...a }));
@@ -86,7 +87,7 @@ async function inlineSvgImage(el: Element, ctx: HtmlContext): Promise<void> {
   if (raw === null || raw.trim().startsWith("#")) return;
   const url = fetchable(raw, ctx.baseUrl);
   if (!url) return;
-  const res = await ctx.get(url);
+  const res = await getFile(url, ctx);
   if (!res) return setUnfetchedAside(el, "href", url);
   const uri = toDataUri(res.bytes, res.mime);
   for (const a of el.attrs) if (a.name === "href") a.value = uri;

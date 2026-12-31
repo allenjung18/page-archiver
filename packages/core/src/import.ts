@@ -6,7 +6,7 @@ import { FRAME_ATTRIBUTES, resolveByOwnBase } from "./file-base.ts";
 import type { ReaderPageInfo } from "./extras/reader.ts";
 import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
-import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
+import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError, refuseWriteToken } from "./page-url.ts";
 import { sanitizeUntilStable, UnsettledHtmlError, type ScriptReport } from "./sanitize.ts";
 import { secretCleaner } from "./set-aside.ts";
 import { canonicalUrl, readStamp, sha256 as hashOf, verifyStamp } from "./stamp.ts";
@@ -117,6 +117,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
   const capturedAt = header?.savedAt ?? opts.savedAt ?? new Date();
 
   const cleanDocument = (page: Document): Document => {
+    refuseWriteToken(page, "the file holds");
     rewriteText(
       page,
       (text, parent) => (parent === "style" ? dropCssCredentials(clean(text), hosts) : clean(text)),

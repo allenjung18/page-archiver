@@ -24,6 +24,24 @@ export function sniffMime(bytes: Uint8Array): string | null {
   return null;
 }
 
+const HTML_START = /^<(?:!doctype\s+html|(?:html|head|body|title|meta|link|base|script|iframe|div|table|h1|font|a|b|br|p)(?=[\s/>]))/i;
+
+export function isHtmlPage(bytes: Uint8Array): boolean {
+  let at = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  while (bytes[at] === 0x20 || (bytes[at]! >= 0x09 && bytes[at]! <= 0x0d)) at++;
+  if (bytes[at] !== 0x3c) return false;
+  const text = utf8(bytes.subarray(at));
+  let start = 0;
+  for (;;) {
+    while (/\s/.test(text.charAt(start))) start++;
+    const close = text.startsWith("<!--", start) ? "-->" : text.startsWith("<?", start) ? "?>" : null;
+    if (!close) return HTML_START.test(text.slice(start, start + 64));
+    const end = text.indexOf(close, start + 2);
+    if (end === -1) return false;
+    start = end + close.length;
+  }
+}
+
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 
 export function effectiveMime(mime: string | undefined | null, bytes: Uint8Array): string {
@@ -36,6 +54,7 @@ export function effectiveMime(mime: string | undefined | null, bytes: Uint8Array
 const DECODED_BY_SIGNATURE = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/avif"];
 
 export function imageMime(mime: string | undefined | null, bytes: Uint8Array): string | null {
+  if (isHtmlPage(bytes)) return null;
   const type = effectiveMime(mime, bytes);
   if (type.startsWith("image/")) return type;
   const sniffed = sniffMime(bytes);

@@ -2,8 +2,9 @@ import { timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
-import { pageUrl, RefusedUrlError, STOPPED, summarizeWarnings, UnsettledHtmlError } from "@page-archiver/core";
+import { pageUrl, printableLines, RefusedUrlError, STOPPED, summarizeWarnings, UnsettledHtmlError } from "@page-archiver/core";
 import { AlreadySavedError, isBusy, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
@@ -145,7 +146,7 @@ function answerError(err: Error, c: Context): Response {
   if (err instanceof QueryError || err instanceof RefusedUrlError || err instanceof UnsettledHtmlError) return c.json({ error: err.message }, 400);
   if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
   if (isBusy(err)) return c.json({ error: BUSY }, 503);
-  console.error(err);
+  console.error(printableLines(inspect(err)));
   if (err instanceof LibraryError) return c.json({ error: TO_DO[err.kind].answer }, TO_DO[err.kind].status);
   if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; ${taggingFailed(err.cause)}` }, 409);
   return c.json({ error: failureAnswer(err.message) }, 500);

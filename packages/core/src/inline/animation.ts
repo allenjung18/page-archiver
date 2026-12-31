@@ -2,6 +2,7 @@ import { elementsOfTree, getAttr, isElement, setAttr, type Element } from "../do
 import { hasCssRefs } from "./css-scan.ts";
 import { inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { toDataUri, toListDataUri } from "./datauri.ts";
+import { getFile } from "./file.ts";
 import { absoluteLink, fetchable, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { animatedKind, ANIMATION_VALUE_ATTRIBUTES, fragmentId, spriteCopy, svgHref, svgRefValue, treeOf, type SpriteState } from "./sprites.ts";
 
@@ -63,7 +64,7 @@ async function animatedValue(
     return UNFETCHED_HREF;
   };
   if (tag === "image" || tag === "feImage") {
-    const res = await ctx.get(url);
+    const res = await getFile(url, ctx);
     return res ? dataUri(res.bytes, res.mime) : setAside(null);
   }
   if (tag === "use") {

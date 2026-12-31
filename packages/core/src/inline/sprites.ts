@@ -4,6 +4,7 @@ import { sanitizeUntilStable, UnsettledHtmlError } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
 import { percentDecoded, resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, toDataUri } from "./datauri.ts";
+import { getFile } from "./file.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 
 export const SPRITES_ATTRIBUTE = "data-page-archiver-sprites";
@@ -219,7 +220,7 @@ export async function svgRefValue(
       const url = resolveCssUrl(r.raw, ctx.baseUrl);
       if (!url) return { text: written };
       if (r.image) {
-        const res = await ctx.get(url);
+        const res = await getFile(url, ctx);
         return res ? { text: `url("${dataUri(res.bytes, res.mime)}")` } : { text: UNFETCHED_URL, aside: url };
       }
       const copy = await spriteCopy(url, el, ctx, state, true);

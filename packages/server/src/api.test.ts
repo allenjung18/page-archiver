@@ -316,7 +316,7 @@ describe("an error the server did not expect", () => {
     const res = await write("POST", "/api/save", { url: "https://new.example/" });
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: answer });
-    expect(printed.mock.calls).toEqual([[err]]);
+    expect(printed.mock.calls).toEqual([[inspect(err)]]);
   });
 
   it("answers 409 without the reason a tag could not be added, and prints it", async () => {
@@ -326,8 +326,18 @@ describe("an error the server did not expect", () => {
     const res = await write("POST", "/api/save", { url: "https://new.example/", tags: ["x"] });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "already in the library as abc123def456; tagging it failed: the error is in the output of pa serve" });
-    expect(printed.mock.calls).toEqual([[err]]);
+    expect(printed.mock.calls).toEqual([[inspect(err)]]);
   });
+});
+
+it("prints a request error with its stack and cause, and no control character", async () => {
+  const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(lib, "save").mockRejectedValue(new Error("Call log:\n\u001b[2m  - \u0007waiting\u001b[22m", { cause: new Error("gone\u009b2J") }));
+  expect((await write("POST", "/api/save", { url: "https://new.example/" })).status).toBe(500);
+  const output = printed.mock.calls.flat().join("");
+  expect(output).toMatch(/^Error: Call log:\n {2}- {2}waiting\n +at /);
+  expect(output).toMatch(/\[cause\]: Error: gone/);
+  expect(output.replaceAll("\n", "")).not.toMatch(/\p{Cc}/u);
 });
 
 describe("an error that leaves something to do", () => {
@@ -357,7 +367,7 @@ describe("an error that leaves something to do", () => {
     const res = await write("POST", "/api/save", { url: "https://new.example/" });
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual({ error: answer });
-    expect(printed.mock.calls).toEqual([[err]]);
+    expect(printed.mock.calls).toEqual([[inspect(err)]]);
   });
 
   it("says that the tags given with a page saved already are saved", async () => {
@@ -386,7 +396,7 @@ describe("an error that leaves something to do", () => {
     const res = await write("POST", `/api/pages/${page.id}/tags`, { add: ["x"] });
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: CASES["tag-unreadable"].answer });
-    const output = inspect(printed.mock.calls[0]![0]);
+    const output = String(printed.mock.calls[0]![0]);
     expect(output).toContain(page.dir);
     expect(output).toContain("SyntaxError");
   });
@@ -417,6 +427,15 @@ describe("save with the archive's html (the Chrome extension)", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toMatch(/^refused: the HTML reads differently each time it is parsed/);
     expect(lib.list().map((p) => p.url)).not.toContain("https://members.example/unsettled");
+  });
+
+  it("refuses a hand-saved page of the server, by the reason, and writes nothing", async () => {
+    const before = readdirSync(tmp, { recursive: true }).sort();
+    const html = `<!doctype html><title>Library</title><meta name="pa-token" content="${TOKEN}"><p>x`;
+    const res = await write("POST", "/api/save", { url: "https://members.example/ui", html });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "the file holds a page of the page-archiver server, which carries the write token: it is not saved" });
+    expect(readdirSync(tmp, { recursive: true }).sort()).toEqual(before);
   });
 
   it("needs the token, a URL and html that is text", async () => {
