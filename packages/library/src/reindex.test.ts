@@ -297,7 +297,7 @@ describe("folders left out when an open builds the index", () => {
     expect(warned().slice(first.length)).toEqual([[expect.stringMatching(repaired ? /^1 folder was left out / : /^2 folders were left out /)]]);
   });
 
-  it("are not mixed up with a save that starts or ends while they are counted", () => {
+  it("are not mixed up with a save that starts, ends or fails while they are counted", () => {
     const left = lib.search("zanzibarite")[0]!;
     const folder = dirname(lib.pathOf(left, META_FILE));
     writeFileSync(join(folder, META_FILE), "{");
@@ -310,18 +310,21 @@ describe("folders left out when an open builds the index", () => {
       const mark = join(lib.root, `.saving-${id}-${process.pid}`);
       writeFileSync(mark, dir);
       mkdirSync(join(lib.root, dir), { recursive: true });
-      return mark;
+      return { mark, folder: join(lib.root, dir) };
     };
-    const ends = start();
+    const ends = start().mark;
+    let fails = start();
     const kill = process.kill.bind(process);
     vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-      start();
+      rmSync(fails.folder, { recursive: true });
+      rmSync(fails.mark);
+      fails = start();
       return kill(pid, signal);
     });
     whenTheRowsAreRead(() => rmSync(ends));
     reopen();
     expect(existsSync(ends)).toBe(false);
-    expect(started).toBeGreaterThan(1);
+    expect(started).toBeGreaterThan(2);
     expect(warned()).toEqual([]);
   });
 

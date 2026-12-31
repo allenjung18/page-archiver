@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { withoutWaiting, writesElsewhere } from "./erase.ts";
 import { listCaptureFolders } from "./layout.ts";
@@ -16,7 +18,7 @@ function countLeftOut(db: Database.Database, root: string, atMost: number): Coun
     const found = listCaptureFolders(root);
     const writing = beingWritten(root);
     const listed = new Set(db.prepare("SELECT dir FROM pages").pluck().all());
-    const unlisted = found.filter((dir) => !listed.has(dir));
+    const unlisted = found.filter((dir) => !listed.has(dir) && existsSync(join(root, dir)));
     const leftOut = unlisted.filter((dir) => !writing.has(dir)).length;
     return { leftOut: Math.min(atMost, leftOut), beingSaved: leftOut < unlisted.length };
   } catch {
