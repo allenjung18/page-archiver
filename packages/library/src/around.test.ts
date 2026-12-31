@@ -138,14 +138,14 @@ describe("a library whose index is gone", () => {
     put(join(root, listed));
     make();
     expect(libraryAround(join(root, "sub"))).toEqual({ path: root, isLibrary: true });
-    expect(libraryKeeping(join(root, `${DB_FILE}-wal`))).toBe(root);
+    expect(libraryKeeping(join(root, `${DB_FILE}-wal`))).toEqual({ path: root, isLibrary: true });
   });
 
   it("still keeps a page's folder that was renamed without its id, and what is beside that folder is free", () => {
     const page = join(root, dirname(listed), "kelp");
     put(page);
     for (const folder of [page, join(page, "new")]) expect(libraryAround(folder)).toEqual({ path: page, isLibrary: false });
-    expect(libraryKeeping(join(page, "new.html"))).toBe(root);
+    expect(libraryKeeping(join(page, "new.html"))).toEqual({ path: page, isLibrary: false });
     expect(libraryAround(join(root, "2026/02/wrack"))).toBeNull();
     expect(libraryKeeping(join(root, dirname(listed), "notes.html"))).toBeNull();
   });
@@ -167,7 +167,7 @@ describe("a library whose index is gone", () => {
     chmodSync(root, 0o300);
     expect(libraryAround(join(root, "sub"))).toBeNull();
     expect(libraryKeeping(join(root, "notes.html"))).toBeNull();
-    expect(libraryKeeping(join(root, "2026/01/kelp/archive.html"))).toBe(root);
+    expect(libraryKeeping(join(root, "2026/01/kelp/archive.html"))).toEqual({ path: root, isLibrary: true });
   });
 
   it.each([
@@ -211,7 +211,7 @@ describe("libraryKeeping", () => {
   ])("names the library that keeps %s", (_, make) => {
     makeIndex();
     put(page());
-    expect(libraryKeeping(make())).toBe(root);
+    expect(libraryKeeping(make())).toEqual({ path: root, isLibrary: true });
   });
 
   it.each<[string, () => string]>([
@@ -231,6 +231,15 @@ describe("libraryKeeping", () => {
     put(page());
     mkdirSync(join(root, dirname(listed), "my-photographer"));
     expect(libraryKeeping(make())).toBeNull();
+  });
+
+  it.each<[string, () => string]>([
+    ["a file of it", () => join(root, "2026/01/kelp/archive.html")],
+    ["a new file deeper in it", () => join(root, "2026/01/kelp/notes/new.html")],
+    ["a link to a file of it", () => (symlinkSync("2026/01/kelp/archive.html", join(root, "out.html")), join(root, "out.html"))],
+  ])("names a lone capture under a year and a month by its own folder, and no library: %s", (_, make) => {
+    put(join(root, "2026/01/kelp"));
+    expect(libraryKeeping(make())).toEqual({ path: join(root, "2026/01/kelp"), isLibrary: false });
   });
 
   it("refuses a link that leads back to itself", () => {

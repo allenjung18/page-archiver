@@ -47,11 +47,13 @@ function listFiles(archive: Archive): Array<{ path: string; bytes: number }> {
   return out;
 }
 
+const looksLikePage = (folder: string): string => `looks like a library page's folder (${folder} holds a capture, under a year and a month)`;
+
 function refuseLibraryFolder(dir: string): void {
   const around = libraryAround(dir);
   if (!around) return;
   if (around.isLibrary) throw new Error(`not saved: ${dir} is inside the library ${around.path}, whose folders each belong to one page; save without -d to add a version, or save to a folder outside it`);
-  throw new Error(`not saved: ${dir} looks like a library page's folder (${around.path} holds a capture, under a year and a month); pick another folder name`);
+  throw new Error(`not saved: ${dir} ${looksLikePage(around.path)}; pick another folder name`);
 }
 
 async function save(argv: string[]): Promise<number> {
@@ -69,7 +71,9 @@ async function save(argv: string[]): Promise<number> {
   if (args.dir) refuseLibraryFolder(args.dir);
   const refuseKept = (path: string) => {
     const keeper = libraryKeeping(path);
-    if (keeper) throw new Error(`not saved: ${args.out} belongs to the library ${keeper}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere`);
+    if (!keeper) return;
+    if (!keeper.isLibrary) throw new Error(`not saved: ${args.out} is in what ${looksLikePage(keeper.path)}; save to a file in another folder`);
+    throw new Error(`not saved: ${args.out} belongs to the library ${keeper.path}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere`);
   };
   if (args.out) refuseKept(args.out);
   const archive = await capture(args.url, {

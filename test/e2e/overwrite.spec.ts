@@ -203,15 +203,18 @@ for (const [how, linked] of [["a page's folder", false], ["a link to a page's fi
   });
 }
 
-test("pa save -d says a lone capture under a year and a month only looks like a library page's folder", async () => {
-  const base = test.info().outputPath("mine");
-  const dir = join(base, "2026", "01", "kelp");
+test("pa save says a lone capture under a year and a month only looks like a library page's folder", async () => {
+  const dir = join(test.info().outputPath("mine"), "2026", "01", "kelp");
   expect(await save(fixtureUrl("plain-article"), "-d", dir)).toMatchObject({ code: 0 });
   const before = contents(dir);
-  expect(await save("http://127.0.0.1:1/never-asked", "-d", dir)).toEqual({
-    code: 1,
-    stderr: `pa: not saved: ${dir} looks like a library page's folder (${dir} holds a capture, under a year and a month); pick another folder name\n`,
-  });
+  const looks = `looks like a library page's folder (${dir} holds a capture, under a year and a month)`;
+  const out = join(dir, "archive.html");
+  for (const [flag, target, why] of [
+    ["-d", dir, `${dir} ${looks}; pick another folder name`],
+    ["-o", out, `${out} is in what ${looks}; save to a file in another folder`],
+  ] as const) {
+    expect(await save("http://127.0.0.1:1/never-asked", flag, target)).toEqual({ code: 1, stderr: `pa: not saved: ${why}\n` });
+  }
   expect(contents(dir)).toEqual(before);
 });
 
