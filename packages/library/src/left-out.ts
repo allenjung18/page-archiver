@@ -8,6 +8,11 @@ import { LEFT_OUT } from "./schema.ts";
 
 export const TELL_AGAIN_MS = 24 * 60 * 60 * 1000;
 
+interface Kept {
+  folders: number;
+  toldAt: number | null;
+}
+
 interface Count {
   leftOut: number;
   beingSaved: boolean;
@@ -31,14 +36,17 @@ function setTold(db: Database.Database): void {
 }
 
 function tell(db: Database.Database, root: string): void {
-  const before = writesElsewhere(db);
-  const kept = db.prepare(`SELECT folders, told_at AS toldAt FROM ${LEFT_OUT}`).get() as { folders: number; toldAt: number | null } | undefined;
+  const readKept = db.transaction(() => {
+    const found = db.prepare(`SELECT folders, told_at AS toldAt FROM ${LEFT_OUT}`).get() as Kept | undefined;
+    return found && { ...found, version: writesElsewhere(db) };
+  });
+  const kept = readKept();
   if (!kept || (kept.toldAt !== null && Math.abs(Date.now() - kept.toldAt) < TELL_AGAIN_MS)) return;
   const { leftOut, beingSaved } = countLeftOut(db, root, kept.folders);
   if (!leftOut && beingSaved) return;
   if (leftOut) console.warn(`${leftOut} ${leftOut === 1 ? "folder was" : "folders were"} left out when the index of ${root} was built: run pa reindex, which names each one and says why`);
   const note = db.transaction(() => {
-    if (writesElsewhere(db) !== before) return;
+    if (writesElsewhere(db) !== kept.version) return;
     if (leftOut) setTold(db);
     else db.exec(`DELETE FROM ${LEFT_OUT}`);
   });

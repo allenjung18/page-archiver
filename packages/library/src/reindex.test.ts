@@ -262,13 +262,14 @@ describe("folders left out when an open builds the index", () => {
     expect(warned(), "once that save was killed").toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
   });
 
-  const whenTheRowsAreRead = (run: () => void) => {
+  const whenTheRowsAreRead = (run: () => void, justBefore = () => {}) => {
     const prepare = Database.prototype.prepare;
     let ran = false;
     vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
       const statement = prepare.call(this, sql) as ReturnType<typeof prepare>;
       if (ran || sql !== "SELECT dir FROM pages") return statement;
       ran = true;
+      justBefore();
       const rows = statement.pluck().all();
       run();
       return { pluck: () => ({ all: () => rows }) } as unknown as typeof statement;
@@ -297,9 +298,10 @@ describe("folders left out when an open builds the index", () => {
     expect(warned().slice(first.length)).toEqual([[expect.stringMatching(repaired ? /^1 folder was left out / : /^2 folders were left out /)]]);
   });
 
-  it("are not mixed up with a save that starts, ends or fails while they are counted", () => {
+  it("are not mixed up with a page that is deleted, or a save that starts, ends or fails, while they are counted", () => {
     const left = lib.search("zanzibarite")[0]!;
     const folder = dirname(lib.pathOf(left, META_FILE));
+    const { dir: listed } = lib.search("ledger")[0]!;
     writeFileSync(join(folder, META_FILE), "{");
     builtByAProcessThatDied();
     rmSync(folder, { recursive: true });
@@ -314,6 +316,12 @@ describe("folders left out when an open builds the index", () => {
     };
     const ends = start().mark;
     let fails = start();
+    const deleteListed = () => {
+      const other = new Database(join(lib.root, DB_FILE));
+      other.prepare("DELETE FROM pages WHERE dir = ?").run(listed);
+      other.close();
+      rmSync(join(lib.root, listed), { recursive: true });
+    };
     const kill = process.kill.bind(process);
     vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
       rmSync(fails.folder, { recursive: true });
@@ -321,7 +329,7 @@ describe("folders left out when an open builds the index", () => {
       fails = start();
       return kill(pid, signal);
     });
-    whenTheRowsAreRead(() => rmSync(ends));
+    whenTheRowsAreRead(() => rmSync(ends), deleteListed);
     reopen();
     expect(existsSync(ends)).toBe(false);
     expect(started).toBeGreaterThan(2);
