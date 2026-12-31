@@ -1,5 +1,6 @@
 import { Readability } from "@mozilla/readability";
 import { JSDOM, VirtualConsole } from "jsdom";
+import { randomUUID } from "node:crypto";
 import { html as parse5Html, type DefaultTreeAdapterTypes as T } from "parse5";
 import { allElements, detach, getAttr, hasAttr, parseDocument, removeAttr, serializeDocument, setAttr, tokens, type Element } from "../dom.ts";
 import { sanitizeHtml } from "../sanitize.ts";
@@ -41,6 +42,7 @@ function sizeIcon(svg: Element): void {
 function prepareForReader(html: string): { html: string; images: Map<string, string> } {
   const doc = parseDocument(html);
   const images = new Map<string, string>();
+  const prefix = `${IMAGE_TOKEN}${randomUUID()}:`;
   for (const el of allElements(doc)) {
     if (el.tagName === "style" || (el.tagName === "link" && tokens(el, "rel").includes("stylesheet"))) detach(el);
     else if (el.tagName === "template") {
@@ -55,7 +57,7 @@ function prepareForReader(html: string): { html: string; images: Map<string, str
       if (cls !== null && /lazy/i.test(cls)) setAttr(el, "class", cls.split(/\s+/).filter((c) => c && !/lazy/i.test(c)).join(" "));
       const src = getAttr(el, "src");
       if (src?.startsWith("data:") && TOKEN_TAGS.includes(el.tagName)) {
-        const token = `${IMAGE_TOKEN}${images.size}`;
+        const token = `${prefix}${images.size}`;
         setAttr(el, "src", token);
         images.set(token, src);
       }
@@ -68,9 +70,8 @@ const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;"
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
 function restoreImages(article: HTMLElement, images: ReadonlyMap<string, string>): void {
-  for (const el of article.querySelectorAll(TOKEN_TAGS.join())) {
-    const uri = images.get(el.getAttribute("src") ?? "");
-    if (uri !== undefined) el.setAttribute("src", uri);
+  for (const el of article.querySelectorAll("*")) {
+    for (const attr of el.attributes) attr.value = images.get(attr.value) ?? attr.value;
   }
 }
 

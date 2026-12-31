@@ -1,5 +1,6 @@
+import { Readability } from "@mozilla/readability";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { allElements, getAttr, parseDocument } from "../dom.ts";
 import { importHtml } from "../import.ts";
 import { extractReader, renderReader, type ReaderView } from "./reader.ts";
@@ -87,6 +88,31 @@ describe("extractReader", () => {
       const page = renderReader(extractReader(html, url)!, { url, capturedAt: new Date(0) });
       expect(page).toContain(kept);
       expect(opened(page)).toEqual({ remote: [], restored: ["img"] });
+    });
+
+    it.each(["page-archiver-image:0", "page-archiver-image:1"])("never gives a page's own img written %s one of the page's images", (own) => {
+      const { html, url } = craft(`<p>Seen <img src="${own}" alt="own"> here.</p>`);
+      const { content } = extractReader(html, url)!;
+      expect(content).toContain(`<img src="${own}" alt="own">`);
+      expect(opened(content).restored).toEqual(["img"]);
+    });
+
+    it("chooses the tokens anew for each reader copy", () => {
+      const tokens: string[] = [];
+      const parse = vi.spyOn(Readability.prototype, "parse").mockImplementation(function (this: { _doc: Document }) {
+        tokens.push(this._doc.querySelector("img")!.getAttribute("src")!);
+        return null;
+      });
+      for (let copy = 0; copy < 2; copy++) extractReader(`<img src="${SMALL}">`, "https://a.test/");
+      parse.mockRestore();
+      expect(new Set(tokens).size).toBe(2);
+    });
+
+    it("leaves no token where the article copied one into another attribute", () => {
+      const { html, url } = craft(`<p><img src="data:image/png;base64,CCCC" alt="a"><noscript><img src="https://t.invalid/y.jpg" alt="b"></noscript></p>`);
+      const { content } = extractReader(html, url)!;
+      expect(content).toContain(`data-old-src="data:image/png;base64,CCCC"`);
+      expect(content).not.toContain("page-archiver-image:");
     });
 
     it("keeps an imported page's reader copy off the network", () => {
