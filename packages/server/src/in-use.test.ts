@@ -81,6 +81,43 @@ describe("while another process holds the index", () => {
     expect(lib.list()).toEqual([page]);
   });
 
+  it.each([[[]], [["harbour"]]])("a save sent after the delete of its page is kept, with the tags %j", async (tags) => {
+    await open(10_000);
+    lib.tag(page.id, ["sea"]);
+    other.db.exec("BEGIN IMMEDIATE");
+    const deleted = remove();
+    const saved = send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    other.db.exec("ROLLBACK");
+    expect([(await deleted).status, (await saved).status]).toEqual([200, 201]);
+    expect(lib.list().map((p) => p.tags)).toEqual([tags]);
+  });
+
+  it.each([
+    { id: "an unknown id", path: () => "zzzz", method: "DELETE", status: 404 },
+    { id: "a shortened id", path: () => page.id.slice(0, -1), method: "DELETE", status: 400 },
+    { id: "a tag for an unknown id", path: () => "zzzz/tags", method: "POST", status: 404 },
+  ])("$id is refused at once", async ({ path, method, status }) => {
+    await open(1_000);
+    other.db.exec("BEGIN IMMEDIATE");
+    expect((await send(method, `/api/pages/${path()}`, method === "POST" ? { add: ["harbour"] } : undefined)).status).toBe(status);
+    other.db.exec("ROLLBACK");
+  });
+
+  it("a write waits without stopping the server also when the index file was replaced", async () => {
+    await open(1_500);
+    other.close();
+    rmSync(join(lib.root, "library.db"));
+    other = openLibrary(lib.root);
+    other.reindex();
+    other.db.exec("BEGIN IMMEDIATE");
+    const answer = addTag();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    other.db.exec("ROLLBACK");
+    expect((await answer).status).toBe(200);
+    expect(lib.list().map((p) => p.tags)).toEqual([["harbour"]]);
+  });
+
   it("a save of a page that is in the library already says that only its tag has to wait", async () => {
     await open(150);
     vi.spyOn(console, "error").mockImplementation(() => {});

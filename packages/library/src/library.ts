@@ -57,7 +57,7 @@ export interface Library {
   tag(idOrPrefix: string, add: readonly string[], remove?: readonly string[]): PageRecord;
   pathOf(page: PageRecord, file?: string): string;
   reindex(): RebuildReport;
-  untilFree(): Promise<void>;
+  inTurn<T>(write: () => T): Promise<T>;
   close(): void;
 }
 
@@ -139,16 +139,25 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
 
   const tag = (idOrPrefix: string, add: readonly string[], remove: readonly string[] = []): PageRecord => changeTags(run, root, idOrPrefix, add, remove);
 
-  async function refuseSaved(twin: string, tags: readonly string[]): Promise<never> {
-    if (normalizeTags(tags).length) {
-      try {
-        await index.untilFree();
-        tag(twin, tags);
-      } catch (err) {
-        throw new AlreadySavedError(twin, err);
-      }
+  function refusal(twin: string, tags: readonly string[]): AlreadySavedError {
+    try {
+      if (normalizeTags(tags).length) tag(twin, tags);
+      return new AlreadySavedError(twin);
+    } catch (err) {
+      return new AlreadySavedError(twin, err);
     }
-    throw new AlreadySavedError(twin);
+  }
+
+  const twinOf = (meta: Archive["meta"]) => run((db) => listedTwin(db, root, meta));
+
+  async function refuseIfStillListed(twin: string, meta: Archive["meta"], tags: readonly string[]): Promise<void> {
+    const refused = await index
+      .inTurn(() => {
+        const still = twinOf(meta);
+        return still && refusal(still, tags);
+      })
+      .catch((err: unknown) => new AlreadySavedError(twin, tags.length ? err : undefined));
+    if (refused) throw refused;
   }
 
   async function store(archive: Archive, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
@@ -175,10 +184,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       throw err;
     }
     archive.file = archive.files.archive;
-    let listed: ReturnType<typeof listSaved>;
+    const own = carried ? carried.own : archive.meta.tags;
+    let listed: PageRecord | AlreadySavedError;
     try {
-      await index.untilFree();
-      listed = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
+      listed = await index.inTurn(() => {
+        const found = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
+        return found.twin === null ? found.page : refusal(found.twin, found.tagged ? [] : own);
+      });
     } catch (err) {
       if (!existsSync(abs)) {
         eraseMark(root, mark);
@@ -187,8 +199,8 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
     eraseMark(root, mark);
-    if (listed.twin !== null) return refuseSaved(listed.twin, listed.tagged ? [] : carried ? carried.own : archive.meta.tags);
-    return listed.page;
+    if (listed instanceof AlreadySavedError) throw listed;
+    return listed;
   }
 
   const add = (archive: Archive): Promise<PageRecord> => store(archive);
@@ -201,8 +213,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const { had, from } = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
     const own = normalizeTags(opts.tags ?? []);
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
-    const twin = run((db) => listedTwin(db, root, archive.meta));
-    if (twin) return refuseSaved(twin, own);
+    const twin = twinOf(archive.meta);
+    if (twin) {
+      await refuseIfStillListed(twin, archive.meta, own);
+      return importText(html, opts);
+    }
     return { archive, page: await store(archive, { had, own, from, fromLatest: false }) };
   }
 
@@ -235,7 +250,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     tag,
     pathOf: (page, file = ARCHIVE_FILE) => pathIn(root, page.dir, file),
     reindex: () => run((db) => reindexAll(db, root)),
-    untilFree: () => index.untilFree(),
+    inTurn: (write) => index.inTurn(write),
     close: () => index.close(),
   };
 }

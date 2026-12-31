@@ -571,10 +571,12 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
   read first would fail at once, as SQLite will not wait to make a read a write while another
-  process holds the write lock. That wait stops the whole process, so `Library.untilFree` waits
+  process holds the write lock. That wait stops the whole process, so `Library.inTurn` waits
   first without stopping it: it tries the lock every `TRY_LOCK_EVERY_MS` (50 ms) and gives up with
-  SQLite's own busy error after `BUSY_TIMEOUT_MS`. The server waits so before a tag change or a delete,
-  and `store` before it lists a page it has written; Review.md 83 has what still stops the server.
+  SQLite's own busy error after `BUSY_TIMEOUT_MS`. The writes given to it in one process run one at
+  a time, in the order they came, so a save that is sent after a delete sees the page gone. The server
+  gives it each tag change and delete, `store` the listing of a page it has written, and
+  `refuseIfStillListed` the second look for a page that is saved again; Review.md 83 has what still stops the server.
   `Library.withVersions` reads a page and its versions in one transaction, so the two agree. The index uses SQLite's default rollback journal (a
   `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm`
   files and shared memory a network share or a read-only volume does not give. The indexed text

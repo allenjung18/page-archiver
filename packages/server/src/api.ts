@@ -225,17 +225,22 @@ export function createApp(opts: AppOptions): Hono {
     const body = await jsonBody(c);
     const add = stringList(body["add"], "add");
     const remove = stringList(body["remove"], "remove");
-    await lib.untilFree();
-    return c.json(lib.tag(pageOf(lib, c.req.param("id")).id, add, remove));
+    const id = () => pageOf(lib, c.req.param("id")).id;
+    id();
+    return c.json(await lib.inTurn(() => lib.tag(id(), add, remove)));
   });
 
   app.delete("/api/pages/:id", write, async (c) => {
-    await lib.untilFree();
     const id = c.req.param("id");
-    const page = pageOf(lib, id);
-    if (id !== page.id) throw new HttpError(400, `a delete needs the page's whole id: ${id}`);
-    lib.remove(page.id);
-    return c.json({ deleted: page.id });
+    const mayDelete = () => {
+      if (pageOf(lib, id).id !== id) throw new HttpError(400, `a delete needs the page's whole id: ${id}`);
+    };
+    mayDelete();
+    await lib.inTurn(() => {
+      mayDelete();
+      lib.remove(id);
+    });
+    return c.json({ deleted: id });
   });
 
   app.on(["GET", "HEAD"], "/archive/:id/:view", async (c) => {

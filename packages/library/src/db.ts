@@ -15,7 +15,7 @@ const TRY_LOCK_EVERY_MS = 50;
 export interface Index {
   readonly db: Database.Database;
   run<T>(use: (db: Database.Database) => T): T;
-  untilFree(): Promise<void>;
+  inTurn<T>(write: () => T): Promise<T>;
   close(): void;
 }
 
@@ -29,13 +29,29 @@ export function withoutWaiting(db: Database.Database, use: () => void): void {
   }
 }
 
-function lockedOut(db: Database.Database): unknown {
+function busyErrorOf(tryLock: () => void): unknown {
   try {
-    withoutWaiting(db, () => db.exec("BEGIN IMMEDIATE; ROLLBACK"));
+    tryLock();
     return null;
   } catch (err) {
     return isBusy(err) ? err : null;
   }
+}
+
+function takingTurns(tryLock: () => void, timeoutMs: number): Index["inTurn"] {
+  let last: Promise<unknown> = Promise.resolve();
+  return (write) => {
+    const until = performance.now() + timeoutMs;
+    const turn = last.then(async () => {
+      for (let busy = busyErrorOf(tryLock); busy; busy = busyErrorOf(tryLock)) {
+        if (performance.now() >= until) throw busy;
+        await sleep(TRY_LOCK_EVERY_MS);
+      }
+      return write();
+    });
+    last = turn.catch(() => {});
+    return turn;
+  };
 }
 
 export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Index {
@@ -50,7 +66,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
     return isSqlError(err instanceof QueryError ? err.cause : err) && holds(on, hasBrokenText);
   }
 
-  function open(): { db: Database.Database; inode: bigint; unmarked: boolean } {
+  function open(waitMs = timeoutMs): { db: Database.Database; inode: bigint; unmarked: boolean } {
     let healed = false;
     for (;;) {
       const before = findOrCreate(path);
@@ -62,8 +78,9 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       const opened = openFound(path, before);
       if (!opened) continue;
       try {
-        opened.pragma(`busy_timeout = ${timeoutMs}`);
+        opened.pragma(`busy_timeout = ${waitMs}`);
         ensureIndex(opened, root);
+        opened.pragma(`busy_timeout = ${timeoutMs}`);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {
         const retry = !healed && canRetry(err, before, opened);
@@ -75,9 +92,16 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
     }
   }
 
-  function reopen(): void {
+  function reopen(waitMs?: number): void {
     db.close();
-    ({ db, inode, unmarked } = open());
+    ({ db, inode, unmarked } = open(waitMs));
+  }
+
+  const isReplaced = (): boolean => !closed && (!db.open || inodeOf(path) !== inode);
+
+  function tryLock(): void {
+    if (isReplaced()) reopen(0);
+    withoutWaiting(db, () => db.exec("BEGIN IMMEDIATE; ROLLBACK"));
   }
 
   return {
@@ -85,7 +109,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       return db;
     },
     run(use) {
-      if (!closed && (!db.open || inodeOf(path) !== inode)) reopen();
+      if (isReplaced()) reopen();
       try {
         return use(db);
       } catch (err) {
@@ -96,13 +120,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         return use(db);
       }
     },
-    async untilFree() {
-      const until = performance.now() + timeoutMs;
-      for (let busy = lockedOut(db); busy; busy = lockedOut(db)) {
-        if (performance.now() >= until) throw busy;
-        await sleep(TRY_LOCK_EVERY_MS);
-      }
-    },
+    inTurn: takingTurns(tryLock, timeoutMs),
     close() {
       closed = true;
       db.close();

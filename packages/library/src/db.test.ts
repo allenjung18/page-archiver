@@ -984,6 +984,6 @@ it("a wait for an index that was closed meanwhile ends, so the write that follow
   const root = mkdtempSync(join(tmpdir(), "pa-db-closed-"));
   const index = openIndex(root);
   index.close();
-  await expect(index.untilFree()).resolves.toBeUndefined();
+  await expect(index.inTurn(() => "wrote")).resolves.toBe("wrote");
   rmSync(root, { recursive: true, force: true });
 });
