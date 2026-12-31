@@ -391,7 +391,8 @@ describe("folders left out when an open builds the index", () => {
     expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
     unlinkSync(disk.link);
     writeFileSync(join(lib.root, "1999"), "a file, not a year");
-    symlinkSync("nowhere", join(lib.root, "notes"));
+    mkdirSync(join(lib.root, "2025/01"), { recursive: true });
+    for (const stray of ["notes", "2025/notes", "2025/01/.#lock"]) symlinkSync("nowhere", join(lib.root, stray));
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 3_600_000);
     reopen();
     expect(kept()).toEqual([]);

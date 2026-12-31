@@ -118,6 +118,19 @@ describe("a save whose marks cannot be erased", () => {
     });
   });
 
+  it("names what is left once when the process that saved the page ends during the reindex", async () => {
+    keepOnDisk(CARRIED);
+    const { page: saved } = await lib.importHtml(page());
+    const mark = `.saving-${saved.id}-999999`;
+    fs.renameSync(join(root, `.saving-${saved.id}-${process.pid}.json`), join(root, `${mark}.json`));
+    writeFileSync(join(root, mark), saved.dir);
+    vi.spyOn(process, "kill").mockImplementation(() => {
+      if (fs.existsSync(join(root, mark))) return true;
+      throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+    });
+    expect(lib.reindex().skipped).toEqual([{ dir: `${mark}.json`, reason: expect.stringMatching(/^its page is in the list/) }]);
+  });
+
   it.each([
     ["its page", true],
     ["nothing", false],

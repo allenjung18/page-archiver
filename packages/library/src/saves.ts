@@ -244,5 +244,6 @@ export function settleSaves(db: Database.Database, root: string): Skipped[] {
       return [{ dir: name, reason: `a save that did not finish: ${firstLine(err)}` }];
     }
   });
-  return [...unsettled, ...eraseOrphans(root)];
+  const named = new Set(unsettled.map(({ dir }) => dir));
+  return [...unsettled, ...eraseOrphans(root).filter(({ dir }) => !named.has(dir))];
 }
