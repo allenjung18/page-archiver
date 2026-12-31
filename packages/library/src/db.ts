@@ -56,6 +56,16 @@ function assertCurrentUnlessBusy(db: Database.Database): void {
   }
 }
 
+function bringUpToDate(db: Database.Database, root: string, isFirst = true): void {
+  try {
+    ensureIndex(db, root);
+    withoutWaiting(db, () => clearOnce(db, () => {}));
+  } catch (err) {
+    if (!isFirst || !(err instanceof OutdatedIndexError)) throw err;
+    bringUpToDate(db, root, false);
+  }
+}
+
 export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Index {
   const path = join(root, DB_FILE);
   let closed = false;
@@ -82,8 +92,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       try {
         opened.pragma(`busy_timeout = ${waitMs}`);
         opened.pragma("secure_delete = ON");
-        ensureIndex(opened, root);
-        withoutWaiting(opened, () => clearOnce(opened, () => {}));
+        bringUpToDate(opened, root);
         opened.pragma(`busy_timeout = ${timeoutMs}`);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {

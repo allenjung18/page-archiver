@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import { firstLine } from "./errors.ts";
 import { isLost, TEXT_INDEX, TEXT_INDEXES } from "./index-file.ts";
 import { mergeText } from "./schema.ts";
-import { IndexVersionError, reading } from "./shape.ts";
+import { assertCurrent, IndexVersionError, reading } from "./shape.ts";
 
 const ERASES = 1;
 const BIG_CACHE_KIB = 1_000_000;
@@ -42,6 +42,7 @@ function clear(db: Database.Database): void {
   mergeText(db, "main", "optimize");
   withBigCache(db, () => db.exec("VACUUM"));
   const markClean = db.transaction(() => {
+    assertCurrent(db);
     if (writesElsewhere(db) !== before) throw new Error("another program wrote to the index meanwhile");
     for (const index of TEXT_INDEXES) db.exec(`INSERT INTO main.${index} (${index}, rank) VALUES ('secure-delete', ${ERASES})`);
   });

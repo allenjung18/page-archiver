@@ -727,7 +727,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   is the reader copy's article, or the archive's visible text when there is no reader copy
   (`readerText`, `archiveText`, `text.ts`; capped at `MAX_TEXT`, 2 MB). A space goes before and after
   each element that ends a word (`BREAKS`: the block-level ones, `br`, ruby text and form controls, and
-  every custom element, whose display the markup does not tell; for ruby text over Chinese or Japanese see Readings) and nothing around any other, so a word
+  every custom element, whose display the markup does not tell; for ruby text over text without spaces see Readings) and nothing around any other, so a word
   with a tag inside it stays whole. The walk keeps its own stack, so a deeply nested page is read too. The two private-use
   characters the server's snippet marks are made of (U+E000, U+E001) are never indexed
   (`indexEntry`): an icon font draws its glyphs there.

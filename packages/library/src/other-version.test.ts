@@ -1,4 +1,4 @@
-import { existsSync, renameSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,10 @@ import { clearOnce } from "./erase.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
 import { ARTICLES, fileIn, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
+import { ensureIndex } from "./rebuild.ts";
+import { settleSaves } from "./saves.ts";
 import { findPage, listFacets, listPages, searchPages } from "./search.ts";
+import { settleTags } from "./tags.ts";
 import { previousVersion, versionsOf } from "./versions.ts";
 
 let tmp: string;
@@ -71,6 +74,24 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     expect(versionIn()).toBe(SCHEMA_VERSION + 1);
   });
 
+  it("builds the index anew once, not for ever, when an earlier version rebuilds it while it is opened", () => {
+    const { pragma } = Database.prototype;
+    let rebuilds = 0;
+    vi.spyOn(Database.prototype, "pragma").mockImplementation(function (this: Database.Database, ...args) {
+      if (args[0] === "busy_timeout = 0" && rebuilds > 0) {
+        rebuilds--;
+        other.exec(OLDER);
+      }
+      return pragma.apply(this, args);
+    });
+    rebuilds = 1;
+    const index = openIndex(lib.root);
+    expect([rebuilds, versionIn(), listPages(index.db).length]).toEqual([0, SCHEMA_VERSION, 3]);
+    index.close();
+    rebuilds = 4;
+    expect(() => openIndex(lib.root)).toThrow("made by an earlier version of pa: stop that one");
+  });
+
   it("goes on once the index is of its own version again", () => {
     other.pragma(`user_version = ${SCHEMA_VERSION + 1}`);
     expect(() => lib.list()).toThrow(REFUSED);
@@ -89,6 +110,14 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     ["new tags", (db, id) => setIndexedTags(db, id, ["kelp"])],
     ["a removal", (db, id) => removeIndexed(db, id)],
     ["the clearing of removed text", (db) => clearOnce(db, () => {})],
+    ["a cut-off save is settled", (db, id, dir) => {
+      writeFileSync(join(lib.root, `.saving-${id}-999999`), dir);
+      expect(settleSaves(db, lib.root)).toEqual([]);
+    }],
+    ["a cut-off tag change is settled", (db, id) => {
+      writeFileSync(join(lib.root, `.tagging-${id}-1`), "");
+      expect(settleTags(db, lib.root)).toEqual([]);
+    }],
     ["a cut-off delete is settled", (db, id, dir) => {
       const set = join(lib.root, `.deleting-${id}-1`);
       if (existsSync(join(lib.root, dir))) {
@@ -146,10 +175,46 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     expect(refused).toMatchObject({ code: "SQLITE_BUSY" });
   });
 
+  it("does not mark a later version's index as cleared when it was built after the check", () => {
+    other.exec("INSERT INTO pages_fts (pages_fts, rank) VALUES ('secure-delete', 0)");
+    const { pragma } = lib.db;
+    let isRebuilt = false;
+    vi.spyOn(lib.db, "pragma").mockImplementation(function (this: Database.Database, ...args) {
+      if (args[0] === "main.data_version" && !isRebuilt) {
+        isRebuilt = true;
+        other.exec(NEWER);
+      }
+      return pragma.apply(this, args);
+    });
+    expect(() => clearOnce(lib.db, () => {})).toThrow(REFUSED);
+    expect(other.prepare("SELECT v FROM pages_fts_config WHERE k = 'secure-delete'").pluck().get()).toBe(0);
+  });
+
   it("clears nothing in a later version's index", () => {
     other.exec(`INSERT INTO pages_fts (pages_fts, rank) VALUES ('secure-delete', 0); ${NEWER}`);
     expect(() => clearOnce(lib.db, () => {})).toThrow(REFUSED);
     expect(other.prepare("SELECT v FROM pages_fts_config WHERE k = 'secure-delete'").pluck().get()).toBe(0);
+  });
+
+  it("builds the index of version 5 anew, which has no readings of its own and no joined kana", () => {
+    other.pragma("user_version = 5");
+    expect(lib.list()).toHaveLength(3);
+    expect(versionIn()).toBeGreaterThan(5);
+  });
+
+  it.each<[string, number, () => unknown]>([
+    ["an open", SCHEMA_VERSION - 1, () => ensureIndex(lib.db, lib.root)],
+    ["a reindex", SCHEMA_VERSION, () => rebuildIndex(lib.db, lib.root)],
+  ])("does not copy the index of %s over one that a later version built meanwhile", (_, version, build) => {
+    other.pragma(`user_version = ${version}`);
+    const { exec } = lib.db;
+    vi.spyOn(lib.db, "exec").mockImplementation(function (this: Database.Database, sql) {
+      if (sql.startsWith("ATTACH")) other.exec(NEWER);
+      return exec.call(this, sql);
+    });
+    expect(build).toThrow(REFUSED);
+    expect(versionIn()).toBe(SCHEMA_VERSION + 1);
+    expect(other.prepare("SELECT count(state) FROM pages").pluck().get()).toBe(3);
   });
 
   it("does not build over a later version's index", () => {
