@@ -1,10 +1,9 @@
 import type Database from "better-sqlite3";
 import { APPLICATION_ID, isSqlError, TEXT_INDEX, TEXT_INDEXES, UNSPACED_INDEX } from "./index-file.ts";
 import { listedCanonical, storedBytes, type FolderEntry } from "./layout.ts";
+import { assertCurrent, SCHEMA_VERSION } from "./shape.ts";
 import { isUnspaced, spread, wordMarks } from "./unspaced.ts";
 import { isWhole, urlKey, VERSIONS_VIEW } from "./versions.ts";
-
-export const SCHEMA_VERSION = 5;
 
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
 const unmarked = (text: string) => text.replace(SNIPPET_MARKS, "");
@@ -70,8 +69,6 @@ function hostOf(url: string): string | null {
   }
 }
 
-export const isCurrent = (db: Database.Database): boolean => db.pragma("user_version", { simple: true }) === SCHEMA_VERSION;
-
 export function createTables(db: Database.Database, schema: string): void {
   db.exec(tablesIn(schema));
 }
@@ -118,6 +115,7 @@ export function mergeText(db: Database.Database, schema: string, how: "optimize"
 export function indexEntry(db: Database.Database, entry: FolderEntry, schema = MAIN): void {
   const m = entry.meta;
   const write = db.transaction(() => {
+    if (schema === MAIN) assertCurrent(db);
     const old = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(m.id) as { rowid: number } | undefined;
     if (old) dropRow(db, schema, old.rowid);
     const { lastInsertRowid } = db
@@ -154,11 +152,15 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
 }
 
 export function setIndexedTags(db: Database.Database, id: string, tags: readonly string[]): void {
-  db.transaction(() => db.prepare("UPDATE pages SET tags = ? WHERE id = ?").run(JSON.stringify(tags), id)).immediate();
+  db.transaction(() => {
+    assertCurrent(db);
+    db.prepare("UPDATE pages SET tags = ? WHERE id = ?").run(JSON.stringify(tags), id);
+  }).immediate();
 }
 
 export function removeIndexed(db: Database.Database, id: string, schema = MAIN): void {
   db.transaction(() => {
+    if (schema === MAIN) assertCurrent(db);
     const row = db.prepare(`SELECT rowid FROM ${schema}.pages WHERE id = ?`).get(id) as { rowid: number } | undefined;
     if (row) dropRow(db, schema, row.rowid);
   }).immediate();

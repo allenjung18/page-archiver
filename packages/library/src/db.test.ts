@@ -571,7 +571,7 @@ describe("an index that cannot be used", () => {
   });
 
   it("is left alone when the open fails only because another process is writing", () => {
-    lib.db.pragma("user_version = 99");
+    lib.db.pragma("user_version = 1");
     const inode = statSync(dbPath()).ino;
     const writer = new Database(dbPath());
     writer.exec("BEGIN IMMEDIATE");
@@ -668,8 +668,8 @@ describe("an index that cannot be used", () => {
     ["in another table", ""],
     ["in a plain table of that name", "CREATE TABLE pages_fts (note TEXT PRIMARY KEY) WITHOUT ROWID;"],
     ["in an FTS5 table of another name", "CREATE VIRTUAL TABLE body_fts USING fts5 (note);"],
-  ])("is left alone by a failed search when a later version keeps its text %s", (_, sql) => {
-    damage(`DROP TABLE pages_fts; ${sql} PRAGMA user_version = 99`);
+  ])("is left alone by a failed search when another program keeps the text %s", (_, sql) => {
+    damage(`DROP TABLE pages_fts; ${sql}`);
     expect(() => lib.search("quillet")).toThrow(/no such (table|column)/);
     expect(setAside()).toEqual([]);
   });
@@ -678,10 +678,10 @@ describe("an index that cannot be used", () => {
     ["fts4", "fts4 (note, content=nowhere)"],
     ["fts4 with the words of an FTS5 table in it", 'fts4 ("x USING fts5 (", content=nowhere)'],
     ["fts5vocab", "fts5vocab (nowhere, row)"],
-  ])("is left alone when a later version's pages_fts is %s and fails a read", (_, table) => {
+  ])("is left alone when another program's pages_fts is %s and fails a read", (_, table) => {
     const index = openIndex(lib.root);
     try {
-      damage(`DROP TABLE pages_fts; CREATE VIRTUAL TABLE pages_fts USING ${table}; PRAGMA user_version = 99`);
+      damage(`DROP TABLE pages_fts; CREATE VIRTUAL TABLE pages_fts USING ${table}`);
       expect(() => index.run((db) => db.prepare("SELECT rowid FROM pages_fts LIMIT 1").get())).toThrow(/SQL logic error|no such fts5 table/);
     } finally {
       index.close();
@@ -725,7 +725,7 @@ describe("an index that cannot be used", () => {
   });
 
   it("is set aside on open when the rebuild finds the damage", () => {
-    lib.db.pragma("user_version = 99");
+    lib.db.pragma("user_version = 1");
     lib.close();
     breakTables(dbPath());
     lib = openLibrary(lib.root);
@@ -747,7 +747,7 @@ describe("an index that cannot be used", () => {
   });
 
   it("is not set aside twice when another process healed it first", () => {
-    lib.db.pragma("user_version = 99");
+    lib.db.pragma("user_version = 1");
     lib.close();
     let healed = 0;
     probe.after = () => {

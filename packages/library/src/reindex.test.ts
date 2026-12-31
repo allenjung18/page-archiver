@@ -385,7 +385,7 @@ describe("the index file", () => {
     writeFileSync(join(lib.root, DB_FILE), readFileSync(join(lib.root, DB_FILE)).fill(0x5a, 100));
     lib = openLibrary(lib.root);
     expect(lib.list()).toEqual(pages);
-    lib.db.pragma("user_version = 99");
+    lib.db.pragma("user_version = 1");
     lib.db.exec("DELETE FROM pages");
     lib.close();
     lib = openLibrary(lib.root);

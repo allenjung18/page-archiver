@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { TEXT_INDEX, UNSPACED_INDEX } from "./index-file.ts";
+import { reading } from "./shape.ts";
 import { closeUp, isUnspaced, spreadQuery } from "./unspaced.ts";
 
 export interface Filters {
@@ -122,9 +123,11 @@ function limitOf(filters: Filters): number {
 
 export function listPages(db: Database.Database, filters: Filters = {}): PageRecord[] {
   const w = where(filters, "v");
-  const rows = db
-    .prepare(`SELECT ${COLUMNS} FROM page_versions v ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""} ORDER BY v.captured_at DESC, v.is_whole DESC, v.id DESC LIMIT ?`)
-    .all(...w.params, limitOf(filters)) as Row[];
+  const rows = reading(db, () =>
+    db
+      .prepare(`SELECT ${COLUMNS} FROM page_versions v ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""} ORDER BY v.captured_at DESC, v.is_whole DESC, v.id DESC LIMIT ?`)
+      .all(...w.params, limitOf(filters)),
+  ) as Row[];
   return rows.map(toRecord);
 }
 
@@ -169,7 +172,7 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
     SELECT * FROM chosen JOIN snippets USING (place) ORDER BY score, capturedAt DESC, (SELECT is_whole FROM pages WHERE rowid = abs(place)) DESC, id`;
   let rows: Array<Row & { snippet: string; score: number; place: number }>;
   try {
-    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, terms: termsOf(match, opts.raw), leastRarity: opts.raw && /\bOR\b/.test(match) ? 1 : LEAST_RARITY }, ...w.params, limitOf(opts)) as typeof rows;
+    rows = reading(db, () => db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, terms: termsOf(match, opts.raw), leastRarity: opts.raw && /\bOR\b/.test(match) ? 1 : LEAST_RARITY }, ...w.params, limitOf(opts))) as typeof rows;
   } catch (err) {
     if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`, { cause: err });
     throw err;
@@ -180,12 +183,12 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
 export function findPage(db: Database.Database, idOrPrefix: string): PageRecord {
   const key = idOrPrefix.trim().toLowerCase();
   if (!/^[0-9a-z]{4,12}$/.test(key)) throw new QueryError(`not a page id: ${idOrPrefix}`);
-  const rows = db.prepare(`SELECT ${COLUMNS} FROM page_versions v WHERE v.id >= ? AND v.id < ? ORDER BY v.id LIMIT 2`).all(key, `${key}{`) as Row[];
-  const exact = rows.find((r) => r.id === key);
-  if (exact) return toRecord(exact);
-  if (rows.length === 0) throw new QueryError(`no page with id ${idOrPrefix}`);
-  if (rows.length > 1) throw new QueryError(`more than one page id starts with ${idOrPrefix}`);
-  return toRecord(rows[0]!);
+  return reading(db, () => {
+    const found = db.prepare("SELECT id, url_key AS urlKey FROM pages WHERE id >= ? AND id < ? ORDER BY id LIMIT 2").all(key, `${key}{`) as Array<{ id: string; urlKey: string }>;
+    if (found.length === 0) throw new QueryError(`no page with id ${idOrPrefix}`);
+    if (found.length > 1) throw new QueryError(`more than one page id starts with ${idOrPrefix}`);
+    return toRecord(db.prepare(`SELECT ${COLUMNS} FROM page_versions v WHERE v.url_key = ? AND v.id = ?`).get(found[0]!.urlKey, found[0]!.id) as Row);
+  });
 }
 
 export interface Facet {
@@ -198,7 +201,9 @@ export interface Facets {
   tags: Facet[];
 }
 
-export function listFacets(db: Database.Database): Facets {
+export const listFacets = (db: Database.Database): Facets => reading(db, () => readFacets(db));
+
+function readFacets(db: Database.Database): Facets {
   const sites = db
     .prepare(
       `WITH newest AS MATERIALIZED (SELECT v.id, nullif(v.site, '') AS site, v.host FROM page_versions v WHERE v.version = v.versions),

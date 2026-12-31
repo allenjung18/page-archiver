@@ -6,7 +6,8 @@ import type Database from "better-sqlite3";
 import { clearOnce, warnNotCleared, withBigCache } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
-import { copyIndex, createTables, indexEntry, isCurrent, mergeText, removeIndexed } from "./schema.ts";
+import { copyIndex, createTables, indexEntry, mergeText, removeIndexed } from "./schema.ts";
+import { isOutdated } from "./shape.ts";
 
 export interface RebuildReport {
   indexed: number;
@@ -23,14 +24,14 @@ const BUILD_CACHE_KIB = 256_000;
 
 export function ensureIndex(db: Database.Database, root: string): RebuildReport | null {
   assertOurs(db);
-  if (isCurrent(db)) return null;
-  const report = buildAndCopy(db, root, () => !isCurrent(db));
+  if (!isOutdated(db)) return null;
+  const report = buildAndCopy(db, root, () => isOutdated(db));
   clearOnce(db, () => {});
   return report;
 }
 
 export function rebuildIndex(db: Database.Database, root: string): RebuildReport {
-  const report = buildAndCopy(db, root, () => true)!;
+  const report = buildAndCopy(db, root, () => isOutdated(db) || true)!;
   clearOnce(db, warnNotCleared);
   return report;
 }

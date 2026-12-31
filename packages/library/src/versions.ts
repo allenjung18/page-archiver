@@ -1,5 +1,6 @@
 import type { PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
+import { reading } from "./shape.ts";
 
 export const CUT_WARNING = "the file does not match its own hash: it was edited or cut short after it was saved";
 
@@ -38,17 +39,17 @@ export interface Place {
 const LAST: Place = { isWhole: true, id: "~" };
 
 export function previousVersion(db: Database.Database, url: string, at: string, self = "", before = LAST): VersionRef | null {
-  const row = db
-    .prepare(
-      `SELECT id, captured_at AS capturedAt, version FROM page_versions
-       WHERE url_key = ? AND (captured_at, is_whole, id) < (?, ?, ?) AND id <> ? ORDER BY captured_at DESC, is_whole DESC, id DESC LIMIT 1`,
-    )
-    .get(urlKey(url), at, before.isWhole ? 1 : 0, before.id, self) as VersionRef | undefined;
+  const row = reading(db, () =>
+    db
+      .prepare(
+        `SELECT id, captured_at AS capturedAt, version FROM page_versions
+         WHERE url_key = ? AND (captured_at, is_whole, id) < (?, ?, ?) AND id <> ? ORDER BY captured_at DESC, is_whole DESC, id DESC LIMIT 1`,
+      )
+      .get(urlKey(url), at, before.isWhole ? 1 : 0, before.id, self),
+  ) as VersionRef | undefined;
   return row ?? null;
 }
 
 export function versionsOf(db: Database.Database, url: string): VersionRef[] {
-  return db
-    .prepare(`SELECT id, captured_at AS capturedAt, version FROM page_versions WHERE url_key = ? ORDER BY version`)
-    .all(urlKey(url)) as VersionRef[];
+  return reading(db, () => db.prepare(`SELECT id, captured_at AS capturedAt, version FROM page_versions WHERE url_key = ? ORDER BY version`).all(urlKey(url))) as VersionRef[];
 }

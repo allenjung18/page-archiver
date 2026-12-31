@@ -7,9 +7,11 @@ import { assertMayOpen, findOrCreate, hasBrokenText, holds, idOf, inodeOf, isHal
 import { DB_FILE } from "./layout.ts";
 import { ensureIndex } from "./rebuild.ts";
 import { QueryError } from "./search.ts";
+import { assertCurrent, OutdatedIndexError } from "./shape.ts";
 
 export { ensureIndex, rebuildIndex, type RebuildReport } from "./rebuild.ts";
-export { indexEntry, removeIndexed, SCHEMA_VERSION, setIndexedTags } from "./schema.ts";
+export { indexEntry, removeIndexed, setIndexedTags } from "./schema.ts";
+export { SCHEMA_VERSION } from "./shape.ts";
 
 export const BUSY_TIMEOUT_MS = 10_000;
 const TRY_LOCK_EVERY_MS = 50;
@@ -44,6 +46,14 @@ function takingTurns(tryLock: () => void, timeoutMs: number): Index["inTurn"] {
     last = turn.catch(() => {});
     return turn;
   };
+}
+
+function assertCurrentUnlessBusy(db: Database.Database): void {
+  try {
+    withoutWaiting(db, () => assertCurrent(db));
+  } catch (err) {
+    if (!isBusy(err)) throw err;
+  }
 }
 
 export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Index {
@@ -105,11 +115,14 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
     run(use) {
       if (isReplaced()) reopen();
       try {
+        assertCurrentUnlessBusy(db);
         return use(db);
       } catch (err) {
-        if (!canRetry(err, inode, db)) throw err;
-        db.close();
-        setAside(path, inode, unmarked, timeoutMs);
+        if (!(err instanceof OutdatedIndexError)) {
+          if (!canRetry(err, inode, db)) throw err;
+          db.close();
+          setAside(path, inode, unmarked, timeoutMs);
+        }
         reopen();
         return use(db);
       }
