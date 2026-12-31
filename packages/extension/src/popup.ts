@@ -56,7 +56,6 @@ function serverSetting(form: HTMLFormElement, server: HTMLInputElement, said: HT
   const say = (text: string, kind?: SaveResult["kind"]) => {
     said.textContent = text;
     if (kind) said.dataset["kind"] = kind;
-    else delete said.dataset["kind"];
   };
   server.addEventListener("input", () => {
     server.setCustomValidity("");
