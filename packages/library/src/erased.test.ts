@@ -138,6 +138,21 @@ it.each(["delete", "wal"])("opening a library whose index did not erase clears w
   isSound();
 });
 
+it("an index of the version before is built again once, with every page and nothing of a deleted one", () => {
+  const kept = lib.list({ allVersions: true }).filter((p) => p.id !== page.id);
+  const old = connect();
+  deleteWithoutErasing(old);
+  old.exec("DROP VIEW page_versions; DROP TABLE pages_left_out; ALTER TABLE pages DROP COLUMN is_whole; PRAGMA user_version = 3");
+  expect(wordsLeft()).toEqual(Object.values(WORDS));
+  lib = reopened(lib);
+  expect(lib.list({ allVersions: true })).toEqual(kept);
+  expect(wordsLeft()).toEqual([]);
+  isSound();
+  lib.db.exec("UPDATE pages SET title = 'not built again'");
+  lib = reopened(lib);
+  expect(lib.list().map((p) => p.title)).toEqual(kept.map(() => "not built again"));
+});
+
 function onExec(part: string, during: (run: () => void) => void): void {
   const { exec } = Database.prototype;
   vi.spyOn(Database.prototype, "exec").mockImplementation(function (this: Database.Database, sql) {

@@ -624,8 +624,10 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   and row writes in `schema.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)
   builds it again from the folders, and `ensureIndex` does so on open when it is
-  missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. An open that left folders out that way says on
-  stderr how many and to run `pa reindex` (`tellSkipped`), so a command's `--json` and the server's answers stay as they are. An index carries
+  missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. A build keeps the number of folders it left out, and no name of one,
+  in `pages_left_out`, in the transaction that puts the new index in. An open says it on stderr, with the advice to run `pa reindex` (`tellLeftOut`, `left-out.ts`), when it was not said yet or
+  was last said 24 hours ago or more (`TELL_AGAIN_MS`), and notes the time after that, so a process killed in between says it twice and never loses it; a reindex, which names each folder, notes the time too.
+  Before it is said the folders not listed and not being saved are counted again, and when there are none the number is deleted. It is said on stderr only, so a command's `--json` and the server's answers stay as they are. An index carries
   `APPLICATION_ID`; a readable `library.db` without it is refused, its contents unchanged
   (SQLite may still fold in a journal or write-ahead file left beside it), unless its
   application id is 0 and it either holds exactly the tables of an index made before the id, or
@@ -744,7 +746,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   `findPage` takes an id or a unique prefix. `listFacets` counts under a site what its filter
   lists, so a page with a name counts under its host too when the host is listed.
 - **Versions** (`versions.ts`): captures of one URL (`urlKey`: the fragment ignored) are its
-  versions, numbered from the captures' URLs and times, and by id within one millisecond, every time they are read
+  versions, numbered from the captures' URLs and times, and within one millisecond first the copies `importHtml` warned were edited or cut short
+  (`is_whole` in the index, from the `warnings` in `meta.json`: `isWhole`), then by id, every time they are read
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Errors with a next step** (`LibraryError`, `errors.ts`): a save, tag change or delete that
   stopped halfway, or that the library refuses over the state of a folder, and a page opened from a folder that is not one of the library's, mostly throws one with a

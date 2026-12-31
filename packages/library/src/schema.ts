@@ -2,14 +2,15 @@ import type Database from "better-sqlite3";
 import { APPLICATION_ID, isSqlError, TEXT_INDEX, TEXT_INDEXES, UNSPACED_INDEX } from "./index-file.ts";
 import { storedBytes, type FolderEntry } from "./layout.ts";
 import { isUnspaced, spread, wordMarks } from "./unspaced.ts";
-import { urlKey, VERSIONS_VIEW } from "./versions.ts";
+import { isWhole, urlKey, VERSIONS_VIEW } from "./versions.ts";
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const SNIPPET_MARKS = /[\uE000\uE001]/g;
 const unmarked = (text: string) => text.replace(SNIPPET_MARKS, "");
 
 const MAIN = "main";
+export const LEFT_OUT = "pages_left_out";
 
 const tablesIn = (schema: string) => `
 CREATE TABLE ${schema}.pages (
@@ -26,6 +27,7 @@ CREATE TABLE ${schema}.pages (
   excerpt TEXT,
   lang TEXT,
   captured_at TEXT NOT NULL,
+  is_whole INTEGER NOT NULL,
   version_of TEXT,
   tags TEXT NOT NULL,
   sha256 TEXT,
@@ -47,6 +49,7 @@ CREATE INDEX pages_url_key ON pages (url_key, captured_at);
 CREATE INDEX pages_captured_at ON pages (captured_at);
 ${VERSIONS_VIEW};
 CREATE TRIGGER pages_unspaced AFTER DELETE ON pages BEGIN DELETE FROM ${UNSPACED_INDEX} WHERE rowid = old.rowid; END;
+CREATE TABLE ${LEFT_OUT} (folders INTEGER NOT NULL, told_at INTEGER);
 `;
 
 const DROP_LOOKUPS = `
@@ -54,6 +57,7 @@ DROP TRIGGER IF EXISTS main.pages_unspaced;
 DROP VIEW IF EXISTS main.page_versions;
 DROP INDEX IF EXISTS main.pages_url_key;
 DROP INDEX IF EXISTS main.pages_captured_at;
+DROP TABLE IF EXISTS main.${LEFT_OUT};
 `;
 
 const TEXT_TABLES = ["data", "idx", "content", "docsize", "config"] as const;
@@ -83,7 +87,7 @@ function putAside(db: Database.Database, name: string): boolean {
   }
 }
 
-export function copyIndex(db: Database.Database, from: string): void {
+export function copyIndex(db: Database.Database, from: string, leftOut: number): void {
   db.exec(DROP_LOOKUPS);
   const old = db.prepare(`SELECT name FROM main.sqlite_master WHERE type = 'table' AND name IN ('${UNSPACED_INDEX}', '${TEXT_INDEX}', 'pages') ORDER BY name DESC`).pluck().all() as string[];
   const aside = old.filter((name) => putAside(db, name));
@@ -93,6 +97,7 @@ export function copyIndex(db: Database.Database, from: string): void {
     for (const part of TEXT_TABLES) db.exec(`DELETE FROM main.${index}_${part}; INSERT INTO main.${index}_${part} SELECT * FROM ${from}.${index}_${part}`);
   }
   db.exec(LOOKUPS);
+  if (leftOut) db.prepare(`INSERT INTO main.${LEFT_OUT} (folders) VALUES (?)`).run(leftOut);
   for (const name of aside) db.exec(`DROP TABLE main.old_${name}`);
   db.pragma(`main.application_id = ${APPLICATION_ID}`);
   db.pragma(`main.user_version = ${SCHEMA_VERSION}`);
@@ -118,8 +123,8 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
     const { lastInsertRowid } = db
       .prepare(
         `INSERT INTO ${schema}.pages (id, dir, url, url_key, host, canonical_url, title, byline, site, excerpt, lang,
-                            captured_at, version_of, tags, sha256, bytes, has_reader)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            captured_at, is_whole, version_of, tags, sha256, bytes, has_reader)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         m.id,
@@ -134,6 +139,7 @@ export function indexEntry(db: Database.Database, entry: FolderEntry, schema = M
         m.excerpt ?? null,
         m.lang ?? null,
         new Date(m.capturedAt).toISOString(),
+        isWhole(m) ? 1 : 0,
         m.versionOf ?? null,
         JSON.stringify(m.tags ?? []),
         m.sha256 ?? null,

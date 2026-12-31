@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importHtml, META_FILE, type Archive, type CaptureOptions, type PageMeta } from "@page-archiver/core";
 import { AlreadySavedError, openLibrary, type Library } from "./library.ts";
 import { type PageRecord } from "./search.ts";
-import { save, ARTICLES, fileIn, seededLibrary, removeLibrary } from "./library.testkit.ts";
+import { save, ARTICLES, fileIn, seededLibrary, removeLibrary, reopened } from "./library.testkit.ts";
+import { DEAD, unlistIn } from "./saving.testkit.ts";
 
 let tmp: string;
 let lib: Library;
@@ -58,6 +59,58 @@ describe("versions", () => {
     const first = await lib.add(importHtml(save(ARTICLES[1]!), { id, tags: ["sea"] }));
     const twin = await lib.importFile(file("twin.html", save({ ...ARTICLES[1]!, body: "A different body about the zanzibarite shelf." })));
     expect(twin).toMatchObject({ ...place, versions: 2, capturedAt: first.capturedAt, tags: ["sea"] });
+  });
+
+  const GORSE = "https://moor.example/gorse";
+  const gorse = (savedAt = "2026-05-01T08:30:00Z") => {
+    const { html } = importHtml(save({ url: GORSE, title: "Gorse", body: "The gorse has a quillwortish smell.", savedAt }), { reader: false });
+    return { whole: html, cut: html.slice(0, html.lastIndexOf("</body>")) };
+  };
+
+  it.each([
+    ["higher", "000000000000", "zzzzzzzzzzzz"],
+    ["lower", "zzzzzzzzzzzz", "000000000000"],
+  ])("a copy that was cut short and has the %s id comes before the whole one with the same saved time", async (_, whole, cut) => {
+    const files = gorse();
+    await lib.add(importHtml(files.whole, { id: whole }));
+    await lib.add(importHtml(files.cut, { id: cut }));
+    const seen = () => ({
+      versions: lib.versions(GORSE).map((v) => [v.id, v.version]),
+      latest: [lib.list().find((p) => p.url === GORSE)!.id, lib.search("quillwortish")[0]!.id, lib.search("quillwortish", { allVersions: true, limit: 1 })[0]!.id],
+      list: lib.list({ allVersions: true }).filter((p) => p.url === GORSE).map((p) => p.id),
+      search: lib.search("quillwortish", { allVersions: true }).map((h) => h.id),
+    });
+    const expected = { versions: [[cut, 1], [whole, 2]], latest: [whole, whole, whole], list: [whole, cut], search: [whole, cut] };
+    expect(seen()).toEqual(expected);
+    lib.reindex();
+    expect(seen()).toEqual(expected);
+    expect(await lib.importFile(file("later.html", gorse("2026-09-02T09:00:00Z").whole))).toMatchObject({ version: 3, versionOf: whole });
+  });
+
+  it.each([
+    ["whole", "cut", "000000000000", { version: 1, versionOf: null }],
+    ["cut", "whole", "zzzzzzzzzzzz", { version: 2, versionOf: "zzzzzzzzzzzz" }],
+  ] as const)("a %s copy passes its tags to a %s one with the same saved time that is saved after it", async (first, second, id, place) => {
+    const files = gorse();
+    await lib.add(importHtml(files[first], { id, tags: ["moor"] }));
+    expect(await lib.importFile(file("second.html", files[second]))).toMatchObject({ ...place, tags: ["moor"] });
+  });
+
+  it("a whole copy and a cut one whose saves were both cut off are listed as if they had not been", async () => {
+    const files = gorse();
+    const whole = await lib.add(importHtml(files.whole, { id: "000000000000" }));
+    const cut = await lib.add(importHtml(files.cut, { id: "zzzzzzzzzzzz" }));
+    for (const page of [whole, cut]) {
+      unlistIn(lib, lib.root, page);
+      writeFileSync(join(lib.root, `.saving-${page.id}-${DEAD}.json`), JSON.stringify({ had: [], own: [], lost: [], from: null, fromLatest: false }));
+    }
+    lib = reopened(lib);
+    expect(lib.get(whole.id)).toMatchObject({ version: 2, versionOf: cut.id });
+  });
+
+  it("a cut copy with a later saved time is the latest", async () => {
+    await lib.importFile(file("whole.html", gorse().whole));
+    expect(await lib.importFile(file("cut.html", gorse("2026-09-02T09:00:00Z").cut))).toMatchObject({ version: 2, versions: 2 });
   });
 
   it("an older save of a URL slots in before the newer one", async () => {

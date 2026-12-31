@@ -243,7 +243,9 @@ be used (it is damaged, a field the list uses has the wrong type, or its URL is 
 a password) is left out of the index; its files are not touched. `pa reindex` names each such folder with
 the reason and exits 1. A page left out only for such a URL, or for
 an optional field such as `byline`, can be tagged and deleted while it is still listed; after that, and in every other
-case, repair that file or move the folder out of the library. A command that has to build the index itself says on stderr how many it left out.
+case, repair that file or move the folder out of the library. A command that has to build the index itself says on stderr how many it left out. The
+index keeps that number: if the command was stopped before it said so, the next one does, and while such folders are still there a command says it
+again once a day, counted from the last time it was said or `pa reindex` ran.
 
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by
@@ -259,8 +261,8 @@ command that opens the index, delete, tag change or save finds nobody reading. `
 `library.db.bad-…` file, a backup, or what the disk itself keeps of files that were overwritten.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
-one URL (its fragment ignored) are numbered 1, 2, … in capture order (by id when two were captured
-in the same millisecond), and each new capture's `meta.json` names the one before it in `versionOf`. `list` and `search` show each page's
+one URL (its fragment ignored) are numbered 1, 2, … in capture order (when two were captured
+in the same millisecond, a file imported with the warning that it was edited or cut short comes before a whole one, then by id), and each new capture's `meta.json` names the one before it in `versionOf`. `list` and `search` show each page's
 newest version; `--all` shows every version.
 
 ```

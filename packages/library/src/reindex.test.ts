@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, META_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
-import { indexEntry } from "./db.ts";
+import { indexEntry, openIndex } from "./db.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
-import { save, failure, fileIn, seededLibrary, removeLibrary, holdWriteLockOn } from "./library.testkit.ts";
+import { save, failure, fileIn, seededLibrary, removeLibrary, reopened, holdWriteLockOn } from "./library.testkit.ts";
 
 let tmp: string;
 let lib: Library;
@@ -177,7 +177,7 @@ describe("folders left out when an open builds the index", () => {
     const prepare = Database.prototype.prepare;
     let other: Database.Database | undefined;
     vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
-      if (sql === "SELECT 1 FROM pages WHERE dir = ?" && !other) {
+      if (sql === "SELECT dir FROM pages" && !other) {
         other = new Database(join(lib.root, DB_FILE));
         other.exec("BEGIN EXCLUSIVE");
       }
@@ -187,6 +187,52 @@ describe("folders left out when an open builds the index", () => {
     expect(other).toBeDefined();
     other!.close();
     expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+  });
+
+  const builtByAProcessThatDied = () => {
+    lib.close();
+    rmSync(join(lib.root, DB_FILE));
+    openIndex(lib.root).close();
+  };
+  const reopen = () => (lib = reopened(lib));
+
+  it("are counted by the next open when the process that built the index died before it said so", () => {
+    spoil("zanzibarite");
+    builtByAProcessThatDied();
+    mkdirSync(join(lib.root, "2026/08/put-there-later-aaaaaaaaaaaa"), { recursive: true });
+    reopen();
+    reopen();
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+  });
+
+  it("are counted again a day later, until none of them is left out", () => {
+    const at = vi.spyOn(Date, "now");
+    const start = Date.parse("2026-09-01T00:00:00Z");
+    const hours = (n: number) => at.mockReturnValue(start + n * 3_600_000);
+    hours(0);
+    const kelp = lib.pathOf(lib.search("zanzibarite")[0]!, META_FILE);
+    const intact = readFileSync(kelp);
+    spoil("zanzibarite");
+    spoil("ledger");
+    builtByAProcessThatDied();
+    reopen();
+    hours(23);
+    reopen();
+    expect(warned()).toHaveLength(1);
+    rmSync(dirname(lib.pathOf(lib.list()[0]!)), { recursive: true });
+    writeFileSync(kelp, intact);
+    lib.reindex();
+    hours(46);
+    reopen();
+    expect(warned(), "a day after the report of a reindex, not of the last warning").toHaveLength(1);
+    hours(48);
+    reopen();
+    expect(warned().slice(1)).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    rmSync(join(kelp, "../../../07"), { recursive: true });
+    hours(20);
+    reopen();
+    expect(lib.db.prepare("SELECT * FROM pages_left_out").all(), "looked at again though the clock was set back").toEqual([]);
+    expect(warned()).toHaveLength(2);
   });
 
   it("are left to the report when that open is for a reindex", () => {

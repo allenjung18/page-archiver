@@ -56,7 +56,7 @@ function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boole
           if (!isNeeded()) return null;
           const now = lookAgain(db, root, scan);
           catchUp(db, scan.entries, now.entries);
-          copyIndex(db, BESIDE);
+          copyIndex(db, BESIDE, now.skipped.length);
           return { indexed: now.entries.length, skipped: now.skipped };
         })
         .immediate(),

@@ -8,6 +8,7 @@ import { emptyLog, withoutWaiting } from "./erase.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
+import { markTold, tellLeftOut } from "./left-out.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMark, eraseMarked, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
@@ -107,29 +108,16 @@ function reindexAll(db: Database.Database, root: string): RebuildReport {
   const scanned = rebuildIndex(db, root).skipped;
   const saves = settleSaves(db, root);
   const tags = settleTags(db, root);
+  markTold(db);
   emptyLog(db);
   const skipped = stillSkipped(db, root, scanned).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
   const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
   return { indexed, skipped: [...deletes, ...saves, ...tags, ...skipped] };
 }
 
-function countSkipped(db: Database.Database, root: string, skipped: readonly Skipped[]): number {
-  try {
-    return stillSkipped(db, root, skipped).length;
-  } catch {
-    return skipped.length;
-  }
-}
-
-function tellSkipped(db: Database.Database, root: string, skipped: readonly Skipped[]): void {
-  if (!skipped.length) return;
-  const count = countSkipped(db, root, skipped);
-  if (count) console.warn(`${count} ${count === 1 ? "folder was" : "folders were"} left out when the index of ${root} was built: run pa reindex, which names each one and says why`);
-}
-
-function settleOpened(index: Index, db: Database.Database, root: string): void {
+function settleOpened(db: Database.Database, root: string): void {
   settleUnlessBusy(db, root);
-  tellSkipped(db, root, index.skipped);
+  tellLeftOut(db, root);
 }
 
 function pageAndVersions(db: Database.Database, idOrPrefix: string): PageAndVersions {
@@ -150,13 +138,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
-  if (options.settleOnOpen !== false) settleOpened(index, index.db, root);
+  if (options.settleOnOpen !== false) settleOpened(index.db, root);
   let settled = index.db;
   const run: Index["run"] = (use) =>
     index.run((db) => {
       if (db !== settled) {
         settled = db;
-        settleOpened(index, db, root);
+        settleOpened(db, root);
       }
       return use(db);
     });

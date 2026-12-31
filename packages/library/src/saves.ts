@@ -11,7 +11,7 @@ import { markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
-import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
+import { isWhole, LATEST, previousVersion, type VersionRef } from "./versions.ts";
 
 type Saver = "here" | "running" | "gone";
 
@@ -48,7 +48,7 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const began = db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from) as Omit<VersionRef, "version"> | undefined;
   if (from && !began && folderEnding(root, from)) return;
   const meta = readMeta(root, dir);
-  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, meta.id);
+  const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, { isWhole: isWhole(meta), id: meta.id });
   const near = began?.capturedAt === meta.capturedAt ? began : saver === "here" ? previousVersion(db, meta.url, meta.capturedAt, meta.id) : prev;
   const latest = fromLatest && saver !== "gone" ? previousVersion(db, meta.url, LATEST, meta.id) : null;
   const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
@@ -202,14 +202,15 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
 }
 
 function oldestFirst(root: string, marks: Mark[]): Mark[] {
-  const capturedAt = ({ name, id }: Mark): string => {
+  const place = ({ name, id }: Mark): string => {
     try {
-      return readMeta(root, markedFolder(root, name, id)!).capturedAt;
+      const meta = readMeta(root, markedFolder(root, name, id)!);
+      return `${meta.capturedAt} ${isWhole(meta) ? 1 : 0}`;
     } catch {
       return "";
     }
   };
-  const keyed = marks.map((mark) => ({ mark, key: `${capturedAt(mark)} ${mark.id}` }));
+  const keyed = marks.map((mark) => ({ mark, key: `${place(mark)} ${mark.id}` }));
   return keyed.sort((a, b) => (a.key < b.key ? -1 : 1)).map(({ mark }) => mark);
 }
 

@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 import { clearOnce, withoutWaiting } from "./erase.ts";
 import { isBusy } from "./errors.ts";
 import { assertMayOpen, findOrCreate, hasBrokenText, holds, idOf, inodeOf, isHalfSetAside, isLost, isOurs, isSqlError, openFound, setAside } from "./index-file.ts";
-import { DB_FILE, type Skipped } from "./layout.ts";
+import { DB_FILE } from "./layout.ts";
 import { ensureIndex } from "./rebuild.ts";
 import { QueryError } from "./search.ts";
 
@@ -18,7 +18,6 @@ export interface Index {
   readonly db: Database.Database;
   run<T>(use: (db: Database.Database) => T): T;
   inTurn<T>(write: () => T): Promise<T>;
-  readonly skipped: readonly Skipped[];
   close(): void;
 }
 
@@ -51,7 +50,6 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
   const path = join(root, DB_FILE);
   let closed = false;
   const timeoutMs = Math.max(0, Math.floor(busyTimeoutMs));
-  let skipped: Skipped[] = [];
   let { db, inode, unmarked } = open();
 
   function canRetry(err: unknown, used: bigint, on: Database.Database): boolean {
@@ -74,7 +72,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       try {
         opened.pragma(`busy_timeout = ${waitMs}`);
         opened.pragma("secure_delete = ON");
-        skipped = ensureIndex(opened, root)?.skipped ?? [];
+        ensureIndex(opened, root);
         withoutWaiting(opened, () => clearOnce(opened, () => {}));
         opened.pragma(`busy_timeout = ${timeoutMs}`);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
@@ -117,9 +115,6 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
       }
     },
     inTurn: takingTurns(tryLock, timeoutMs),
-    get skipped() {
-      return skipped;
-    },
     close() {
       closed = true;
       db.close();

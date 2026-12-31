@@ -123,7 +123,7 @@ function limitOf(filters: Filters): number {
 export function listPages(db: Database.Database, filters: Filters = {}): PageRecord[] {
   const w = where(filters, "v");
   const rows = db
-    .prepare(`SELECT ${COLUMNS} FROM page_versions v ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""} ORDER BY v.captured_at DESC, v.id DESC LIMIT ?`)
+    .prepare(`SELECT ${COLUMNS} FROM page_versions v ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""} ORDER BY v.captured_at DESC, v.is_whole DESC, v.id DESC LIMIT ?`)
     .all(...w.params, limitOf(filters)) as Row[];
   return rows.map(toRecord);
 }
@@ -160,13 +160,13 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
            SELECT ${COLUMNS}, hits.score, hits.place
            FROM hits JOIN page_versions v ON v.rowid = abs(hits.place)
            ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""}
-           ORDER BY hits.score, v.captured_at DESC, v.id
+           ORDER BY hits.score, v.captured_at DESC, v.is_whole DESC, v.id
            LIMIT ?),
          snippets AS MATERIALIZED (
            ${snippetsIn(TEXT_INDEX, "@match", "+rowid", words)}
            UNION ALL
            ${snippetsIn(UNSPACED_INDEX, "@spread", "-rowid", Math.min(MOST_SNIPPET_WORDS, words * 2))})
-    SELECT * FROM chosen JOIN snippets USING (place) ORDER BY score, capturedAt DESC, id`;
+    SELECT * FROM chosen JOIN snippets USING (place) ORDER BY score, capturedAt DESC, (SELECT is_whole FROM pages WHERE rowid = abs(place)) DESC, id`;
   let rows: Array<Row & { snippet: string; score: number; place: number }>;
   try {
     rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, terms: termsOf(match, opts.raw), leastRarity: opts.raw && /\bOR\b/.test(match) ? 1 : LEAST_RARITY }, ...w.params, limitOf(opts)) as typeof rows;

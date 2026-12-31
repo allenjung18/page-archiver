@@ -1,4 +1,9 @@
+import type { PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
+
+export const CUT_WARNING = "the file does not match its own hash: it was edited or cut short after it was saved";
+
+export const isWhole = ({ warnings }: Partial<Pick<PageMeta, "warnings">>): boolean => !(Array.isArray(warnings) && warnings.includes(CUT_WARNING));
 
 export function urlKey(url: string): string {
   try {
@@ -13,7 +18,7 @@ export function urlKey(url: string): string {
 export const VERSIONS_VIEW = `
 CREATE VIEW IF NOT EXISTS page_versions AS
   SELECT p.*,
-         ROW_NUMBER() OVER (PARTITION BY p.url_key ORDER BY p.captured_at, p.id) AS version,
+         ROW_NUMBER() OVER (PARTITION BY p.url_key ORDER BY p.captured_at, p.is_whole, p.id) AS version,
          COUNT(*) OVER (PARTITION BY p.url_key) AS versions
   FROM pages p`;
 
@@ -25,13 +30,20 @@ export interface VersionRef {
   version: number;
 }
 
-export function previousVersion(db: Database.Database, url: string, at: string, self = "", before = "~"): VersionRef | null {
+export interface Place {
+  isWhole: boolean;
+  id: string;
+}
+
+const LAST: Place = { isWhole: true, id: "~" };
+
+export function previousVersion(db: Database.Database, url: string, at: string, self = "", before = LAST): VersionRef | null {
   const row = db
     .prepare(
       `SELECT id, captured_at AS capturedAt, version FROM page_versions
-       WHERE url_key = ? AND (captured_at, id) < (?, ?) AND id <> ? ORDER BY captured_at DESC, id DESC LIMIT 1`,
+       WHERE url_key = ? AND (captured_at, is_whole, id) < (?, ?, ?) AND id <> ? ORDER BY captured_at DESC, is_whole DESC, id DESC LIMIT 1`,
     )
-    .get(urlKey(url), at, before, self) as VersionRef | undefined;
+    .get(urlKey(url), at, before.isWhole ? 1 : 0, before.id, self) as VersionRef | undefined;
   return row ?? null;
 }
 
