@@ -91,6 +91,7 @@ const TITLE_FIELD = /(?:^|[\s:._-])title(?:\s|$)/i;
 
 const titleIn = (el: T.Element): string => {
   if (el.tagName === "title" && el.namespaceURI === html5.NS.HTML) return textOf(el);
+  if (el.tagName !== "meta") return "";
   const valueOf = (name: string) => el.attrs.find((a) => a.name === name)?.value ?? "";
   const isTitle = [valueOf("property"), valueOf("name")].some((name) => TITLE_FIELD.test(name));
   return isTitle ? valueOf("content").replace(/\s+/g, " ").trim() : "";
