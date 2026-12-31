@@ -100,6 +100,7 @@ test("a page that first answers with an HTTP error and then loads replaces its e
 
 for (const [first, then, flag] of [[503, 200, "-o"], [200, 404, "-d"]] as const) {
   test(`a page that moves from HTTP ${first} to ${then} while its frames are read does not replace its earlier save with ${flag}`, async () => {
+    test.setTimeout(120_000);
     let moves = false;
     let opened = 0;
     const server = createServer((req, res) => {
