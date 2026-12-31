@@ -30,7 +30,7 @@ function ctxFor(files: Files, baseUrl = "http://site.test/blog/post.html") {
     baseUrl,
     async get(url): Promise<Resource | null> {
       requested.push(url);
-      const f = files[url];
+      const f = files[url.replace(/#.*/, "")];
       if (f === undefined) return null;
       if (typeof f === "string") return { url, mime: "text/css", bytes: Buffer.from(f) };
       if (Buffer.isBuffer(f)) return { url, mime: "image/png", bytes: f };
@@ -187,6 +187,59 @@ describe("inlineDocument", () => {
     const { doc, requested } = await run(`<svg><circle id="dot" r="2"/><filter><feImage id="f" href="#dot"></feImage></filter></svg>`, {});
     expect(getAttr(byId(doc, "f"), "href")).toBe("#dot");
     expect(requested).toEqual([]);
+  });
+
+  it("keeps the fragment of an SVG file's address on every reference it inlines, and of no other file", async () => {
+    const drawn = { mime: SVG, body: `<svg xmlns="http://www.w3.org/2000/svg"><view id="v"/><filter id="f"/></svg>` };
+    const uri = `data:image/svg+xml;charset=utf-8;base64,${Buffer.from(drawn.body).toString("base64")}`;
+    const { doc, out } = await run(
+      `<style>.a{filter:url("/d.svg#f");background:url(/d.svg#a\\\\b)}</style><img id="i" src="/d.svg#v"><img id="p" src="/p.png#v">` +
+        `<object id="o" data="/d.svg#v"></object><svg><image id="s" href="/d.svg#v"><set id="to" attributeName="href" to="/d.svg#v"/>` +
+        `<animate id="vals" attributeName="href" values="/d.svg#x;/d.svg#a%3Bb"/></image><rect id="m" mask="image-set('/d.svg#v' 1x)"/></svg>`,
+      { "http://site.test/d.svg": drawn, "http://site.test/p.png": PNG },
+    );
+    expect(out).toContain(`filter:url("${uri}#f")`);
+    expect(out, "a backslash would start a CSS escape").toContain(`background:url("${uri}#a%5Cb")`);
+    expect(getAttr(byId(doc, "i"), "src")).toBe(`${uri}#v`);
+    expect(getAttr(byId(doc, "o"), "src")).toBe(`${uri}#v`);
+    expect(getAttr(byId(doc, "s"), "href")).toBe(`${uri}#v`);
+    expect(getAttr(byId(doc, "to"), "to")).toBe(`${uri}#v`);
+    expect(getAttr(byId(doc, "vals"), "values")!.split(";").map((v) => v.slice(v.indexOf("#")))).toEqual(["#x", "#a%3Bb"]);
+    expect(getAttr(byId(doc, "m"), "mask")).toContain(`${uri}#v`);
+    expect(getAttr(byId(doc, "p"), "src")).toBe(PNG_URI);
+  });
+
+  it("keeps a reference to the page's own element as one, by the page's address and not its <base>", async () => {
+    const page = "http://site.test/app/page";
+    const { doc, out, requested, warnings } = await run(
+      `<style>.a{filter:url(/app/page#soft)}</style><p id="p" style="clip-path:url('${page}#a b')"></p>` +
+        `<svg><use id="u" href="/app/page#dot"/><use><set id="t" attributeName="href" to="${page}#dot"/></use>` +
+        `<filter><feImage id="fe" xlink:href="${page}#dot"><set id="ft" attributeName="href" to="${page}#dot"/></feImage></filter></svg>`,
+      {},
+      "http://site.test/",
+      `${page}#top`,
+    );
+    expect(out).toContain("filter:url(#soft)");
+    expect(getAttr(byId(doc, "p"), "style")).toBe('clip-path:url("#a b")');
+    expect(getAttr(byId(doc, "u"), "href")).toBe("#dot");
+    expect(getAttr(byId(doc, "t"), "to")).toBe("#dot");
+    expect(getAttr(byId(doc, "fe"), "href")).toBe("#dot");
+    expect(getAttr(byId(doc, "ft"), "to")).toBe("#dot");
+    expect({ requested, warnings }).toEqual({ requested: [], warnings: [] });
+  });
+
+  it.each([
+    ["the page with no fragment", "/app/page", (url: string) => `<p style="filter:url(${url})"></p>`],
+    ["the page with an empty fragment", "/app/page#", (url: string) => `<p style="filter:url(${url})"></p>`],
+    ["the page with another query", "/app/page?x#dot", (url: string) => `<p style="filter:url(${url})"></p>`],
+    ["a page whose name goes on", "/app/pages", (url: string) => `<p style="filter:url(${url})"></p>`],
+    ["the page in an <image>", "/app/page#dot", (url: string) => `<svg><image href="${url}"/></svg>`],
+    ["the page in an animated <image>", "/app/page#dot", (url: string) => `<svg><image><set attributeName="href" to="${url}"/></image></svg>`],
+  ])("does not take the address of %s for one of the page's elements", async (_, path, markup) => {
+    const url = `http://site.test${path}`;
+    const { out, requested } = await run(markup(url), {}, "http://site.test/", "http://site.test/app/page");
+    expect(requested).toEqual([url]);
+    expect(out).toContain("unfetched");
   });
 
   it("inlines every icon rel the browser fetches, apple-touch-icon-precomposed included", async () => {

@@ -134,9 +134,23 @@ export function splitSrc(value: string): string[] {
   return out.filter(Boolean);
 }
 
-export function pruneFontSrc(value: string, fetched: (entry: string) => boolean, isUrl: (entry: string) => boolean): string {
+export interface FontSrcCheck {
+  isUrl(entry: string): boolean;
+  fetched(entry: string): boolean;
+  usable(entry: string): Promise<boolean>;
+}
+
+export async function pruneFontSrc(value: string, check: FontSrcCheck): Promise<string> {
   const entries = splitSrc(value);
-  const chosen = entries.find((e) => isUrl(e) && fetched(e));
+  const tried = entries.filter((e) => check.isUrl(e) && check.fetched(e)).reverse();
+  let chosen = tried[0];
   if (!chosen) return value;
-  return entries.filter((e) => !isUrl(e) || e === chosen).join(", ");
+  if (tried.length > 1) {
+    for (const entry of tried) {
+      if (!(await check.usable(entry))) continue;
+      chosen = entry;
+      break;
+    }
+  }
+  return entries.filter((e) => !check.isUrl(e) || e === chosen).join(", ");
 }

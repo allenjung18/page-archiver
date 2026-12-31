@@ -3,8 +3,9 @@ import { frameName } from "../frames.ts";
 import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
-import { effectiveMime, isHtmlPage, normalizeMime, toDataUri } from "./datauri.ts";
+import { effectiveMime, isHtmlPage, normalizeMime } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
+import { fileUri, pageElementId } from "./fragment.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
@@ -13,7 +14,7 @@ async function inlineAttr(el: Element, name: string, ctx: HtmlContext, dropOnFai
   const url = fetchable(getAttr(el, name), ctx.baseUrl);
   if (!url) return;
   const res = await getFile(url, ctx);
-  if (res) setAttr(el, name, toDataUri(res.bytes, res.mime));
+  if (res) setAttr(el, name, fileUri(res, url));
   else if (dropOnFailure) detach(el);
   else setUnfetchedAside(el, name, url);
 }
@@ -79,7 +80,7 @@ async function inlineEmbedded(el: Element, ctx: HtmlContext): Promise<void> {
   if (!mime.startsWith("image/")) return setAside(`${mime} is not an image`);
   const img = createElement("img");
   img.attrs = el.attrs.filter((a) => !EMBEDDED_ONLY_ATTRIBUTES.includes(a.name)).map((a) => ({ ...a }));
-  setAttr(img, "src", toDataUri(res.bytes, res.mime));
+  setAttr(img, "src", fileUri(res, url));
   replaceWith(el, img);
 }
 
@@ -88,10 +89,11 @@ async function inlineSvgImage(el: Element, ctx: HtmlContext): Promise<void> {
   if (raw === null || raw.trim().startsWith("#")) return;
   const url = fetchable(raw, ctx.baseUrl);
   if (!url) return;
-  const res = await getFile(url, ctx);
-  if (!res) return setUnfetchedAside(el, "href", url);
-  const uri = toDataUri(res.bytes, res.mime);
-  for (const a of el.attrs) if (a.name === "href") a.value = uri;
+  const own = el.tagName === "feImage" ? pageElementId(url, ctx.page) : null;
+  const res = own === null ? await getFile(url, ctx) : null;
+  if (own === null && !res) return setUnfetchedAside(el, "href", url);
+  const href = res ? fileUri(res, url) : `#${own}`;
+  for (const a of el.attrs) if (a.name === "href") a.value = href;
 }
 
 async function inlineSvgImageAttr(el: Element, name: string, value: string, ctx: HtmlContext): Promise<void> {
@@ -110,8 +112,8 @@ async function inlineSvgImageAttr(el: Element, name: string, value: string, ctx:
 export async function inlineDocument(doc: Document, ctx: HtmlContext): Promise<void> {
   const page = new URL(ctx.pageUrl ?? ctx.baseUrl, ctx.baseUrl);
   page.hash = "";
-  ctx = { ...ctx, quirks: doc.mode === "quirks" };
-  await inlineElements(allElements(doc), ctx, { page: page.href, sheets: new Map(), scopes: new Map(), inlineElements });
+  ctx = { ...ctx, quirks: doc.mode === "quirks", page: page.href };
+  await inlineElements(allElements(doc), ctx, { sheets: new Map(), scopes: new Map(), inlineElements });
 }
 
 async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sprites: SpriteState): Promise<void> {

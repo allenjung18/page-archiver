@@ -1,13 +1,13 @@
 import postcss, { type AtRule, type ChildNode, type Declaration, type Root } from "postcss";
 import { utf8 } from "../bytes.ts";
-import { frameName } from "../frames.ts";
+import { frameName, withoutDataContent } from "../frames.ts";
 import type { Resource } from "../resources.ts";
-import { atRuleName, groupEnd, parseImport, unescapeImportName, type ImportParams } from "./css-import.ts";
+import { atRuleName, groupEnd, honouredImports, parseImport, unescapeImportName, type ImportParams } from "./css-import.ts";
 import { afterToken, customPropertyStrings, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isUrlEntry, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type StringScope } from "./css-scan.ts";
-import { imageMime, toDataUri } from "./datauri.ts";
+import { imageMime } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
-import { percentDecoded } from "./fragment.ts";
+import { fileUri, localRef, pageElementId, percentDecoded, type FileUri } from "./fragment.ts";
 
 export interface CssContext {
   get(url: string): Promise<Resource | null>;
@@ -16,6 +16,7 @@ export interface CssContext {
   fetched?: ((url: string) => boolean) | undefined;
   requested?: ((url: string) => boolean) | undefined;
   quirks?: boolean | undefined;
+  page?: string | undefined;
 }
 
 export const MAX_IMPORT_DEPTH = 16;
@@ -68,8 +69,7 @@ export function dataCssText(value: string, anyType = false): string | null {
 
 function importLabel(params: string): string {
   const text = unescapeCss(params).replace(/[\t\n\r]/g, "");
-  const at = text.search(/data:/i);
-  return at < 0 ? params : text.slice(0, at) + frameName(text.slice(at));
+  return /data:/i.test(text) ? withoutDataContent(text) : params;
 }
 
 function isRelativeRef(raw: string): boolean {
@@ -135,7 +135,7 @@ export async function inlineUrls(
   base: string,
   ctx: CssContext,
   unfetched: (url: string, index: number) => string = unfetchedUrl,
-  dataUri: (bytes: Uint8Array, mime: string) => string = toDataUri,
+  toUri: FileUri = fileUri,
 ): Promise<string> {
   if (!hasCssRefs(text)) return text;
   const refs = cssUrls(text);
@@ -143,8 +143,10 @@ export async function inlineUrls(
     refs.map(async (r) => {
       const url = resolveCssUrl(r.raw, base);
       if (!url) return /^data:/i.test(base) && isRelativeRef(r.raw) ? UNFETCHED_URL : text.slice(r.index, r.index + r.length);
+      const own = pageElementId(url, ctx.page);
+      if (own !== null) return localRef(own);
       const res = await getFile(url, ctx);
-      return res ? `url("${dataUri(res.bytes, res.mime)}")` : unfetched(url, r.index);
+      return res ? `url("${toUri(res, url)}")` : unfetched(url, r.index);
     }),
   );
   let out = "";
@@ -170,7 +172,7 @@ export async function inlineCustomPropertyStrings(text: string, base: string, ct
       const res = await getAnswer(url, ctx);
       if (!res) return `"data:" /*${unfetchedNote("", url)}*/`;
       const mime = imageMime(res.mime, res.bytes);
-      return mime ? `"${toDataUri(res.bytes, mime)}"` : asWritten;
+      return mime ? `"${fileUri({ ...res, mime }, url)}"` : asWritten;
     }),
   );
   let out = "";
@@ -225,26 +227,30 @@ function holdsCustomValue(decl: Declaration): boolean {
   return holdsSubstitutedValue(identAt(decl.prop, 0).name, blocks);
 }
 
-function keepLoadedFonts(faces: readonly AtRule[], sheetUrl: string, ctx: CssContext): void {
+async function keepLoadedFonts(faces: readonly AtRule[], sheetUrl: string, ctx: CssContext): Promise<void> {
+  const fetched = ctx.fetched;
+  const urlOf = (entry: string) => {
+    const ref = urlAt(entry, 0);
+    return ref ? resolveCssUrl(ref.raw, sheetUrl) : null;
+  };
+  const sources: Declaration[] = [];
   for (const face of faces) {
-    if (ctx.fonts?.decide(face) === "drop") {
-      face.remove();
-      continue;
-    }
-    const fetched = ctx.fetched;
-    if (!fetched) continue;
-    face.walkDecls(/^src$/i, (decl) => {
-      decl.value = pruneFontSrc(
-        decl.value,
-        (entry) => {
-          const ref = urlAt(entry, 0);
-          const url = ref ? resolveCssUrl(ref.raw, sheetUrl) : null;
+    if (ctx.fonts?.decide(face) === "drop") face.remove();
+    else if (fetched) face.walkDecls(/^src$/i, (decl) => void sources.push(decl));
+  }
+  if (!fetched) return;
+  await Promise.all(
+    sources.map(async (decl) => {
+      decl.value = await pruneFontSrc(decl.value, {
+        isUrl: isUrlEntry,
+        fetched: (entry) => {
+          const url = urlOf(entry);
           return !!url && fetched(url);
         },
-        isUrlEntry,
-      );
-    });
-  }
+        usable: async (entry) => !!(await getFile(urlOf(entry)!, ctx)),
+      });
+    }),
+  );
 }
 
 const PARSE = { from: undefined, map: false };
@@ -264,14 +270,16 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
 
   const imports: AtRule[] = [];
   const faces: AtRule[] = [];
+  root.walkAtRules(unescapeImportName);
+  const honoured = honouredImports(root);
   root.walkAtRules((at) => {
-    unescapeImportName(at);
     const name = at.name.toLowerCase();
     if (name === "charset") at.remove();
-    else if (name === "import") imports.push(at);
+    else if (honoured.has(at)) imports.push(at);
+    else if (name === "import") at.remove();
     else if (name === "font-face") faces.push(at);
   });
-  keepLoadedFonts(faces, sheetUrl, ctx);
+  await keepLoadedFonts(faces, sheetUrl, ctx);
 
   const chain = [...stack, sheetUrl];
   for (const at of imports) {

@@ -55,10 +55,18 @@ describe("src lists", () => {
     expect(splitSrc(`local("A, B"), url("x,y.woff2") format("woff2"), url(z.woff)`)).toEqual([`local("A, B")`, `url("x,y.woff2") format("woff2")`, `url(z.woff)`]);
   });
 
-  it("keep local() and the url() the browser fetched; unchanged when none was", () => {
+  it("keep local() and the url() the browser loaded; unchanged when it fetched none", async () => {
     const src = `local(Body), url(a.woff2) format("woff2"), url(a.woff) format("woff")`;
-    expect(pruneFontSrc(src, (e) => e.includes("a.woff)"), isUrlEntry)).toBe(`local(Body), url(a.woff) format("woff")`);
-    expect(pruneFontSrc(src, () => false, isUrlEntry)).toBe(src);
+    const prune = (fetched: string[], usable: string[]) =>
+      pruneFontSrc(src, { isUrl: isUrlEntry, fetched: (e) => fetched.some((u) => e.includes(u)), usable: async (e) => usable.some((u) => e.includes(u)) });
+    const only = (kept: string) => `local(Body), ${kept}`;
+    const woff2 = `url(a.woff2) format("woff2")`;
+    const woff = `url(a.woff) format("woff")`;
+    expect(await prune(["a.woff)"], ["a.woff)"])).toBe(only(woff));
+    expect(await prune(["a.woff2", "a.woff)"], ["a.woff2", "a.woff)"]), "the browser went on to the last one").toBe(only(woff));
+    expect(await prune(["a.woff2", "a.woff)"], ["a.woff2"]), "the last answer is not to be had").toBe(only(woff2));
+    expect(await prune(["a.woff2", "a.woff)"], []), "never the whole list, whose other files were not fetched").toBe(only(woff));
+    expect(await prune([], ["a.woff2"])).toBe(src);
   });
 });
 
@@ -87,6 +95,21 @@ describe("inlineCss with a font filter", () => {
     expect(out).toContain(`src: url("data:font/woff2;base64,${WOFF2.toString("base64")}") format("woff2")`);
     expect(ctx.fonts!.dropped).toBe(1);
   });
+});
+
+it("keeps the src entry that loaded after the one before it failed, asking for no other", async () => {
+  const asked: string[] = [];
+  const ctx: CssContext = {
+    async get(url) {
+      asked.push(url);
+      return url.endsWith("ok.woff") ? { url, mime: "font/woff", bytes: WOFF2 } : null;
+    },
+    warn: () => undefined,
+    fetched: () => true,
+  };
+  const out = await inlineCss(`@font-face{src:url(missing.woff2),url(ok.woff)}`, "http://s.test/", ctx);
+  expect(out).toBe(`@font-face{src:url("data:font/woff;base64,${WOFF2.toString("base64")}")}`);
+  expect(new Set(asked)).toEqual(new Set(["http://s.test/ok.woff"]));
 });
 
 describe("a face still loading", () => {

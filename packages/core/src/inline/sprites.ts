@@ -3,9 +3,9 @@ import { allElements, appendChild, cloneElement, createElement, elementsOfTree, 
 import { sanitizeUntilStable, UnsettledHtmlError } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
 import { resolveCssUrl, UNFETCHED_URL } from "./css.ts";
-import { effectiveMime, toDataUri } from "./datauri.ts";
+import { effectiveMime } from "./datauri.ts";
 import { getAnswer, getFile } from "./file.ts";
-import { fragmentId, localRef } from "./fragment.ts";
+import { fileUri, fragmentId, localRef, pageElementId, type FileUri } from "./fragment.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 
 export const SPRITES_ATTRIBUTE = "data-page-archiver-sprites";
@@ -21,7 +21,6 @@ interface Sprite {
 }
 
 export interface SpriteState {
-  page: string;
   sheets: Map<string, Promise<Sprite | null>>;
   scopes: Map<ParentNode, { defs: Element; copied: Set<string> }>;
   inlineElements(elements: readonly Element[], ctx: HtmlContext, state: SpriteState): Promise<void>;
@@ -161,7 +160,7 @@ export async function inlineUse(el: Element, ctx: HtmlContext, state: SpriteStat
   if (raw === null || raw.trim().startsWith("#")) return;
   const url = fetchable(raw, ctx.baseUrl);
   if (!url) return;
-  const copy = await spriteCopy(url, el, ctx, state, false);
+  const copy = await spriteCopy(url, el, ctx, state);
   if ("why" in copy) {
     if (copy.why) ctx.warn(`use ${url}: ${copy.why}; set aside`);
     return setUnfetchedAside(el, "href", url);
@@ -169,13 +168,14 @@ export async function inlineUse(el: Element, ctx: HtmlContext, state: SpriteStat
   for (const a of el.attrs) if (a.name === "href") a.value = `#${copy.id}`;
 }
 
-export async function spriteCopy(url: string, el: Element, ctx: HtmlContext, state: SpriteState, page: boolean): Promise<{ id: string } | { why: string | null }> {
+export async function spriteCopy(url: string, el: Element, ctx: HtmlContext, state: SpriteState): Promise<{ id: string } | { why: string | null }> {
+  const own = pageElementId(url, ctx.page);
+  if (own !== null) return { id: own };
   const parts = new URL(url);
   const id = fragmentId(parts.hash.slice(1));
   parts.hash = "";
   const sheetUrl = parts.href;
   if (!id) return { why: "names no element of the file" };
-  if (page && sheetUrl === state.page) return { id };
   const sprite = await loadSprite(sheetUrl, ctx, state);
   if (!sprite) return { why: null };
   if (!sprite.byId) return { why: sprite.why };
@@ -203,7 +203,7 @@ export async function svgRefValue(
   value: string,
   ctx: HtmlContext,
   state: SpriteState,
-  dataUri: (bytes: Uint8Array, mime: string) => string = toDataUri,
+  toUri: FileUri = fileUri,
 ): Promise<{ out: string; aside: string[] }> {
   const images = name === "mask" ? imageSetStrings(value) : [];
   const refs = [...urlTokens(value).map((r) => ({ ...r, image: false })), ...images.map((r) => ({ ...r, image: true }))].sort((a, b) => a.index - b.index);
@@ -214,9 +214,9 @@ export async function svgRefValue(
       if (!url) return { text: written };
       if (r.image) {
         const res = await getFile(url, ctx);
-        return res ? { text: `url("${dataUri(res.bytes, res.mime)}")` } : { text: UNFETCHED_URL, aside: url };
+        return res ? { text: `url("${toUri(res, url)}")` } : { text: UNFETCHED_URL, aside: url };
       }
-      const copy = await spriteCopy(url, el, ctx, state, true);
+      const copy = await spriteCopy(url, el, ctx, state);
       if ("id" in copy) return { text: localRef(copy.id) };
       if (copy.why) ctx.warn(`${name} ${url}: ${copy.why}; set aside`);
       return { text: "", aside: url, failed: true };

@@ -19,7 +19,7 @@ export function matchTopLayer(doc: Document): void {
   for (const el of elements) {
     if (el.tagName !== "style" || !OPEN_STATE.test(textOf(el))) continue;
     try {
-      const root = postcss.parse(textOf(el), { from: undefined });
+      const root = postcss.parse(textOf(el), { from: undefined, map: false });
       root.walkRules((rule) => {
         rule.selector = alsoMarked(rule.selector);
       });

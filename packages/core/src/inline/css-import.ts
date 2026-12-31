@@ -1,4 +1,4 @@
-import type { AtRule } from "postcss";
+import type { AtRule, ChildNode, Root } from "postcss";
 import { afterToken, identAt, isImportAt, skipSpaceAndComments, stringAt, unescapeCss, urlAt } from "./css-scan.ts";
 
 export interface ImportParams {
@@ -32,14 +32,10 @@ export function parseImport(params: string): ImportParams | null {
   }
   let supports: string | null = null;
   if (/^supports\(/i.test(rest)) {
-    let depth = 0;
-    let i = "supports".length;
-    for (; i < rest.length; i++) {
-      if (rest[i] === "(") depth++;
-      else if (rest[i] === ")" && --depth === 0) break;
-    }
-    supports = rest.slice("supports(".length, i).trim();
-    rest = rest.slice(i + 1).trim();
+    const closed = `${rest})`;
+    const end = groupEnd(closed, "supports".length);
+    supports = closed.slice("supports(".length, end - 1).trim();
+    rest = rest.slice(end).trim();
   }
   return { url: unescapeCss(raw), layer, supports, media: rest };
 }
@@ -65,4 +61,29 @@ export function unescapeImportName(at: AtRule): void {
   at.params = raw.slice(identAt(raw, 0).end).trim();
   at.name = "import";
   at.raws.afterName = " ";
+}
+
+const BLOCKS_THAT_END_IMPORTS = new Set([
+  "layer", "media", "supports", "container", "page", "font-face", "keyframes", "-webkit-keyframes", "property", "starting-style", "counter-style",
+  "font-feature-values", "font-palette-values", "view-transition", "scope", "position-try", "function",
+]);
+
+const FOREIGN_PSEUDO = /::?-(?:moz|ms|o)-/i;
+
+function endsImports(node: ChildNode): boolean {
+  if (node.type === "decl") return true;
+  if (node.type === "rule") return !FOREIGN_PSEUDO.test(node.selector);
+  if (node.type !== "atrule") return false;
+  const name = atRuleName(node);
+  return name === "namespace" || (!!node.nodes && BLOCKS_THAT_END_IMPORTS.has(name));
+}
+
+export function honouredImports(root: Root): Set<AtRule> {
+  const honoured = new Set<AtRule>();
+  for (const node of root.nodes) {
+    if (node.raws.before?.includes(";")) break;
+    if (node.type === "atrule" && !node.nodes && atRuleName(node) === "import") honoured.add(node);
+    else if (endsImports(node)) break;
+  }
+  return honoured;
 }
