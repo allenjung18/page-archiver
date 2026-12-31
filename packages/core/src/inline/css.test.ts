@@ -309,6 +309,13 @@ describe("image-set() string arguments", () => {
     expect(asked.sort()).toEqual(["http://s.test/a.avif", "http://s.test/gone.png"]);
   });
 
+  it("reads an image-set() inside another, and goes on with the outer one after it", async () => {
+    const { ctx } = site({ "http://s.test/a.png": PNG, "http://s.test/b.png": PNG });
+    expect(await inlineUrls(`image-set(fn(image-set("a.png" 1x), "y.png") 1x, "b.png" 2x)`, "http://s.test/", ctx)).toBe(
+      `image-set(fn(image-set(url("${PNG_URI}") 1x), "y.png") 1x, url("${PNG_URI}") 2x)`,
+    );
+  });
+
   it("is inlined in a stylesheet's declarations that hold no url() at all", async () => {
     const { ctx } = site({ "http://s.test/img/hero.png": PNG });
     const out = await inlineCss(`.hero { background-image: image-set("../img/hero.png" 1x); }`, "http://s.test/css/site.css", ctx);

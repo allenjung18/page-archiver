@@ -209,7 +209,8 @@ function isSubstitution(name: string): boolean {
 }
 
 function scanImageSet(text: string, from: number, found: CssRef[], substituted: CssRef[] = []): number {
-  const open: boolean[] = [];
+  const outer: boolean[][] = [];
+  let open: boolean[] = [];
   let atOption = true;
   let i = from;
   while (i < text.length) {
@@ -228,21 +229,25 @@ function scanImageSet(text: string, from: number, found: CssRef[], substituted: 
       atOption = false;
       i = s.end;
     } else if (isNameChar(c)) {
-      atOption = false;
       const fn = functionAt(text, i);
-      if (fn && isImageSet(fn.name)) {
-        i = scanImageSet(text, fn.open + 1, found, substituted);
+      atOption = fn !== null && isImageSet(fn.name);
+      if (fn && atOption) {
+        outer.push(open);
+        open = [];
+        i = fn.open + 1;
       } else if (fn && fn.name !== "url") {
         open.push(isSubstitution(fn.name));
         i = fn.open + 1;
       } else i = afterName(text, i, fn);
     } else {
-      atOption = false;
+      atOption = c === ",";
       if (c === "(") open.push(false);
+      else if (c === ")" && open.length) open.pop();
       else if (c === ")") {
-        if (!open.length) return i + 1;
-        open.pop();
-      } else if (c === "," && !open.length) atOption = true;
+        const back = outer.pop();
+        if (!back) return i + 1;
+        open = back;
+      }
       i = afterToken(text, i);
     }
   }
