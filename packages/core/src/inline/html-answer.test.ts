@@ -25,6 +25,7 @@ describe("isHtmlPage", () => {
     ["comments first", "<!-- a --><!-- b -->\n<html lang=en>"],
     ["an empty comment first", "<!--><html>"],
     ["no doctype", "<HEAD><title>x</title>"],
+    ["a common tag in capitals", "<DIV>x</DIV>"],
     ["a page that begins with a script", "<script src=x></script>"],
   ])("is true for %s", (_, text) => {
     expect(isHtmlPage(Buffer.from(text))).toBe(true);

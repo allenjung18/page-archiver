@@ -71,12 +71,14 @@ describe("while another process holds the index", () => {
     expect(lib.list({ allVersions: true }).map((p) => p.tags)).toEqual(tags);
   });
 
-  it.each(WRITES)("$name that never gets its turn is a 503 that says so, and changes nothing", async ({ write }) => {
+  it.each(WRITES)("$name that never gets its turn is a 503 that says so, and changes and prints nothing", async ({ write }) => {
     await open(150);
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
     other.db.exec("BEGIN IMMEDIATE");
     const res = await write();
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: BUSY });
+    expect(printed).not.toHaveBeenCalled();
     other.db.exec("ROLLBACK");
     expect(lib.list()).toEqual([page]);
   });
