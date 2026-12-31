@@ -5,6 +5,7 @@ import { withoutWaiting, writesElsewhere } from "./erase.ts";
 import { listCaptureFolders } from "./layout.ts";
 import { beingWritten } from "./marks.ts";
 import { LEFT_OUT } from "./schema.ts";
+import { IndexVersionError, reading } from "./shape.ts";
 
 export const TELL_AGAIN_MS = 24 * 60 * 60 * 1000;
 
@@ -33,11 +34,13 @@ function countLeftOut(db: Database.Database, root: string, atMost: number): Coun
     const wasUnseen = holdsUnseen(root);
     const found = listCaptureFolders(root);
     const writing = beingWritten(root);
-    const listed = new Set(db.prepare("SELECT dir FROM pages").pluck().all());
+    const rows = db.prepare("SELECT dir FROM pages").pluck();
+    const listed = new Set(reading(db, () => rows.all()));
     const unlisted = found.filter((dir) => !listed.has(dir) && existsSync(join(root, dir)));
     const leftOut = unlisted.filter((dir) => !writing.has(dir)).length;
     return { leftOut: Math.min(atMost, leftOut), isUnsettled: leftOut < unlisted.length || wasUnseen || holdsUnseen(root) };
-  } catch {
+  } catch (err) {
+    if (err instanceof IndexVersionError) throw err;
     return { leftOut: atMost, isUnsettled: false };
   }
 }
@@ -54,11 +57,10 @@ function unlessWritten(db: Database.Database, since: unknown, note: () => void):
 }
 
 function tell(db: Database.Database, root: string): void {
-  const readKept = db.transaction(() => {
+  const kept = reading(db, () => {
     const found = db.prepare(`SELECT folders, told_at AS toldAt FROM ${LEFT_OUT}`).get() as Kept | undefined;
     return found && { ...found, version: writesElsewhere(db) };
   });
-  const kept = readKept();
   if (!kept || (kept.toldAt !== null && Math.abs(Date.now() - kept.toldAt) < TELL_AGAIN_MS)) return;
   const { leftOut, isUnsettled } = countLeftOut(db, root, kept.folders);
   if (!leftOut && isUnsettled) return;

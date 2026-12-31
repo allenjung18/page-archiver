@@ -428,14 +428,14 @@ describe("folders left out when an open builds the index", () => {
   });
 
   it.each([
-    ["clears what is left of the old index", "SELECT v FROM main.pages_fts_config WHERE k = 'secure-delete'"],
-    ["gets its report ready", "SELECT count(*) FROM pages"],
-  ])("are said by the next open when another process builds the index while a reindex %s", (_, step) => {
+    ["clears what is left of the old index", "exec", "DETACH beside"],
+    ["gets its report ready", "prepare", "SELECT count(*) FROM pages"],
+  ] as const)("are said by the next open when another process builds the index while a reindex %s", (_, method, step) => {
     spoil("zanzibarite");
     const later = lib.pathOf(lib.search("ledger")[0]!, META_FILE);
-    const prepare = Database.prototype.prepare;
+    const original = Database.prototype[method] as (sql: string) => never;
     let built = false;
-    vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
+    vi.spyOn(Database.prototype, method).mockImplementation(function (this: Database.Database, sql: string) {
       if (sql === step && !built) {
         built = true;
         writeFileSync(later, "{");
@@ -444,7 +444,7 @@ describe("folders left out when an open builds the index", () => {
         other.close();
         openIndex(lib.root).close();
       }
-      return prepare.call(this, sql) as ReturnType<typeof prepare>;
+      return original.call(this, sql);
     });
     expect(lib.reindex().skipped.map(({ dir }) => dir)).toEqual([expect.stringContaining("kelp")]);
     expect(built).toBe(true);

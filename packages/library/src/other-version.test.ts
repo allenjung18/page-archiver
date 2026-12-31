@@ -1,4 +1,4 @@
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { indexEntry, openIndex, rebuildIndex, removeIndexed, SCHEMA_VERSION, set
 import { settleDeletes } from "./deletes.ts";
 import { clearOnce } from "./erase.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
+import { markTold, tellLeftOut } from "./left-out.ts";
 import { openLibrary, type Library } from "./library.ts";
 import { ARTICLES, fileIn, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { ensureIndex } from "./rebuild.ts";
@@ -240,5 +241,56 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     other.exec(NEWER);
     expect(() => rebuildIndex(lib.db, lib.root)).toThrow(REFUSED);
     expect(versionIn()).toBe(SCHEMA_VERSION + 1);
+  });
+});
+
+describe.each([["an older", OLDER], ["a newer", NEWER]])("the count of left-out folders when %s version rebuilds the index", (_, rebuild) => {
+  const LONG_AGO = 1;
+  const toldAt = () => other.prepare("SELECT told_at FROM pages_left_out").pluck().get();
+
+  beforeEach(() => {
+    writeFileSync(lib.pathOf(kelp(), "meta.json"), "{");
+    lib.reindex();
+    lib.db.prepare("UPDATE pages_left_out SET told_at = ?").run(LONG_AGO);
+  });
+
+  it.each<[string, () => void]>([
+    ["before it is read", () => other.exec(rebuild)],
+    ["before the pages are listed", () => vi.spyOn(Date, "now").mockImplementationOnce(() => {
+      other.exec(rebuild);
+      return 1e13;
+    })],
+  ])("is neither said nor noted: %s", (_, arrange) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    arrange();
+    tellLeftOut(lib.db, lib.root);
+    expect(versionIn()).not.toBe(SCHEMA_VERSION);
+    expect(warn).not.toHaveBeenCalled();
+    expect(toldAt()).toBe(LONG_AGO);
+  });
+
+  it("is not said from that index when a folder cannot be read", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const year = join(lib.root, "2027");
+    mkdirSync(year);
+    chmodSync(year, 0);
+    other.exec(rebuild);
+    tellLeftOut(lib.db, lib.root);
+    chmodSync(year, 0o755);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("is not noted as told once it is said", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => void other.exec(rebuild));
+    tellLeftOut(lib.db, lib.root);
+    expect(versionIn()).not.toBe(SCHEMA_VERSION);
+    expect(toldAt()).toBe(LONG_AGO);
+  });
+
+  it("is not noted as told by the reindex before it", () => {
+    const { version } = rebuildIndex(lib.db, lib.root);
+    other.exec(rebuild);
+    markTold(lib.db, version);
+    expect(toldAt()).toBeNull();
   });
 });
