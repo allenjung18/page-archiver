@@ -3,6 +3,7 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { setIndexedTags, type Index } from "./db.ts";
 import { firstLine, LibraryError } from "./errors.ts";
+import { isLost } from "./index-file.ts";
 import { isCaptureDir, notAFolder, readMeta, RELISTED, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
 import { eraseQuietly, listMarked, writeAtomic, writeFlushed } from "./marks.ts";
@@ -78,6 +79,7 @@ export function settleTags(db: Database.Database, root: string): Skipped[] {
     for (const { name } of settle.immediate()) eraseQuietly(root, name);
     return [];
   } catch (err) {
+    if (isLost(err)) throw err;
     return marks.map(({ name }) => ({ dir: name, reason: `a tag change that is not indexed yet: ${firstLine(err)}` }));
   }
 }

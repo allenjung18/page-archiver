@@ -152,9 +152,17 @@ function overwrite(path: string, at: number, bytes: Buffer): void {
 
 const breakHeader = (path: string) => overwrite(path, 16, Buffer.alloc(52, 0x5a));
 
+const CHANGE_COUNTER_AT = 24;
+
 function breakTables(path: string): void {
   const pageSize = 4096;
   overwrite(path, pageSize, Buffer.alloc(statSync(path).size - pageSize, 0x5a));
+}
+
+function breakIdsOf(db: Database.Database): void {
+  const root = db.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_pages_1'").pluck().get() as number;
+  overwrite(db.name, (root - 1) * 4096, Buffer.alloc(4096, 0x5a));
+  overwrite(db.name, CHANGE_COUNTER_AT, Buffer.alloc(4, 0x5a));
 }
 
 const noConfig = "DROP TABLE pages_fts_config";
@@ -682,6 +690,22 @@ describe("an index that cannot be used", () => {
     breakHeader(dbPath());
     expect(lib.list()).toHaveLength(2);
     expect(setAside()).toHaveLength(1);
+  });
+
+  it("is set aside and rebuilt by a reindex that finds the damage when it settles a tag change that was cut off", () => {
+    const { id } = lib.list()[0]!;
+    lib.tag(id, ["kelp"]);
+    writeFileSync(join(lib.root, `.tagging-${id}-1`), "");
+    const begin = lib.db.transaction.bind(lib.db);
+    let begun = 0;
+    vi.spyOn(lib.db, "transaction").mockImplementation(((job: () => unknown) => {
+      if (!lib.db.inTransaction && ++begun === 2) breakIdsOf(lib.db);
+      return begin(job);
+    }) as typeof lib.db.transaction);
+    expect(lib.reindex()).toEqual({ indexed: 2, skipped: [] });
+    expect(setAside()).toHaveLength(1);
+    expect(lib.get(id).tags).toEqual(["kelp"]);
+    expect(readdirSync(lib.root).filter((name) => name.startsWith(".tagging-"))).toEqual([]);
   });
 
   it("takes the write-ahead files another program still holds along with it", () => {
