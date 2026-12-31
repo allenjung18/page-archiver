@@ -205,7 +205,7 @@ describe("folders left out when an open builds the index", () => {
     mkdirSync(join(lib.root, "2026/08/put-there-later-aaaaaaaaaaaa"), { recursive: true });
     reopen();
     reopen();
-    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    expect(warned()).toEqual([[expect.stringMatching(/^at least 1 folder was left out /)]]);
   });
 
   it("are counted again a day later, until none of them is left out", () => {

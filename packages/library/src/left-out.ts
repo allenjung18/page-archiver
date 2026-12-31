@@ -11,7 +11,7 @@ import { IndexVersionError, reading } from "./shape.ts";
 export const TELL_AGAIN_MS = 24 * 60 * 60 * 1000;
 
 export const UNREACHED =
-  "it cannot be reached, as when its disk is not connected: the pages in it are not in the list or the search, and their files were not touched; connect the disk, or repair or remove the link, then run pa reindex again";
+  "it cannot be reached, as when its disk is not connected: the pages in it are not in the list or the search, and their files were not touched; connect the disk and run pa reindex again. If no disk is missing, check where the link leads, or whether the folder above it may be opened";
 
 interface Kept {
   folders: number;
@@ -20,6 +20,7 @@ interface Kept {
 
 interface Count {
   leftOut: number;
+  isMore: boolean;
   unreached: string[];
   isUnsettled: boolean;
 }
@@ -46,6 +47,15 @@ export function unreachedFolders(root: string, dir = "", [names, ...below] = FOL
     });
 }
 
+const isUnder = (link: string, dir: string) => dir === link || dir.startsWith(`${link}/`);
+
+export function stillUnreached(root: string, before: readonly string[], listed: ReadonlySet<string>): string[] {
+  const now = unreachedFolders(root);
+  if (!before.length) return now;
+  const unlisted = listCaptureFolders(root).filter((dir) => !listed.has(dir));
+  return [...now, ...before.filter((link) => unlisted.some((dir) => isUnder(link, dir)))];
+}
+
 function countLeftOut(db: Database.Database, root: string, atMost: number): Count {
   try {
     const before = unreachedFolders(root);
@@ -56,12 +66,12 @@ function countLeftOut(db: Database.Database, root: string, atMost: number): Coun
     const unlisted = found.filter((dir) => !listed.has(dir) && existsSync(join(root, dir)));
     const leftOut = unlisted.filter((dir) => !writing.has(dir)).length;
     const now = unreachedFolders(root);
-    const holdsListed = (link: string) => [...listed].some((dir) => dir === link || dir.startsWith(`${link}/`));
-    const unreached = now.filter((link) => before.includes(link) && !holdsListed(link));
-    return { leftOut: Math.min(atMost, leftOut), unreached, isUnsettled: leftOut < unlisted.length || before.length + now.length > 0 };
+    const unreached = now.filter((link) => before.includes(link) && ![...listed].some((dir) => isUnder(link, dir)));
+    const isUnsettled = leftOut < unlisted.length || before.length + now.length > 0;
+    return { leftOut: Math.min(atMost, leftOut), isMore: leftOut > atMost, unreached, isUnsettled };
   } catch (err) {
     if (err instanceof IndexVersionError) throw err;
-    return { leftOut: atMost, unreached: [], isUnsettled: false };
+    return { leftOut: atMost, isMore: false, unreached: [], isUnsettled: false };
   }
 }
 
@@ -82,12 +92,15 @@ function tell(db: Database.Database, root: string): void {
     return found && { ...found, version: writesElsewhere(db) };
   });
   if (!kept || (kept.toldAt !== null && Math.abs(Date.now() - kept.toldAt) < TELL_AGAIN_MS)) return;
-  const { leftOut, unreached, isUnsettled } = countLeftOut(db, root, kept.folders);
+  const { leftOut, isMore, unreached, isUnsettled } = countLeftOut(db, root, kept.folders);
   const isTold = leftOut > 0 || unreached.length > 0;
   if (!isTold && isUnsettled) return;
-  if (leftOut) console.warn(`${leftOut} ${leftOut === 1 ? "folder was" : "folders were"} left out when the index of ${root} was built: run pa reindex, which names each one and says why`);
+  if (leftOut) {
+    const folders = `${isMore ? "at least " : ""}${leftOut} ${leftOut === 1 ? "folder was" : "folders were"}`;
+    console.warn(printable(`${folders} left out when the index of ${root} was built: run pa reindex, which names each one and says why`));
+  }
   if (unreached.length) {
-    console.warn(`${printable(unreached.join(", "))} in ${root} cannot be reached, as when a disk is not connected: the pages there are not in the list or the search, and their files were not touched; connect the disk, then run pa reindex`);
+    console.warn(printable(`${unreached.join(", ")} in ${root} cannot be reached, as when a disk is not connected: the pages there are not in the list or the search, and their files were not touched; connect the disk, then run pa reindex`));
   }
   unlessWritten(db, kept.version, () => {
     if (isTold) setTold(db);

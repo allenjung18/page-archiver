@@ -1,10 +1,10 @@
-import fs, { chmodSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_FILE } from "./layout.ts";
-import { type Library } from "./library.ts";
+import { openLibrary, type Library } from "./library.ts";
 import { removeLibrary, reopened, seededLibrary } from "./library.testkit.ts";
 
 let tmp: string;
@@ -42,7 +42,7 @@ function whenTheFoldersAreRead(run: () => void): void {
 }
 
 const REASON =
-  "it cannot be reached, as when its disk is not connected: the pages in it are not in the list or the search, and their files were not touched; connect the disk, or repair or remove the link, then run pa reindex again";
+  "it cannot be reached, as when its disk is not connected: the pages in it are not in the list or the search, and their files were not touched; connect the disk and run pa reindex again. If no disk is missing, check where the link leads, or whether the folder above it may be opened";
 
 describe("an index built while a linked folder leads to a disk that is away", () => {
   it.each<[string, () => string, number]>([
@@ -103,15 +103,38 @@ describe("an index built while a linked folder leads to a disk that is away", ()
     expect(warned()[0]).not.toContain("\u001b");
   });
 
+  it("is told of with no control character of the library's own path", () => {
+    onADisk("2026/05").unmount();
+    lib.close();
+    const root = join(tmp, "odd\u001b[2Jroot");
+    renameSync(lib.root, root);
+    mkdirSync(join(root, "2026/03/left-out-aaaaaaaaaaaa"));
+    rmSync(join(root, DB_FILE));
+    lib = openLibrary(root);
+    const named = expect.stringContaining("odd [2Jroot");
+    expect(warned()).toEqual([named, named]);
+  });
+
   it.each([
     ["goes away", false],
     ["comes back", true],
   ])("is reported when the disk %s while the index is built", (_, isAway) => {
-    const { unmount, mount } = onADisk("2026/05");
+    const { link, unmount, mount } = onADisk("2026/05");
     if (isAway) unmount();
     lib.db.exec("DELETE FROM pages");
     whenTheFoldersAreRead(isAway ? mount : unmount);
     expect(lib.reindex()).toEqual({ indexed: 2, skipped: [{ dir: "2026/05", reason: REASON }] });
+    expect(existsSync(link)).toBe(isAway);
+  });
+
+  it.each<[string, (disk: ReturnType<typeof onADisk>) => void, number]>([
+    ["is back with its pages still in the old index", ({ mount }) => mount(), 3],
+    ["is removed", ({ link }) => unlinkSync(link), 2],
+  ])("is not reported when the link %s before the new index is put in", (_, change, indexed) => {
+    const disk = onADisk("2026/05");
+    disk.unmount();
+    whenTheFoldersAreRead(() => change(disk));
+    expect(lib.reindex()).toEqual({ indexed, skipped: [] });
   });
 
   it("is reported for a month folder whose year folder may not be entered", () => {

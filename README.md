@@ -253,12 +253,13 @@ index keeps that number: if the command was stopped before it said so, the next 
 again once a day, counted from the last time it was said or `pa reindex` ran. It can say it sooner when the
 index was locked, could not be written or was written by another command at that moment, so that the time was not kept.
 
-A year, month or page folder can be a link to a folder on another disk. If the index is built while that disk is not connected, by
-`pa reindex` or by a command that has to build it, the pages on the disk are missing from the list and the search; their files are not
-touched. `pa reindex` names each such link and exits 1, and other commands name it on stderr, about once a day. Connect the disk and run
-`pa reindex` to list the pages again. If the disk goes away after the index was built, its pages stay in the list, and the number of
-folders left out is kept until the disk is back. Only a link shows that a disk is away: one mounted right on a year or month folder can
-leave an empty folder there, and an index built then drops its pages with no message.
+A year, month or page folder can be a link to a folder on another disk. If the index is built while that disk is not
+connected, by `pa reindex` or by a command that has to build it, the pages on the disk are missing from the list and the
+search; their files are not touched. `pa reindex` names each such link and exits 1, and other commands name it on stderr,
+about once a day. Connect the disk and run `pa reindex` to list the pages again. Such a link counts as one folder left out,
+however many pages are behind it. If the disk goes away after the index was built, its pages stay in the list, and the number
+of folders left out is kept until the disk is back. Only a link shows that a disk is away: one mounted right on a year or
+month folder can leave an empty folder there, and an index built then drops its pages with no message.
 
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by

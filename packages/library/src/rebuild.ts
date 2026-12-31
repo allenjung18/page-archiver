@@ -6,7 +6,7 @@ import type Database from "better-sqlite3";
 import { clearOnce, warnNotCleared, withBigCache, writesElsewhere } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
-import { unreachedFolders } from "./left-out.ts";
+import { stillUnreached, unreachedFolders } from "./left-out.ts";
 import { copyIndex, createTables, indexEntry, mergeText, removeIndexed } from "./schema.ts";
 import { assertNotNewer, isOutdated } from "./shape.ts";
 
@@ -113,7 +113,7 @@ function lookAgain(db: Database.Database, root: string, scan: Scan): Scan {
       continue;
     }
   }
-  return { entries, skipped, unreached: [...new Set([...scan.unreached, ...unreachedFolders(root)])] };
+  return { entries, skipped, unreached: stillUnreached(root, scan.unreached, new Set(entries.map((e) => e.dir))) };
 }
 
 function catchUp(db: Database.Database, before: readonly FolderEntry[], now: readonly FolderEntry[]): void {
