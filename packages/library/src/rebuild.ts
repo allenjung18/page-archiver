@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { clearOnce, withBigCache } from "./erase.ts";
+import { clearOnce, warnNotCleared, withBigCache } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { copyIndex, createTables, indexEntry, isCurrent, mergeText, removeIndexed } from "./schema.ts";
@@ -33,7 +33,7 @@ export function rebuildIndex(db: Database.Database, root: string): RebuildReport
 
 function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
   const report = buildAndCopy(db, root, isNeeded);
-  clearOnce(db);
+  clearOnce(db, warnNotCleared);
   return report;
 }
 

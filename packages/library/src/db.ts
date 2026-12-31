@@ -75,7 +75,7 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         opened.pragma(`busy_timeout = ${waitMs}`);
         opened.pragma("secure_delete = ON");
         skipped = ensureIndex(opened, root)?.skipped ?? [];
-        withoutWaiting(opened, () => clearOnce(opened));
+        withoutWaiting(opened, () => clearOnce(opened, () => {}));
         opened.pragma(`busy_timeout = ${timeoutMs}`);
         return { db: opened, inode: before, unmarked: idOf(opened) === 0 };
       } catch (err) {

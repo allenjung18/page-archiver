@@ -646,14 +646,15 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   reports some damage with the code of a mistyped query (`SQLITE_ERROR`), so after that code, here
   and on open, a fixed read of the two text tables decides (`hasBrokenText`): only an index of ours with a
   text table that is there, is an FTS5 table and fails that read too is damaged. A
-  current index is opened with no lock (a read-only command never waits for a writer). A rebuild
+  current index is opened with no lock (a read-only command never waits for a writer; one that still has to be cleared, see below, is cleared only if
+  the lock is free). A rebuild
   (`rebuild`) scans the folders and builds the new index in a temporary database of SQLite's own, attached to the same
   connection as `beside`, with no lock on `library.db`, so nobody waits for the long part. (It first takes the write lock
   for a moment, so nothing is built when that lock cannot be had, or when another process has built the index meanwhile.) Then it takes the write lock,
   reads each folder's `meta.json` again and brings the new index up to date (`lookAgain`, `catchUp`): a tag written
   meanwhile is kept, a folder that is gone is dropped, and a page the old index lists that the scan did not see is added.
   Last, in that same transaction, it copies the tables over the old ones (`copyIndex`; each text index by its five
-  underlying tables, so no text is parsed twice). A process killed at any step so leaves the old index, and nothing to
+  underlying tables, so no text is parsed twice). A process killed at any step up to there leaves the old index, and nothing to
   clear up: the temporary file has no name. `library.db` stays the same file: were a new one renamed onto it, a writer that
   waited for the lock of the old file would hold a lock that keeps nobody out. SQLite guards the underlying tables, so
   the copy runs in `unsafeMode`, and nothing may read the new text index before it is whole, since FTS5 remembers what it read.
@@ -663,9 +664,11 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   for the copy): `VACUUM` writes the file anew right after, which clears them and gives their space back. `legacy_alter_table` is on meanwhile, so a view someone added to the file stays as it is.
   What is removed is also overwritten (`erase.ts`): `secure_delete` is on for every connection, and both text indexes have
   FTS5's own `secure-delete`, without which they keep the words of a deleted row and only mark them. `clearOnce` cleans
-  an index that lacks that option (`optimize`, `VACUUM`), then sets it, on `pages_fts` last, so the option there also says that the file is clean. It runs after a rebuild,
+  an index that lacks that option (`optimize`, `VACUUM`), then sets it, so the option also says that the file is clean. These are several transactions, so the option
+  is not set when `data_version` shows that another process wrote in between. It runs after a rebuild,
   on open without waiting for a lock, and before a delete; when the index is busy or the disk is full it is left for the next
-  of these. `emptyLog` empties a write-ahead log after a delete or a tag change. A `VACUUM` at each delete would
+  of these, and a delete or a rebuild warns; a delete that finds the index busy fails there, since it needs the same lock.
+  `emptyLog` empties a write-ahead log after a delete, a tag change and a rebuild, on open and before a save. A `VACUUM` at each delete would
   clear what Review.md 96 names, but keeps every reader out while it writes the whole file.
   Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
   the copy of a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits

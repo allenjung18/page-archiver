@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -85,7 +85,8 @@ it("the words a page had before its row was written again are in no byte of the 
   isSound();
 });
 
-it("a reindex leaves nothing of a page whose folder is gone, and does not grow the index", () => {
+it.each(["delete", "wal"])("a reindex leaves nothing of a page whose folder is gone, and does not grow the index, with journal mode %s", (mode) => {
+  writtenElsewhere(mode);
   const pages = () => lib.db.pragma("page_count", { simple: true });
   rmSync(join(lib.root, page.dir), { recursive: true });
   lib.reindex();
@@ -98,6 +99,17 @@ it("a reindex leaves nothing of a page whose folder is gone, and does not grow t
 it("a page deleted right after a reindex leaves nothing", () => {
   lib.reindex();
   lib.remove(page.id);
+  expect(wordsLeft()).toEqual([]);
+});
+
+it("a delete does not wait for a program that is reading, and the next open clears what it left", () => {
+  writtenElsewhere("wal");
+  others[0]!.exec("BEGIN; SELECT count(*) FROM pages");
+  const start = performance.now();
+  lib.remove(page.id);
+  expect(performance.now() - start).toBeLessThan(3000);
+  others[0]!.exec("COMMIT");
+  lib = reopened(lib);
   expect(wordsLeft()).toEqual([]);
 });
 
@@ -120,6 +132,62 @@ it.each(["delete", "wal"])("opening a library whose index did not erase clears w
   expect(lib.list()).toHaveLength(3);
   expect(lib.search("urchins")).toHaveLength(1);
   isSound();
+});
+
+function onVacuum(during: (vacuum: () => void) => void): void {
+  const { exec } = Database.prototype;
+  vi.spyOn(Database.prototype, "exec").mockImplementation(function (this: Database.Database, sql) {
+    if (sql === "VACUUM") during(() => exec.call(this, sql));
+    else exec.call(this, sql);
+    return this;
+  });
+}
+
+it("what another program deletes while an index is cleared is cleared by the next open", () => {
+  stopErasing(connect());
+  onVacuum((vacuum) => {
+    vacuum();
+    deleteWithoutErasing(others[0]!);
+  });
+  lib = reopened(lib);
+  expect(wordsLeft()).toContain(WORDS.title);
+  vi.restoreAllMocks();
+  lib = reopened(lib);
+  expect(wordsLeft()).toEqual([]);
+});
+
+it.each<[string, () => unknown, string[]]>([
+  ["delete", () => lib.remove(page.id), []],
+  ["reindex", () => lib.reindex(), Object.values(WORDS)],
+])("a %s that has no room to clear the index says so and stands, and the next open clears it", (_, change, left) => {
+  stopErasing(connect());
+  onVacuum(() => {
+    throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  change();
+  expect(warn.mock.calls).toEqual([[expect.stringContaining("(database or disk is full): run pa reindex")]]);
+  expect(wordsLeft()).toContain(WORDS.title);
+  vi.restoreAllMocks();
+  lib = reopened(lib);
+  expect(wordsLeft()).toEqual(left);
+});
+
+it("a delete that finds an uncleared index busy fails after one wait", () => {
+  stopErasing(connect());
+  others.push(holdWriteLockOn(lib));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  lib = reopened(lib, { busyTimeoutMs: 0 });
+  expect(() => lib.remove(page.id)).toThrow("database is locked");
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it("a cut-off delete that the next open settles leaves nothing in a write-ahead log", () => {
+  writtenElsewhere("wal");
+  renameSync(join(lib.root, page.dir), join(lib.root, `.deleted-${page.id}-1`));
+  lib = reopened(lib);
+  expect(lib.list()).toHaveLength(3);
+  expect(wordsLeft()).toEqual([]);
 });
 
 it("damage that is found while an index is cleared sets it aside, and the pages are listed again", () => {

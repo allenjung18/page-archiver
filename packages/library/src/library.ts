@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { ARCHIVE_FILE, capture, importHtml, normalizeTags, readSavedHeader, writeCapture, type Archive, type CaptureOptions } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { openIndex, rebuildIndex, type Index, type RebuildReport } from "./db.ts";
-import { withoutWaiting } from "./erase.ts";
+import { emptyLog, withoutWaiting } from "./erase.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
@@ -78,6 +78,7 @@ function settleAll(db: Database.Database, root: string): void {
   settleDeletes(db, root);
   settleSaves(db, root);
   settleTags(db, root);
+  emptyLog(db);
 }
 
 function beginFrom(db: Database.Database, url: string, at: string): Pick<Carried, "had" | "from"> {
@@ -106,6 +107,7 @@ function reindexAll(db: Database.Database, root: string): RebuildReport {
   const scanned = rebuildIndex(db, root).skipped;
   const saves = settleSaves(db, root);
   const tags = settleTags(db, root);
+  emptyLog(db);
   const skipped = stillSkipped(db, root, scanned).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
   const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
   return { indexed, skipped: [...deletes, ...saves, ...tags, ...skipped] };

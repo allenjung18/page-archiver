@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { firstLine } from "./errors.ts";
 import { isLost, TEXT_INDEX, TEXT_INDEXES } from "./index-file.ts";
 import { mergeText } from "./schema.ts";
 
@@ -33,14 +34,28 @@ export function emptyLog(db: Database.Database): void {
   }
 }
 
-export function clearOnce(db: Database.Database): void {
-  try {
-    if (db.prepare(`SELECT v FROM main.${TEXT_INDEX}_config WHERE k = 'secure-delete'`).pluck().get() === ERASES) return;
-    mergeText(db, "main", "optimize");
-    withBigCache(db, () => db.exec("VACUUM"));
+const writesElsewhere = (db: Database.Database): unknown => db.pragma("main.data_version", { simple: true });
+
+function clear(db: Database.Database): void {
+  const before = writesElsewhere(db);
+  mergeText(db, "main", "optimize");
+  withBigCache(db, () => db.exec("VACUUM"));
+  const markClean = db.transaction(() => {
+    if (writesElsewhere(db) !== before) return;
     for (const index of TEXT_INDEXES) db.exec(`INSERT INTO main.${index} (${index}, rank) VALUES ('secure-delete', ${ERASES})`);
-    emptyLog(db);
+  });
+  markClean.immediate();
+}
+
+export function clearOnce(db: Database.Database, onFailure: (err: unknown) => void): void {
+  try {
+    if (db.prepare(`SELECT v FROM main.${TEXT_INDEX}_config WHERE k = 'secure-delete'`).pluck().get() !== ERASES) clear(db);
   } catch (err) {
     if (isLost(err)) throw err;
+    onFailure(err);
   }
+}
+
+export function warnNotCleared(err: unknown): void {
+  console.warn(`the index can still hold text of deleted pages (${firstLine(err)}): run pa reindex when the disk has room and nothing else uses the library`);
 }
