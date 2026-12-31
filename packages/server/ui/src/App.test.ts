@@ -123,6 +123,16 @@ test("a version that could not be loaded leaves no error on the next one that is
   expect(box.querySelector(".viewer")!.textContent).not.toContain("no luck");
 });
 
+test("while another version loads the page says so, and the way back is open", async () => {
+  await recaptureWith(async () => {});
+  held("GET /api/pages/kelp-v1");
+  await press("v1");
+  expect(box.querySelector('.viewer [role="status"]')!.textContent).toBe("Loading…");
+  expect(["v1", "v2"].map((name) => button(name)!.disabled)).toEqual([true, false]);
+  await press("v2");
+  expect(box.querySelector('.viewer [role="status"]')!.textContent).toBe("");
+});
+
 test("the first load of the new version's copy is not taken for a clicked link", async () => {
   const loaded = () => act(async () => void box.querySelector("iframe")!.dispatchEvent(new Event("load")));
   await loaded();

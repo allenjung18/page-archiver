@@ -142,7 +142,7 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
             <p className="versions">
               Versions:{" "}
               {versions.map((v) => (
-                <button key={v.id} type="button" className="link" disabled={v.id === page.id} onClick={() => onOpen(v.id, jobKey(page))}>
+                <button key={v.id} type="button" className="link" disabled={v.id === id} onClick={() => onOpen(v.id, jobKey(page))}>
                   v{v.version} ({day(v.capturedAt)})
                 </button>
               ))}
@@ -163,7 +163,7 @@ export function Viewer({ id, generation, view, jobs, onView, onOpen, onRetry, on
           </button>
           <DeleteButton key={page.id} disabled={locked} onDelete={() => onJob(page, "Deleting…", remove)} />
           <span className="busy" role="status">
-            {busy}
+            {page.id === id ? busy : "Loading…"}
           </span>
         </div>
         <div className="tag-editor">
