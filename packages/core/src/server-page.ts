@@ -1,7 +1,7 @@
 import { readingsOf } from "./bytes.ts";
 import { allElements, getAttr, parseDocument, textOf, type Document } from "./dom.ts";
-import { unescapeCss } from "./inline/css-scan.ts";
-import { FRAME_ATTRIBUTES, parseBoundedWithFrames } from "./nesting.ts";
+import { imageSetStrings, unescapeCss, urlTokens } from "./inline/css-scan.ts";
+import { FRAME_ATTRIBUTES, type Nesting } from "./nesting.ts";
 import { RefusedUrlError, SERVER_PAGE } from "./page-url.ts";
 
 const WRITE_TOKEN = /^[0-9a-f]{32,}$/;
@@ -10,6 +10,15 @@ const HOLDS_NAMES = /<meta[\s/]|srcdoc/i;
 const AMPERSAND = /amp;|#0*38(?!\d);?|#x0*26(?![0-9a-f]);?/gi;
 const DATA = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:/i;
 const MAY_DECODE_TO_DATA = /d[\t\n\r]*a[\t\n\r]*t[\t\n\r]*a[\t\n\r]*:|srcdoc|&(?:#0*(?:9|10|13|58|65|68|84|97|100|116)(?!\d)|#x0*(?:[9ad]|3a|[46][14]|[57]4)(?![0-9a-f])|colon;|tab;|newline;)/i;
+
+const BASE64_TYPE = /;\s*base64\s*,/i;
+const mayBeJapanese = (text: string) => text.includes("\x1b") || /%1b/i.test(text);
+const ADDRESS_LEVELS = 5;
+
+interface Search {
+  nesting: Nesting;
+  read: Map<string, number>;
+}
 
 function hasTokenMeta(doc: Document): boolean {
   return allElements(doc).some((el) => el.tagName === "meta" && getAttr(el, "name") === NAME && WRITE_TOKEN.test(getAttr(el, "content") ?? ""));
@@ -35,11 +44,16 @@ function namesToken(markup: string, rounds = 5): boolean {
   return decoded !== markup && namesToken(decoded, rounds - 1);
 }
 
-function markupHolds(markup: string): boolean {
-  return HOLDS_NAMES.test(markup) && namesToken(markup.replace(AMPERSAND, "")) && holdsServerPage(parseBoundedWithFrames(markup), false);
+const mayHoldMeta = (markup: string) => HOLDS_NAMES.test(markup) && namesToken(markup.replace(AMPERSAND, ""));
+
+function markupHolds(markup: string, search: Search, levels: number): boolean {
+  if (!mayHoldMeta(markup) && !(levels && markup.includes("%") && mayHoldMeta(percentDecoded(markup)))) return false;
+  if ((search.read.get(markup) ?? -1) >= levels) return false;
+  search.read.set(markup, levels);
+  return holdsServerPage(search.nesting.parseWithFrames(markup), search, levels);
 }
 
-function bodyHolds(type: string, body: string, read: Set<string>, rounds: number): boolean {
+function bodyHolds(type: string, body: string, search: Search, levels: number, read: Set<string>, rounds: number): boolean {
   const inBase64 = /;\s*base64\s*,$/i.test(type);
   const bytes = inBase64 ? atob(base64Run(body)) : body;
   const left = inBase64 ? 5 : rounds - 1;
@@ -47,45 +61,73 @@ function bodyHolds(type: string, body: string, read: Set<string>, rounds: number
   if (read.has(seen)) return false;
   read.add(seen);
   const pages = readingsOf(bytes).filter((page) => inBase64 || page !== bytes);
-  return pages.some((page) => markupHolds(page) || dataUriHolds(page, read, MAY_DECODE_TO_DATA, left));
+  return pages.some((page) => markupHolds(page, search, levels) || dataUriHolds(page, search, levels, read, MAY_DECODE_TO_DATA, left));
 }
 
-function dataUrisIn(text: string): { type: string; start: number }[] {
+function dataUrisIn(text: string): { type: string; body: string }[] {
   const starts = [...text.matchAll(/data:/gi)].map((scheme) => scheme.index);
-  return starts.flatMap((start, i) => {
-    const type = /^[^,<>]*,/.exec(text.slice(start, starts[i + 1]))?.[0];
-    return type ? [{ type, start }] : [];
-  });
+  const uris: { type: string; body: string }[] = [];
+  let end: number | undefined;
+  for (let i = starts.length - 1; i >= 0; i--) {
+    const start = starts[i]!;
+    const piece = text.slice(start, starts[i + 1]);
+    const plain = piece.indexOf(",") + 1;
+    if (!plain) continue;
+    const isAddress = !/[<>]/.test(piece.slice(0, plain));
+    uris.push({ type: piece.slice(0, plain), body: isAddress ? text.slice(start + plain, end) : piece.slice(plain) });
+    if (isAddress) end = start;
+    const inBase64 = BASE64_TYPE.exec(piece);
+    const encoded = inBase64 ? inBase64.index + inBase64[0].length : plain;
+    if (encoded > plain) uris.push({ type: piece.slice(0, encoded), body: piece.slice(encoded) });
+  }
+  return uris;
 }
 
-function dataUriHolds(written: string, read = new Set<string>(), start = DATA, rounds = 5): boolean {
+function dataUriHolds(written: string, search: Search, levels: number, read = new Set<string>(), start = DATA, rounds = 5): boolean {
   if (rounds === 0 || !start.test(written)) return false;
   const text = percentDecoded(written.replace(/[\t\n\r]/g, ""));
-  const uris = dataUrisIn(text);
-  const holds = uris.some((uri, i) => {
-    const body = text.slice(uri.start + uri.type.length, uris[i + 1]?.start);
-    return markupHolds(body) || bodyHolds(uri.type, body, read, rounds);
-  });
+  const holds = dataUrisIn(text).some(({ type, body }) => markupHolds(body, search, 0) || bodyHolds(type, body, search, levels, read, rounds));
   if (holds || rounds === 1) return holds;
   const isPage = start === MAY_DECODE_TO_DATA && rounds === 5 && written.includes("&");
   const decoded = referencesDecoded(isPage ? written : text);
-  return (decoded !== text || /[\t\n\r]/.test(text)) && dataUriHolds(decoded, read, start, rounds - 1);
+  return (decoded !== text || /[\t\n\r]/.test(text)) && dataUriHolds(decoded, search, levels, read, start, rounds - 1);
 }
 
-const cssHolds = (text: string) => dataUriHolds(text) || (text.includes("\\") && dataUriHolds(unescapeCss(text)));
+function addressHolds(written: string, search: Search, levels: number): boolean {
+  const address = written.replace(/^[\0- ]+|[\t\n\r]/g, "");
+  const type = /^data:[^,]*,/i.exec(address)?.[0];
+  if (!type) return false;
+  const body = percentDecoded(address.slice(type.length), 1);
+  return markupHolds(body, search, levels) || bodyHolds(type, body, search, levels, new Set(), ADDRESS_LEVELS);
+}
 
-function frameHolds(doc: Document, dataUris: boolean): boolean {
+function wholeAddressHolds(text: string, search: Search, levels: number): boolean {
+  if (!mayBeJapanese(text) && !namesToken(percentDecoded(text).replace(AMPERSAND, ""))) return false;
+  const inCss = [...urlTokens(text), ...imageSetStrings(text)].map((ref) => unescapeCss(ref.raw));
+  return [text, ...text.split(/\s+/), ...inCss].some((address) => addressHolds(address, search, levels));
+}
+
+function textHolds(text: string, search: Search, levels: number): boolean {
+  const unescaped = unescapeCss(text);
+  if (DATA.test(unescaped) && wholeAddressHolds(text, search, levels - 1)) return true;
+  if (dataUriHolds(text, search, levels - 1)) return true;
+  return unescaped !== text && dataUriHolds(unescaped, search, levels - 1);
+}
+
+function frameHolds(doc: Document, search?: Search, levels = 0): boolean {
   return allElements(doc).some((el) =>
     FRAME_ATTRIBUTES.some((name) => {
       const markup = getAttr(el, name);
-      return markup !== null && holdsServerPage(parseDocument(markup), dataUris);
+      return markup !== null && holdsServerPage(parseDocument(markup), search, levels);
     }),
   );
 }
 
-function holdsServerPage(doc: Document, dataUris = true): boolean {
-  if (hasTokenMeta(doc) || frameHolds(doc, dataUris)) return true;
-  return dataUris && allElements(doc).some((el) => el.attrs.some((a) => !FRAME_ATTRIBUTES.includes(a.name) && cssHolds(a.value)) || (el.tagName === "style" && cssHolds(textOf(el))));
+function holdsServerPage(doc: Document, search?: Search, levels = 0): boolean {
+  if (hasTokenMeta(doc) || frameHolds(doc, search, levels)) return true;
+  if (!search || !levels) return false;
+  const holds = (text: string) => textHolds(text, search, levels);
+  return allElements(doc).some((el) => el.attrs.some((a) => !FRAME_ATTRIBUTES.includes(a.name) && holds(a.value)) || (el.tagName === "style" && holds(textOf(el))));
 }
 
 function refuse(where: string): never {
@@ -93,13 +135,13 @@ function refuse(where: string): never {
 }
 
 export function showsServerPage(doc: Document): boolean {
-  return hasTokenMeta(doc) || frameHolds(doc, false);
+  return holdsServerPage(doc);
 }
 
 export function refuseServerPage(doc: Document, topFrame: boolean): void {
   if (showsServerPage(doc)) refuse(topFrame && hasTokenMeta(doc) ? "the page ends on" : "the page holds");
 }
 
-export function refuseServerFile(doc: Document): void {
-  if (holdsServerPage(doc)) refuse("the file holds");
+export function refuseServerFile(doc: Document, nesting: Nesting): void {
+  if (holdsServerPage(doc, { nesting, read: new Map() }, ADDRESS_LEVELS)) refuse("the file holds");
 }

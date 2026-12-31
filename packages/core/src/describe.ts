@@ -3,6 +3,7 @@ import type { Archive } from "./capture.ts";
 import { elementsOfTree, getAttr, isElement, isHtml, textOf, type Document } from "./dom.ts";
 import { extractReader, renderReader, type ReaderPageInfo } from "./extras/reader.ts";
 import { normalizeTags, type PageMeta } from "./meta.ts";
+import { tooDeepForReader } from "./nesting.ts";
 
 export function documentLang(doc: Document): string | null {
   const html = doc.childNodes.find((n) => isElement(n) && n.tagName === "html");
@@ -15,7 +16,12 @@ export function documentTitle(doc: Document): string {
   return title ? textOf(title) : "";
 }
 
-export function makeReader(html: string, readAt: string, info: ReaderPageInfo, warn: (m: string) => void, base = readAt): Archive["reader"] {
+export function makeReader({ doc, html }: Pick<PageFacts, "doc" | "html">, readAt: string, info: ReaderPageInfo, warn: (m: string) => void, base = readAt): Archive["reader"] {
+  const tooDeep = tooDeepForReader(doc);
+  if (tooDeep) {
+    warn(tooDeep);
+    return undefined;
+  }
   const view = extractReader(html, readAt, base);
   if (view) return { view, html: renderReader(view, info) };
   warn("no reader copy: no article found in the page");

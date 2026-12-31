@@ -7,6 +7,7 @@ import { createFontFilter } from "./inline/fonts.ts";
 import { inlineDocument } from "./inline/html.ts";
 import { setRemoteAside } from "./inline/remote.ts";
 import { matchTopLayer } from "./inline/top-layer.ts";
+import { boundNesting, type Nesting } from "./nesting.ts";
 import type { Resolver } from "./resources.ts";
 import { sanitizeUntilStable, type SanitizeReport } from "./sanitize.ts";
 import { SET_ASIDE_SRCDOC, withoutSecretValues } from "./set-aside.ts";
@@ -20,12 +21,14 @@ export interface BuildContext {
   fetched?: ((url: string) => boolean) | undefined;
   requested?: ((url: string) => boolean) | undefined;
   warn: (message: string) => void;
+  nesting?: Nesting | undefined;
   built: { removed: SanitizeReport; frames: number; fontFacesDropped: number };
 }
 
 export async function buildFrame(capture: FrameCapture, ctx: BuildContext): Promise<Document> {
   const { snap } = capture;
   for (const w of snap.warnings ?? []) ctx.warn(capture.depth ? `frame ${frameName(capture.url)}: ${w}` : w);
+  (ctx.nesting ??= boundNesting("page")).parseWithFrames(snap.html, capture.depth);
   const { doc, removed } = sanitizeUntilStable(snap.html);
   refuseServerPage(doc, capture.depth === 0);
   ctx.built.removed.elements += removed.elements;

@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { assemble } from "./assemble.ts";
 import { FRAME_ATTRIBUTE, type FrameCapture } from "./frames.ts";
+import { RefusedUrlError } from "./page-url.ts";
 import type { Resolver } from "./resources.ts";
 
 vi.mock("./inline/html.ts", async (original) => ({ ...(await original<typeof import("./inline/html.ts")>()), inlineDocument: async () => {} }));
@@ -49,6 +50,26 @@ it.each([
   ["another element", `<p name="pa-token" content="${TOKEN}">`],
 ])("saves a page whose pa-token meta is not the server's: %s", async (_, html) => {
   await expect(assembled(html)).resolves.toBeDefined();
+});
+
+const divs = (levels: number) => `<!doctype html><title>T</title>${"<div>".repeat(levels)}x`;
+const inFrame = (html: string) => `<iframe srcdoc="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`;
+const inFrames = (html: string, frames: number): string => (frames ? inFrame(inFrames(html, frames - 1)) : html);
+
+it.each([
+  ["with more than 2,000 levels", divs(1999), undefined, "more than 2000 elements one inside the other"],
+  ["with 100,000 levels", divs(100_000), undefined, "more than 2000 elements one inside the other"],
+  ["with a frame of more than 2,000 levels", `<iframe ${FRAME_ATTRIBUTE}="f1"></iframe>`, divs(1999), "more than 2000 elements one inside the other"],
+  ["with a frame of more than 2,000 levels that it did not load", inFrame(divs(1999)), undefined, "more than 2000 elements one inside the other"],
+  ["with 21 frames, one of them loaded", `<iframe ${FRAME_ATTRIBUTE}="f1"></iframe>`, inFrames("x", 20), "more than 20 frames one inside the other"],
+  ["with 60 deep frames", inFrame(divs(1900)).repeat(60), undefined, "too many elements more than 100 levels deep"],
+  ["that shares 14 deep frames with a frame in it", `${inFrame(divs(1900)).repeat(7)}<iframe ${FRAME_ATTRIBUTE}="f1"></iframe>`, inFrame(divs(1900)).repeat(7), "too many elements more than 100 levels deep"],
+])("refuses a page %s", async (_, html, child, what) => {
+  await expect(assembled(html, child)).rejects.toThrow(new RefusedUrlError(`the page holds ${what}: it is not saved`));
+});
+
+it("saves a page of 2,000 levels", async () => {
+  expect((await assembled(divs(1998))).html).toContain("<div>".repeat(1998));
 });
 
 it("leaves what a data: frame holds out of the frame's own warnings", async () => {

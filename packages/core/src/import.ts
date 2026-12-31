@@ -2,13 +2,13 @@ import { LAZY_SRC_ATTRIBUTES } from "@page-archiver/serializer";
 import { TOOL_VERSION } from "./archive.ts";
 import type { Archive } from "./capture.ts";
 import { describePage, documentTitle, makeReader } from "./describe.ts";
-import { isDeeperThan, parseDocument, rewriteText, serializeDocument, type Document } from "./dom.ts";
+import { parseDocument, rewriteText, serializeDocument, type Document } from "./dom.ts";
 import { resolveByOwnBase } from "./file-base.ts";
 import type { ReaderPageInfo } from "./extras/reader.ts";
 import { UNFETCHED_ATTRIBUTE_PREFIX } from "./inline/links.ts";
 import { finishArchive } from "./finish.ts";
 import { newPageId } from "./meta.ts";
-import { BROWSER_LEVELS, FRAME_ATTRIBUTES } from "./nesting.ts";
+import { boundNesting, FRAME_ATTRIBUTES } from "./nesting.ts";
 import { dropCredentials, dropCssCredentials, dropLinkCredentials, dropSrcsetCredentials, dropTextCredentials, hasCredentials, hostOf, pageUrl, RefusedUrlError } from "./page-url.ts";
 import { sanitizeUntilStable, UnsettledHtmlError, URL_ATTRIBUTES, type ScriptReport } from "./sanitize.ts";
 import { refuseServerFile } from "./server-page.ts";
@@ -100,12 +100,8 @@ function importNotes(header: SavedHeader | null, kept: readonly string[], remove
 }
 
 function readerCopy(doc: Document, html: string, info: ReaderPageInfo, base: string | null, warnings: string[]): Archive["reader"] {
-  if (isDeeperThan(doc, BROWSER_LEVELS)) {
-    warnings.push(`no reader copy: the page has more than ${BROWSER_LEVELS} elements one inside the other`);
-    return undefined;
-  }
   try {
-    return makeReader(html, info.url, info, (m) => warnings.push(m), base ?? info.url);
+    return makeReader({ doc, html }, info.url, info, (m) => warnings.push(m), base ?? info.url);
   } catch (err) {
     if (!(err instanceof UnsettledHtmlError)) throw err;
     warnings.push(`no reader copy: ${err.message}`);
@@ -138,10 +134,11 @@ export function importHtml(html: string, opts: ImportOptions = {}): Archive {
     );
     return page;
   };
-  const { html: resolved, base } = resolveByOwnBase(html, { url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) });
+  const nesting = boundNesting("file");
+  const { html: resolved, base } = resolveByOwnBase(html, { nesting, url: parsed.href, clean: (link) => dropLinkCredentials(clean(link), parsed.href, hosts) });
   let secrets = 0;
   const { doc: settled, removed, scripts } = sanitizeUntilStable(resolved, secretCleaner(() => secrets++));
-  refuseServerFile(settled);
+  refuseServerFile(settled, nesting);
   const cleaned = cleanDocument(settled);
   const canonical = canonicalUrl(cleaned);
   const { stamped, warnings } = importNotes(header, header?.warnings.map(clean) ?? [], { ...scripts, secrets }, opts.source);

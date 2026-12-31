@@ -224,7 +224,7 @@ async function buildArchive({ recorder, warnings }: Loaded, requests: PageReques
   return { ...assembled, resolved: resolver.stats };
 }
 
-async function makeExtras(page: Page, samePage: SamePage, bundle: string, html: string, snap: Snapshot, { sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Copies> {
+async function makeExtras(page: Page, samePage: SamePage, bundle: string, built: Built, snap: Snapshot, { sourceUrl, capturedAt }: Taken, opts: CaptureOptions): Promise<Copies> {
   const extras = resolveExtras(opts);
   const copies: Copies = { warnings: [] };
   const warn = (m: string) => copies.warnings.push(m);
@@ -235,7 +235,7 @@ async function makeExtras(page: Page, samePage: SamePage, bundle: string, html: 
   refuseEnd(page.url(), opts.server);
   if (extras.pdf && opts.headed) warn("no PDF: Chromium prints PDFs only when headless");
   if (extras.reader) {
-    const reader = await attempt("reader copy", warn, async () => makeReader(html, snap.url || sourceUrl, { url: sourceUrl, capturedAt }, warn));
+    const reader = await attempt("reader copy", warn, async () => makeReader(built, snap.url || sourceUrl, { url: sourceUrl, capturedAt }, warn));
     if (reader) copies.reader = reader;
   }
   if (mhtml !== undefined) copies.mhtml = mhtml;
@@ -273,7 +273,7 @@ export async function capture(url: string, opts: CaptureOptions = {}, pageDeadli
       return { taken, ...snapped, built: await buildArchive(loaded, requests, snapped, taken, opts) };
     };
     const { taken, tree, samePage, frames, built } = await whileAnswering(page.mainFrame(), readPage, pageDeadlineMs);
-    const copies = await makeExtras(page, samePage, bundle, built.html, tree.snap, taken, opts);
+    const copies = await makeExtras(page, samePage, bundle, built, tree.snap, taken, opts);
     await refuseMoved(page, copies, built.warnings, output, opts);
     const pictures = [copies.mhtml && "MHTML copy", copies.png && "screenshot", copies.pdf && "PDF"].filter(Boolean);
     if (pictures.length) {

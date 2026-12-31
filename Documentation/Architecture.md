@@ -564,7 +564,9 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 A file that holds a page of the library server is refused before anything is written: `refuseServerFile` (`server-page.ts`) looks
 at the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, and decodes each `data:` URI in their
 attributes and stylesheets, and one inside that, also when its quotes are written as character references
-(`&quot;`), up to four deep. In a page in base64 the `data:` of a link and the name of the token's `<meta>` may be
+(`&quot;`), up to four deep. Text is searched for `data:` anywhere (`dataUrisIn`). An attribute, a word of one, a `url()` and a string
+of an `image-set()` that start with `data:` are also read whole, as a browser reads them (`addressHolds`): the type runs to
+the first comma, also with `<` or `>` in it, and a later "data:" in the page's own text ends nothing. In a page in base64 the `data:` of a link and the name of the token's `<meta>` may be
 written with references too (`data&colon;`, `pa&#45;token`). The references in its bytes are decoded only when the bytes
 hold `srcdoc`, `<meta` (`HOLDS_NAMES`), `data:` or a reference that writes a character of `data:`, a tab or a line break
 (`MAY_DECODE_TO_DATA`), which the bytes of an image seldom do. References are decoded before tabs and line breaks are
@@ -576,10 +578,14 @@ document in a frame or an `<object>` is gone by then: the
 sanitizer has taken it out.
 
 A page with more than 2,000 elements one inside the other, or more than 20 frames, is refused too, by the first parse of
-it (`parseBounded`, `nesting.ts`), before anything is written: parse5's serializer calls itself for each level and
-runs out of stack near 6,000. A browser's HTML parser nests no more than 513;
+it (`boundNesting`, `nesting.ts`), before anything is written: parse5's serializer calls itself for each level and
+in a new process runs out of stack between 2,000 and 2,500. A captured page has the same limits (`buildFrame`). A browser's HTML parser nests no more than 513;
 only a page that a script built deeper can reach the limit. The limits
-hold in each frame and template, and in a `data:` page that names the token. Above 513 the page gets no reader copy, with a warning:
+hold in each frame and template, and in a `data:` page that names the token. All of these share one more limit, since
+parse5 looks through the open elements for each new one: each element counts the levels it stands below the
+first 100, and a file is refused when they add up to more than 20,000,000 (`MAX_LEVELS_IN_ALL`). That is
+12 frames of 1,900 levels, or some 48,000 elements at the bottom of a page of 513, and a few seconds of work.
+Above 513 the page gets no reader copy, with a warning (`tooDeepForReader`, asked by `makeReader`):
 Readability's time grows faster than the square of the depth.
 
 `dropLinkCredentials` (`page-url.ts`) reads a URL attribute, and `data-href`, `data-url` and each of `LAZY_SRC_ATTRIBUTES`, as a browser does,

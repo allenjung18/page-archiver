@@ -9,6 +9,8 @@ const framed = (html: string, frames: number, name = "srcdoc"): string => (frame
 const inBase64 = (html: string) => `<a href="data:text/html;base64,${Buffer.from(html).toString("base64")}">x</a>`;
 const load = (html: string, reader = false) => importHtml(html, { url: "https://made.test/p", reader });
 const ELEMENTS = /^the file holds a page with more than 2000 elements one inside the other: it is not saved$/;
+const IN_ALL = /^the file holds too many elements more than 100 levels deep: it is not saved$/;
+const side = (count: number, html: string) => `<!doctype html><title>T</title>${framed(html, 1).repeat(count)}`;
 const FRAMES = /^the file holds more than 20 frames one inside the other: it is not saved$/;
 
 it.each([
@@ -23,6 +25,10 @@ it.each([
   ["a page in base64 that names the token", inBase64(`<meta name="pa-token">${deep(50_000)}`), ELEMENTS],
   ["21 frames", framed("x", 21), FRAMES],
   ["21 frames in a page in base64 that names the token", inBase64(framed("pa-token", 21)), FRAMES],
+  ["60 deep frames side by side", side(60, deep(1900)), IN_ALL],
+  ["60 deep templates side by side", `<!doctype html><title>T</title>${`<template>${"<div>".repeat(1900)}</template>`.repeat(60)}`, IN_ALL],
+  ["many elements side by side in a deep page", deep(1900) + "<p>a</p>".repeat(100_000), IN_ALL],
+  ["200 deep pages in base64 that name the token", Array.from({ length: 200 }, (_, i) => inBase64(`<meta name="pa-token" content="${i}">${deep(1900)}`)).join(""), IN_ALL],
 ])("refuses %s, at once", (_, html, message) => {
   const start = performance.now();
   expect(() => load(html, true)).toThrow(expect.objectContaining({ constructor: RefusedUrlError, message: expect.stringMatching(message) }));
@@ -32,6 +38,12 @@ it.each([
 it.each([
   ["2,000 levels", deep(1998), "<div>".repeat(1998)],
   ["20 frames, the last of them 2,000 levels deep", framed(deep(1998), 20), "<iframe"],
+  ["500 frames side by side, each 90 levels deep", side(500, deep(88)), "<iframe"],
+  ["10 pages in links that name the token, each 1,900 levels deep", Array.from({ length: 10 }, (_, i) => `<a href="data:text/html,${attr(`<meta name="pa-token" content="${i}">${deep(1900)}`)}">x</a>`).join(""), "data:text"],
+  ["220,000 paragraphs, 99 levels deep", deep(95) + `<section>${"<p>a</p>".repeat(1000)}</section>`.repeat(220), "<p>a</p>"],
+  ["10 pages in base64 that name the token, each 1,900 levels deep", Array.from({ length: 10 }, (_, i) => inBase64(`<meta name="pa-token" content="${i}">${deep(1900)}`)).join(""), "base64"],
+  ["10 frames side by side, each 1,900 levels deep", side(10, deep(1900)), "<iframe"],
+  ["20,000 paragraphs as deep as a browser nests them", deep(505) + "<p>a</p>".repeat(20_000), "<p>a</p>"],
 ])("imports a page of %s", (_, html, kept) => {
   expect(load(html).html).toContain(kept);
 });

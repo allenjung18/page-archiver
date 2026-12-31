@@ -1,6 +1,6 @@
 import { allElements, elementsOfTree, getAttr, isHtml, renameElement, serializeDocument, setAttr, tokens, type Document, type Element } from "./dom.ts";
 import { absoluteLink, makeLinksAbsolute } from "./inline/links.ts";
-import { FRAME_ATTRIBUTES, parseBounded } from "./nesting.ts";
+import { FRAME_ATTRIBUTES, type Nesting } from "./nesting.ts";
 
 const LOADED_REL = /^stylesheet$|icon/;
 
@@ -12,6 +12,7 @@ function namesThePage(link: Element): boolean {
 interface Page {
   url: string;
   clean: (link: string) => string;
+  nesting: Nesting;
 }
 
 function ownBase(doc: Document, documentUrl: string, page: Page): string | null {
@@ -39,7 +40,7 @@ function resolveLinks(doc: Document, page: Page, outerBase: string | null, frame
     for (const name of FRAME_ATTRIBUTES) {
       const source = getAttr(el, name);
       if (source === null) continue;
-      const frame = parseBounded(source, frames + 1);
+      const frame = page.nesting.parse(source, frames + 1);
       if (!resolveLinks(frame, page, base, frames + 1).resolved) continue;
       setAttr(el, name, serializeDocument(frame));
       resolved = true;
@@ -50,7 +51,7 @@ function resolveLinks(doc: Document, page: Page, outerBase: string | null, frame
 }
 
 export function resolveByOwnBase(html: string, page: Page): { html: string; base: string | null } {
-  const doc = parseBounded(html);
+  const doc = page.nesting.parse(html);
   const { base, resolved } = resolveLinks(doc, page, null);
   return { html: resolved ? serializeDocument(doc) : html, base };
 }

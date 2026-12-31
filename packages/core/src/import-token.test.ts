@@ -20,6 +20,10 @@ const escaped = (bytes: Buffer) => bytes.toString("hex").replace(/../g, "%$&");
 const JAPANESE = SERVER_PAGE.replace("pa-token", "pa-\u001b(Btoken");
 const JAPANESE_LINK = `\u001b(B${linked(SERVER_PAGE, 1).replace("data:", "data&colon;")} `;
 const behind = (text: string, times: number): string => (times ? behind(attr(text), times - 1) : text);
+const typed = (parameter: string, html: string) => page(`<a href="data:text/html;${attr(`${parameter},${html}`)}">x</a>`);
+const SAYS_DATA = `<h1>Our data:</h1>${SERVER_PAGE}<p>Hello, world</p>`;
+const LINK_IN_LINK = attr(`data:text/html,<a href="${attr(`data:text/html;x=<,${SERVER_PAGE.replace("<meta ", '<meta title="data:<b>,a" ')}`)}">x</a>`);
+const TAG_SAYS_DATA = SERVER_PAGE.replace("<meta ", '<meta title="data:,a" ');
 const load = (html: string) => importHtml(html, { url: "https://made.test/p", reader: false });
 
 it.each([
@@ -86,6 +90,24 @@ it.each([
   ["in a link with a line break and a tab in its scheme", page(`<a href="d\na\tta:text/html,${encoded(SERVER_PAGE)}">x</a>`)],
   ["in a link of a link, cut by an encoded line break", page(`<a href="data:text/html,${encoded(`<a href='da\nta:text/html,${encoded(SERVER_PAGE)}'>x</a>`)}">x</a>`)],
   ...["&#38;", "&#x26;", "&#038;", "&#X026;", "&#38"].map((and) => [`in a frame seven frames deep in a link in base64, with each & written ${and}`, inBase64(framed(SERVER_PAGE.replace("pa-token", "pa&#45;token"), 7, and))]),
+  ["in a link in base64 with < and > in its type", inBytes(Buffer.from(SERVER_PAGE), ';x="<b>"')],
+  ["in a link in base64 with an encoded comma in its type", page(`<a href="data:text/html;x=%2C;base64,${base64(SERVER_PAGE)}">x</a>`)],
+  ["in a link with < in its type", typed('x="<"', SERVER_PAGE)],
+  ["in a link with < in its type, whose page says data: in its text", typed('x="<"', SAYS_DATA)],
+  ["in a link whose page says data: inside the tag of the token", typed("x=y", TAG_SAYS_DATA)],
+  ["in a link after white space, whose page says data: inside the tag of the token", typed("x=y", TAG_SAYS_DATA).replace('"data:', '" \n data:')],
+  ["in a link in base64 with > in its type, in a page in base64", inBase64(inBytes(Buffer.from(SERVER_PAGE), ';x=">"'))],
+  ["in a link with < in its type, whose page says data: in its text, in a page in base64", inBase64(typed('x="<"', SAYS_DATA))],
+  ["in an encoded link with < in its type, whose page says data: in its text, in a page in base64", inBase64(page(`<a href="data:text/html;x=<,${encoded(SAYS_DATA)}">x</a>`))],
+  ["in a link whose page says data: inside the tag of the token, in a page in a Japanese charset", typed("x=y", TAG_SAYS_DATA.replace("pa-token", "pa-\u001b(Btoken"))],
+  ["in a url() whose page says data: inside the tag of the token", page(`<style>p{b:url("/a.png");c:url("data:text/html;x=<,${encoded(TAG_SAYS_DATA)}")}</style>`)],
+  ["in an image-set() whose page says data: inside the tag of the token", page(`<style>p{b:image-set("data:text/html,${encoded(TAG_SAYS_DATA)}" 1x)}</style>`)],
+  ["in a url() with CSS escapes whose page says data: inside the tag of the token", page(`<style>p{b:url("\\64 ata:text/html,${encoded(TAG_SAYS_DATA)}")}</style>`)],
+  ["in a link in a text, whose page says data:<b>, inside the tag of the token", page(`<p title="see ${attr(`data:text/html,${SERVER_PAGE.replace("<meta ", '<meta title="data:<b>,a" ')}`)}">x</p>`)],
+  ["in a link whose page has a quote encoded twice inside the tag of the token", typed("x=y", SERVER_PAGE.replace("<meta ", '<meta title="a%2522>" '))],
+  ["in a CSS string with CSS escapes", page(`<style>p{--x:"\\64 ata:text/html,${encoded(SERVER_PAGE)}"}</style>`)],
+  ["in a link of a link that the text before it holds too", page(`<p title="see ${LINK_IN_LINK}">x</p><a href="${LINK_IN_LINK}">x</a>`)],
+  ["in an image of a list, whose page says data: inside the tag of the token", page(`<img srcset="/a.png 1x, data:text/html,${encoded(TAG_SAYS_DATA)} 2x">`)],
 ])("refuses a file that carries the server's write token %s, without repeating it", (_, html) => {
   expect(() => load(html)).toThrow(/^(?!.*0123456789)the file holds a page of the page-archiver server, which carries the write token: it is not saved$/);
 });
@@ -100,10 +122,29 @@ it("imports a page whose data: URI holds a pa-token meta that is not the server'
   for (const href of kept) expect(html).toContain(href.replace("&", "&amp;"));
 });
 
+it.each([
+  ["a page that says data: and pa-token in its text", `<p>Our data:</p><p>pa-token, <b>data:</b> a, b</p>`],
+  ["a page with an address like that in it", `<a href='data:text/html;x="<",<p>Our data: a, pa-token</p>'>x</a>`],
+])("keeps a link with < in its type to %s as it is", (_, body) => {
+  const href = attr(`data:text/html;x="<b>",${page(body)}`);
+  expect(load(page(`<a href="${href}">x</a>`)).html).toContain(`<a href="${href}">x</a>`);
+});
+
 it("reads a stylesheet with many data: URIs and a class named like the token in one go", () => {
   const css = 'p{b:url("data:image/svg+xml,%3Csvg/%3E")}'.repeat(3000) + "data:".repeat(20000) + ".spa-token{}";
   const start = performance.now();
   expect(load(page(`<style>${css}</style>`)).html).toContain(".spa-token");
+  expect(performance.now() - start).toBeLessThan(5000);
+});
+
+it.each([
+  ["addresses with < in their types", "data:<,".repeat(200_000)],
+  ["addresses with < in their types and a page after each", `data:<,<meta name=pa-token>`.repeat(5000)],
+  ["tags in tags, down to the name of the token", `${"data:,<meta/x=".repeat(5000)}pa-token>`],
+  ["pages in pages, each with the name of the token", Array.from({ length: 40 }).reduce<string>((inner) => `data:,<meta name=pa-token><a href="${attr(inner)}">x</a>`, "x")],
+])("reads %s in one go", (_, address) => {
+  const start = performance.now();
+  expect(load(page(`<a href="${attr(address)}">x</a>`)).html).toContain("<title>T</title>");
   expect(performance.now() - start).toBeLessThan(5000);
 });
 

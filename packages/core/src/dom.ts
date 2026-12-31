@@ -7,11 +7,9 @@ export type ChildNode = T.ChildNode;
 
 export const parseDocument = (source: string): Document => parse(source);
 
-export function parseWithin(source: string, levels: number, tooDeep: () => never): Document {
+export function parseWithin(source: string, onOpen: (open: number) => void): Document {
   let open = 0;
-  const onItemPush = () => void (++open > levels && tooDeep());
-  const doc = parse(source, { treeAdapter: { ...ta, onItemPush, onItemPop: () => void open-- } });
-  return isDeeperThan(doc, levels) ? tooDeep() : doc;
+  return parse(source, { treeAdapter: { ...ta, onItemPush: () => onOpen(++open), onItemPop: () => void open-- } });
 }
 
 export function isDeeperThan(root: ParentNode, levels: number): boolean {
