@@ -1,13 +1,17 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { printable } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { withoutWaiting, writesElsewhere } from "./erase.ts";
-import { listCaptureFolders } from "./layout.ts";
+import { isDir, listCaptureFolders } from "./layout.ts";
 import { beingWritten } from "./marks.ts";
 import { LEFT_OUT } from "./schema.ts";
 import { IndexVersionError, reading } from "./shape.ts";
 
 export const TELL_AGAIN_MS = 24 * 60 * 60 * 1000;
+
+export const UNREACHED =
+  "it cannot be reached, as when its disk is not connected: the pages in it are not in the list or the search, and their files were not touched; connect the disk, or repair or remove the link, then run pa reindex again";
 
 interface Kept {
   folders: number;
@@ -16,32 +20,48 @@ interface Kept {
 
 interface Count {
   leftOut: number;
+  unreached: string[];
   isUnsettled: boolean;
 }
 
 const FOLDER_LEVELS = [/^\d{4}$/, /^\d{2}$/, /^[^.]/];
 
-function holdsUnseen(folder: string, [names, ...below] = FOLDER_LEVELS): boolean {
-  if (!names || !statSync(folder).isDirectory()) return false;
-  return readdirSync(folder)
+function isNamed(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
+export function unreachedFolders(root: string, dir = "", [names, ...below] = FOLDER_LEVELS): string[] {
+  if (!names) return [];
+  return readdirSync(join(root, dir))
     .filter((name) => names.test(name))
-    .map((name) => join(folder, name))
-    .some((path) => !existsSync(path) || holdsUnseen(path, below));
+    .flatMap((name) => {
+      const inner = dir ? `${dir}/${name}` : name;
+      const path = join(root, inner);
+      if (isDir(path)) return unreachedFolders(root, inner, below);
+      return !existsSync(path) && isNamed(path) ? [inner] : [];
+    });
 }
 
 function countLeftOut(db: Database.Database, root: string, atMost: number): Count {
   try {
-    const wasUnseen = holdsUnseen(root);
+    const before = unreachedFolders(root);
     const found = listCaptureFolders(root);
     const writing = beingWritten(root);
     const rows = db.prepare("SELECT dir FROM pages").pluck();
-    const listed = new Set(reading(db, () => rows.all()));
+    const listed = new Set(reading(db, () => rows.all()) as string[]);
     const unlisted = found.filter((dir) => !listed.has(dir) && existsSync(join(root, dir)));
     const leftOut = unlisted.filter((dir) => !writing.has(dir)).length;
-    return { leftOut: Math.min(atMost, leftOut), isUnsettled: leftOut < unlisted.length || wasUnseen || holdsUnseen(root) };
+    const now = unreachedFolders(root);
+    const holdsListed = (link: string) => [...listed].some((dir) => dir === link || dir.startsWith(`${link}/`));
+    const unreached = now.filter((link) => before.includes(link) && !holdsListed(link));
+    return { leftOut: Math.min(atMost, leftOut), unreached, isUnsettled: leftOut < unlisted.length || before.length + now.length > 0 };
   } catch (err) {
     if (err instanceof IndexVersionError) throw err;
-    return { leftOut: atMost, isUnsettled: false };
+    return { leftOut: atMost, unreached: [], isUnsettled: false };
   }
 }
 
@@ -62,11 +82,15 @@ function tell(db: Database.Database, root: string): void {
     return found && { ...found, version: writesElsewhere(db) };
   });
   if (!kept || (kept.toldAt !== null && Math.abs(Date.now() - kept.toldAt) < TELL_AGAIN_MS)) return;
-  const { leftOut, isUnsettled } = countLeftOut(db, root, kept.folders);
-  if (!leftOut && isUnsettled) return;
+  const { leftOut, unreached, isUnsettled } = countLeftOut(db, root, kept.folders);
+  const isTold = leftOut > 0 || unreached.length > 0;
+  if (!isTold && isUnsettled) return;
   if (leftOut) console.warn(`${leftOut} ${leftOut === 1 ? "folder was" : "folders were"} left out when the index of ${root} was built: run pa reindex, which names each one and says why`);
+  if (unreached.length) {
+    console.warn(`${printable(unreached.join(", "))} in ${root} cannot be reached, as when a disk is not connected: the pages there are not in the list or the search, and their files were not touched; connect the disk, then run pa reindex`);
+  }
   unlessWritten(db, kept.version, () => {
-    if (leftOut) setTold(db);
+    if (isTold) setTold(db);
     else db.exec(`DELETE FROM ${LEFT_OUT}`);
   });
 }

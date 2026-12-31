@@ -6,6 +6,7 @@ import type Database from "better-sqlite3";
 import { clearOnce, warnNotCleared, withBigCache, writesElsewhere } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { unreachedFolders } from "./left-out.ts";
 import { copyIndex, createTables, indexEntry, mergeText, removeIndexed } from "./schema.ts";
 import { assertNotNewer, isOutdated } from "./shape.ts";
 
@@ -15,12 +16,14 @@ export interface RebuildReport {
 }
 
 export interface Build extends RebuildReport {
+  unreached: string[];
   version: unknown;
 }
 
 interface Scan {
   entries: FolderEntry[];
   skipped: Skipped[];
+  unreached: string[];
 }
 
 const BESIDE = "beside";
@@ -45,7 +48,7 @@ export function rebuildIndex(db: Database.Database, root: string): Build {
 
 function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boolean): Build | null {
   if (!db.transaction(isNeeded).immediate()) return null;
-  const scan = scanLibrary(root);
+  const scan = { unreached: unreachedFolders(root), ...scanLibrary(root) };
   db.exec(`ATTACH '' AS ${BESIDE}`);
   try {
     db.pragma(`${BESIDE}.synchronous = OFF`);
@@ -62,8 +65,8 @@ function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boole
           if (!isNeeded()) return null;
           const now = lookAgain(db, root, scan);
           catchUp(db, scan.entries, now.entries);
-          copyIndex(db, BESIDE, now.skipped.length);
-          return { indexed: now.entries.length, skipped: now.skipped, version: writesElsewhere(db) };
+          copyIndex(db, BESIDE, now.skipped.length + now.unreached.length);
+          return { indexed: now.entries.length, skipped: now.skipped, unreached: now.unreached, version: writesElsewhere(db) };
         })
         .immediate(),
     );
@@ -110,7 +113,7 @@ function lookAgain(db: Database.Database, root: string, scan: Scan): Scan {
       continue;
     }
   }
-  return { entries, skipped };
+  return { entries, skipped, unreached: [...new Set([...scan.unreached, ...unreachedFolders(root)])] };
 }
 
 function catchUp(db: Database.Database, before: readonly FolderEntry[], now: readonly FolderEntry[]): void {

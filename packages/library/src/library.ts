@@ -8,7 +8,7 @@ import { emptyLog, withoutWaiting } from "./erase.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
-import { markTold, tellLeftOut } from "./left-out.ts";
+import { markTold, tellLeftOut, UNREACHED } from "./left-out.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
@@ -111,10 +111,11 @@ function reindexAll(db: Database.Database, root: string): RebuildReport {
   const saves = settleSaves(db, root);
   const tags = settleTags(db, root);
   const skipped = stillSkipped(db, root, built.skipped).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
+  const unreached = built.unreached.map((dir) => ({ dir, reason: UNREACHED }));
   const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
   markTold(db, built.version);
   emptyLog(db);
-  return { indexed, skipped: [...deletes, ...saves, ...tags, ...skipped] };
+  return { indexed, skipped: [...deletes, ...saves, ...tags, ...unreached, ...skipped] };
 }
 
 function settleOpened(db: Database.Database, root: string): void {

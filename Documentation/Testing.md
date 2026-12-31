@@ -50,7 +50,8 @@ a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, a
 a save refused as a copy says and leaves), `damaged-while-settling.test.ts` (an index that is damaged or
 moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page),
 `canonical-url.test.ts` (a login in `canonicalUrl`), `nested-login.test.ts` (a login in an address inside `url`),
-`linked-folders.test.ts` (a delete in a library whose year or month folders are links; another disk is played by a rename that fails)
+`linked-folders.test.ts` (a delete in a library whose year or month folders are links; another disk is played by a rename that fails),
+`unreached.test.ts` (an index built while a linked folder leads to a disk that is away)
 and `db.test.ts`. What
 they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.
 

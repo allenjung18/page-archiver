@@ -228,14 +228,17 @@ describe("folders left out when an open builds the index", () => {
     hours(46.99);
     reopen();
     expect(warned(), "a day after the report of a reindex, not of the last warning").toHaveLength(1);
-    hours(47);
-    reopen();
-    expect(warned().slice(1)).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    for (const day of [47, 71]) {
+      hours(day);
+      reopen();
+    }
+    const again = [expect.stringMatching(/^1 folder was left out /)];
+    expect(warned().slice(1)).toEqual([again, again]);
     rmSync(join(kelp, "../../../07"), { recursive: true });
     hours(20);
     reopen();
     expect(lib.db.prepare("SELECT * FROM pages_left_out").all(), "looked at again though the clock was set back").toEqual([]);
-    expect(warned()).toHaveLength(2);
+    expect(warned()).toHaveLength(3);
   });
 
   it("are left to the report when that open is for a reindex", () => {
@@ -375,28 +378,35 @@ describe("folders left out when an open builds the index", () => {
   const kept = () => lib.db.prepare("SELECT folders FROM pages_left_out").pluck().all();
   const kelpFolder = () => lib.search("zanzibarite")[0]!.dir;
 
-  it.each<[string, () => string]>([
-    ["year", () => "2026"],
-    ["month", () => "2026/05"],
-    ["page", kelpFolder],
-  ])("are said once the disk their linked %s folder is on is back, and forgotten when the link is gone", (_, part) => {
-    const disk = onADisk(part());
+  const later = (days: number) => vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-01T00:00:00Z") + days * 25 * 3_600_000);
+  const cannotBeReached = (dir: string) => [expect.stringContaining(`${dir} in ${lib.root} cannot be reached`)];
+
+  it.each<[string, () => string, boolean]>([
+    ["year", () => "2026", true],
+    ["month", () => "2026/05", false],
+    ["page", kelpFolder, false],
+  ])("are said once the disk their linked %s folder is on is back, and forgotten when the link is gone", (_, part, holdsListed) => {
+    later(0);
+    const dir = part();
+    const disk = onADisk(dir);
     spoil("zanzibarite");
     builtByAProcessThatDied();
     disk.unmount();
     reopen();
-    expect(warned()).toEqual([]);
+    const away = holdsListed ? [] : [cannotBeReached(dir)];
+    expect(warned()).toEqual(away);
     disk.mount();
+    later(1);
     reopen();
-    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    expect(warned().slice(away.length)).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
     unlinkSync(disk.link);
     writeFileSync(join(lib.root, "1999"), "a file, not a year");
     mkdirSync(join(lib.root, "2025/01"), { recursive: true });
     for (const stray of ["notes", "2025/notes", "2025/01/.#lock"]) symlinkSync("nowhere", join(lib.root, stray));
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 3_600_000);
+    later(2);
     reopen();
     expect(kept()).toEqual([]);
-    expect(warned()).toHaveLength(1);
+    expect(warned()).toHaveLength(away.length + 1);
   });
 
   it("are said without the ones on a disk that is away, and with them once it is back", () => {
@@ -406,11 +416,11 @@ describe("folders left out when an open builds the index", () => {
     builtByAProcessThatDied();
     disk.unmount();
     reopen();
-    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)], cannotBeReached("2026/05")]);
     disk.mount();
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 25 * 3_600_000);
     reopen();
-    expect(warned().slice(1)).toEqual([[expect.stringMatching(/^2 folders were left out /)]]);
+    expect(warned().slice(2)).toEqual([[expect.stringMatching(/^2 folders were left out /)]]);
   });
 
   it.each([
