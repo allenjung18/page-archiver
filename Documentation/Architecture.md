@@ -258,6 +258,7 @@ element that was not in that place as the clone was made, or one tree ends befor
 
 `inlineDocument` (`inline/html.ts`) walks the document; the parts it calls are in files of their own:
 `inline/css.ts` (stylesheets), `inline/css-scan.ts` (reading CSS text, nothing fetched),
+`inline/css-import.ts` (reading an `@import`), `inline/fragment.ts` (a URL's `#fragment`),
 `inline/sprites.ts` (SVG references to other files), `inline/animation.ts` (SVG animations),
 `inline/media.ts` (video and audio), `inline/links.ts` (absolute URLs and what is set aside) and
 `inline/remote.ts` (the last check that nothing remote is left, "Sanitizing" below).
@@ -422,7 +423,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   made absolute (`absoluteLink`, `inline/links.ts`; `LINK_ATTRIBUTES`), so they still lead to the live web.
 
 `inlineCss` (`inline/css.ts`) replaces each `@import` by the imported sheet, wrapped in its
-`layer`/`supports`/media conditions (`parseImport`, `inline/css-scan.ts`), recursively up to `MAX_IMPORT_DEPTH` (16),
+`layer`/`supports`/media conditions (`parseImport`, `inline/css-import.ts`), recursively up to `MAX_IMPORT_DEPTH` (16),
 with a cycle guard; every `url()`, and every string argument of an `image-set()` (`imageSetStrings`, `inline/css-scan.ts`;
 never a `type()` string), resolves against the sheet's own URL, never the page's
 (`resolveCssUrl`). A stylesheet written as a `data:text/css` URL, linked or imported, is decoded

@@ -2,6 +2,7 @@ import postcss, { type AtRule } from "postcss";
 import { describe, expect, it } from "vitest";
 import type { Resource } from "../resources.ts";
 import { inlineCss, type CssContext } from "./css.ts";
+import { isUrlEntry } from "./css-scan.ts";
 import { createFontFilter, faceKey, normalizeUnicodeRange, normalizeWeight, pruneFontSrc, splitSrc, type FontFaceInfo } from "./fonts.ts";
 
 const WOFF2 = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 0, 0, 0]);
@@ -56,8 +57,8 @@ describe("src lists", () => {
 
   it("keep local() and the url() the browser fetched; unchanged when none was", () => {
     const src = `local(Body), url(a.woff2) format("woff2"), url(a.woff) format("woff")`;
-    expect(pruneFontSrc(src, (e) => e.includes("a.woff)"))).toBe(`local(Body), url(a.woff) format("woff")`);
-    expect(pruneFontSrc(src, () => false)).toBe(src);
+    expect(pruneFontSrc(src, (e) => e.includes("a.woff)"), isUrlEntry)).toBe(`local(Body), url(a.woff) format("woff")`);
+    expect(pruneFontSrc(src, () => false, isUrlEntry)).toBe(src);
   });
 });
 

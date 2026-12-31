@@ -3,8 +3,9 @@ import { hasCssRefs } from "./css-scan.ts";
 import { inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { toDataUri, toListDataUri } from "./datauri.ts";
 import { getFile } from "./file.ts";
+import { fragmentId } from "./fragment.ts";
 import { absoluteLink, fetchable, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
-import { animatedKind, ANIMATION_VALUE_ATTRIBUTES, fragmentId, spriteCopy, svgHref, svgRefValue, treeOf, type SpriteState } from "./sprites.ts";
+import { animatedKind, ANIMATION_VALUE_ATTRIBUTES, spriteCopy, svgHref, svgRefValue, treeOf, type SpriteState } from "./sprites.ts";
 
 export const UNFETCHED_HREF = "data:,";
 

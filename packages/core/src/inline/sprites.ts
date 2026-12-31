@@ -2,9 +2,10 @@ import { utf8 } from "../bytes.ts";
 import { allElements, appendChild, cloneElement, createElement, elementsOfTree, getAttr, isElement, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Document, type Element, type ParentNode } from "../dom.ts";
 import { sanitizeUntilStable, UnsettledHtmlError } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
-import { percentDecoded, resolveCssUrl, UNFETCHED_URL } from "./css.ts";
+import { resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, toDataUri } from "./datauri.ts";
 import { getAnswer, getFile } from "./file.ts";
+import { fragmentId, localRef } from "./fragment.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 
 export const SPRITES_ATTRIBUTE = "data-page-archiver-sprites";
@@ -93,10 +94,6 @@ function renameUrlIdRefs(value: string, rename: (id: string) => string): string 
     last = r.index + r.length;
   }
   return out + value.slice(last);
-}
-
-export function fragmentId(hash: string): string {
-  return hash.replace(/(?:%[\da-f]{2})+/gi, (run) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(percentDecoded(run)));
 }
 
 function copyFromSprite(sprite: Sprite & { byId: Map<string, Element> }, id: string, scope: { defs: Element; copied: Set<string> }): Element[] {
@@ -193,10 +190,6 @@ export async function spriteCopy(url: string, el: Element, ctx: HtmlContext, sta
 }
 
 export const SVG_REF_ATTRIBUTES = ["filter", "mask", "clip-path", "marker-start", "marker-mid", "marker-end", "fill", "stroke"] as const;
-
-function localRef(id: string): string {
-  return /^[\w-]+$/.test(id) ? `url(#${id})` : `url("#${id.replace(/["\\\n]/g, (c) => (c === "\n" ? "\\a " : `\\${c}`))}")`;
-}
 
 export async function inlineSvgRef(el: Element, name: string, value: string, ctx: HtmlContext, state: SpriteState): Promise<void> {
   const { out, aside } = await svgRefValue(el, name, value, ctx, state);

@@ -2,10 +2,12 @@ import postcss, { type AtRule, type ChildNode, type Declaration, type Root } fro
 import { utf8 } from "../bytes.ts";
 import { frameName } from "../frames.ts";
 import type { Resource } from "../resources.ts";
-import { afterToken, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isUrlEntry, parseImport, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
+import { atRuleName, groupEnd, parseImport, unescapeImportName, type ImportParams } from "./css-import.ts";
+import { afterToken, customPropertyStrings, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isUrlEntry, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
+import { percentDecoded } from "./fragment.ts";
 
 export interface CssContext {
   get(url: string): Promise<Resource | null>;
@@ -36,19 +38,6 @@ export function resolveCssUrl(raw: string, base: string): string | null {
   } catch {
     return null;
   }
-}
-
-export function percentDecoded(text: string): Uint8Array {
-  const bytes = new TextEncoder().encode(text);
-  const decoded: number[] = [];
-  for (let i = 0; i < bytes.length; i++) {
-    const hex = bytes[i] === 0x25 ? String.fromCharCode(bytes[i + 1] ?? 0, bytes[i + 2] ?? 0) : "";
-    if (/^[0-9a-fA-F]{2}$/.test(hex)) {
-      decoded.push(parseInt(hex, 16));
-      i += 2;
-    } else decoded.push(bytes[i]!);
-  }
-  return Uint8Array.from(decoded);
 }
 
 function dataBody(body: string, isBase64: boolean): Uint8Array {
@@ -92,15 +81,6 @@ export const UNFETCHED_URL = 'url("data:,")';
 
 export function unfetchedNote(what: string, url: string): string {
   return ` page-archiver unfetched${what ? ` ${what}` : ""}: ${url.replace(/\*\//g, "*%2F")} `;
-}
-
-function unescapeImportName(at: AtRule): void {
-  if (at.raws.afterName !== "" || !at.params.startsWith("\\")) return;
-  const raw = at.name + at.params;
-  if (!isImportAt(raw, 0)) return;
-  at.params = raw.slice(identAt(raw, 0).end).trim();
-  at.name = "import";
-  at.raws.afterName = " ";
 }
 
 function atKeywords(css: string, name: string): number[] {
@@ -239,15 +219,32 @@ export function setImportsAside(css: string, sheetUrl: string): string {
   return out + css.slice(last);
 }
 
-function atRuleName(at: AtRule): string {
-  const raw = at.raws.afterName === "" && at.params.startsWith("\\") ? at.name + at.params : at.name;
-  return identAt(raw, 0).name.toLowerCase();
-}
-
 function holdsCustomValue(decl: Declaration): boolean {
   const blocks: string[] = [];
   for (let p = decl.parent; p && p.type !== "root"; p = p.parent) blocks.unshift(p.type === "atrule" ? atRuleName(p as AtRule) : "");
   return holdsSubstitutedValue(identAt(decl.prop, 0).name, blocks);
+}
+
+function keepLoadedFonts(faces: readonly AtRule[], sheetUrl: string, ctx: CssContext): void {
+  for (const face of faces) {
+    if (ctx.fonts?.decide(face) === "drop") {
+      face.remove();
+      continue;
+    }
+    const fetched = ctx.fetched;
+    if (!fetched) continue;
+    face.walkDecls(/^src$/i, (decl) => {
+      decl.value = pruneFontSrc(
+        decl.value,
+        (entry) => {
+          const ref = urlAt(entry, 0);
+          const url = ref ? resolveCssUrl(ref.raw, sheetUrl) : null;
+          return !!url && fetched(url);
+        },
+        isUrlEntry,
+      );
+    });
+  }
 }
 
 const PARSE = { from: undefined, map: false };
@@ -274,25 +271,7 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
     else if (name === "import") imports.push(at);
     else if (name === "font-face") faces.push(at);
   });
-  for (const face of faces) {
-    if (ctx.fonts?.decide(face) === "drop") {
-      face.remove();
-      continue;
-    }
-    const fetched = ctx.fetched;
-    if (!fetched) continue;
-    face.walkDecls(/^src$/i, (decl) => {
-      decl.value = pruneFontSrc(
-        decl.value,
-        (entry) => {
-          const ref = urlAt(entry, 0);
-          const url = ref ? resolveCssUrl(ref.raw, sheetUrl) : null;
-          return !!url && fetched(url);
-        },
-        isUrlEntry,
-      );
-    });
-  }
+  keepLoadedFonts(faces, sheetUrl, ctx);
 
   const chain = [...stack, sheetUrl];
   for (const at of imports) {
@@ -370,4 +349,5 @@ export async function inlineCss(css: string, sheetUrl: string, ctx: CssContext, 
 }
 
 export { decode as decodeCss };
-export { customPropertyStrings, hasCssRefs, parseImport, type StringScope } from "./css-scan.ts";
+export { parseImport } from "./css-import.ts";
+export { customPropertyStrings, hasCssRefs, type StringScope } from "./css-scan.ts";

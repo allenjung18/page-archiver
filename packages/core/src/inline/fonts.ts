@@ -134,7 +134,7 @@ export function splitSrc(value: string): string[] {
   return out.filter(Boolean);
 }
 
-export function pruneFontSrc(value: string, fetched: (entry: string) => boolean, isUrl: (entry: string) => boolean = (e) => /^url\(/i.test(e)): string {
+export function pruneFontSrc(value: string, fetched: (entry: string) => boolean, isUrl: (entry: string) => boolean): string {
   const entries = splitSrc(value);
   const chosen = entries.find((e) => isUrl(e) && fetched(e));
   if (!chosen) return value;
