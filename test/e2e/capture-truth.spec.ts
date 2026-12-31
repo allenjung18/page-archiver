@@ -79,7 +79,8 @@ const server = createServer((req, res) => {
     setTimeout(() => res.destroy(), 200);
   } else if (req.url === "/unfinished-frame") {
     res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 }).write('<p>Not all of it.</p><script>if (!location.hash) setTimeout(() => location.assign("/whole-frame"), 200)</script>');
-  } else if (req.url === "/refused-frame") res.writeHead(200, { "Content-Type": "text/html", "X-Frame-Options": "DENY" }).end("<p>Refused.</p>");
+  } else if (req.url === "/late-frame") setTimeout(() => res.writeHead(200, { "Content-Type": "text/html" }).end("<p>Late frame.</p>"), 2000);
+  else if (req.url === "/refused-frame") res.writeHead(200, { "Content-Type": "text/html", "X-Frame-Options": "DENY" }).end("<p>Refused.</p>");
   else if (req.url === "/download-frame") res.writeHead(200, { "Content-Type": "text/html" }).end('<p>Offers a file.</p><script>location.assign("/cut-file")</script>');
   else if (req.url === "/cut-file") {
     res.writeHead(200, { "Content-Type": "application/zip", "Content-Disposition": "attachment", "Content-Length": 1000 }).write("PK");
@@ -222,6 +223,17 @@ test("a page is not waited for when all that is left to arrive are documents its
   const { html, warnings } = await capture(origin, { browser, idleCapMs: 5000 });
   expect(html).toContain("Whole frame.");
   expect(html).not.toContain("Not all of it.");
+  expect(warnings).toEqual([]);
+});
+
+test("a page is waited for when it is still on its way to a frame whose blank page moves to a fragment", async ({ browser }) => {
+  first = `<iframe></iframe><script>addEventListener("load", () => {
+    const f = document.querySelector("iframe");
+    f.src = "/late-frame";
+    setTimeout(() => { f.contentWindow.location.hash = "part"; }, 200);
+  })</script>`;
+  const { html, warnings } = await capture(origin, { browser });
+  expect(html).toContain("Late frame.");
   expect(warnings).toEqual([]);
 });
 

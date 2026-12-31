@@ -35,6 +35,7 @@ export interface NetworkTracker {
 
 function trackDocuments() {
   const asked = new WeakMap<FrameLike, RequestLike[]>();
+  const showing = new WeakMap<FrameLike, number>();
   return {
     onRequest(r: RequestLike) {
       if (!r.isNavigationRequest?.()) return;
@@ -45,7 +46,8 @@ function trackDocuments() {
       const requests = asked.get(frame) ?? [];
       const address = resourceKey(frame.url());
       const shown = requests.findLastIndex((r) => resourceKey(r.url!()) === address);
-      if (shown < 0) return /^https?:/i.test(address) ? [] : requests;
+      if (shown < 0) return /^https?:/i.test(address) ? [] : requests.slice(0, (showing.get(frame) ?? -1) + 1);
+      showing.set(frame, shown);
       return requests.slice(0, shown);
     },
     allIn: (frame: FrameLike): RequestLike[] => asked.get(frame) ?? [],
