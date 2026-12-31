@@ -90,7 +90,7 @@ const FETCH_TIMEOUT_MS = 30_000;
 
 function lostBeforeAnswer(err: unknown): boolean {
   const [what = "", ...log] = (err as Error).message.split("\n");
-  return /(ECONNRESET|EPIPE|socket hang up)$/.test(what) && !log.some((line) => line.includes("← "));
+  return /(ECONNRESET|EPIPE|socket hang up|disconnected before secure TLS connection was established)$/.test(what) && !log.some((line) => line.includes("← "));
 }
 
 export async function fetchForPage(

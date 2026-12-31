@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
-import type { AddressInfo, Socket } from "node:net";
+import { createServer as createTcpServer, type AddressInfo, type Socket } from "node:net";
 import { request } from "playwright";
 import { describe, expect, it, vi } from "vitest";
-import { fetchForPage } from "./capture.ts";
+import { fetchForPage, MAX_REDIRECTS } from "./capture.ts";
 
 describe("fetchForPage, when the connection is lost before an answer", () => {
   const RESET = (socket: Socket) => void socket.resetAndDestroy();
@@ -39,17 +39,42 @@ describe("fetchForPage, when the connection is lost before an answer", () => {
     }
   });
 
+  it("asks again, once, after a connection closed during the TLS handshake", async () => {
+    let asked = 0;
+    const server = createTcpServer((socket) => {
+      asked++;
+      socket.once("data", () => socket.end());
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `https://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const client = await request.newContext();
+    try {
+      await expect(fetchForPage({ withCookies: client, withoutCookies: client }, url, { pageUrl: url })).rejects.toThrow(/before secure TLS connection was established/);
+      expect(asked).toBe(2);
+    } finally {
+      await client.dispose();
+      server.close();
+    }
+  });
+
   const LOST = new Error("apiRequestContext.get: write EPIPE");
   const TIMEOUT = new Error("apiRequestContext.get: Timeout 30000ms exceeded.");
   const REFUSED = new Error("apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:80");
+  const NO_HANDSHAKE = new Error("apiRequestContext.get: Client network socket disconnected before secure TLS connection was established");
+  const BAD_CERTIFICATE = new Error("apiRequestContext.get: self-signed certificate");
   const answer = (status: number, headers = {}) => ({ status: () => status, headers: () => headers, body: async () => Buffer.alloc(0), dispose: async () => {} });
   const TO_B = answer(302, { location: "/b" });
+  const redirects = (n: number) => Array.from({ length: n }, () => TO_B);
+  const askedForB = (n: number) => Array.from({ length: n }, () => ["/b", 30_000] as const);
 
   it.each([
     ["gives the second try what the first left of its time", 10_000, [LOST, answer(200)], [["/a", 30_000], ["/a", 20_000]]],
     ["gives the second try a moment when the first left nothing", 40_000, [LOST, answer(200)], [["/a", 30_000], ["/a", 1]]],
     ["gives a redirect after the second try its full time", 10_000, [LOST, TO_B, answer(200)], [["/a", 30_000], ["/a", 20_000], ["/b", 30_000]]],
     ["asks again where the redirect led", 10_000, [TO_B, LOST, answer(200)], [["/a", 30_000], ["/b", 30_000], ["/b", 20_000]]],
+    ["asks again after a handshake cut off", 10_000, [NO_HANDSHAKE, answer(200)], [["/a", 30_000], ["/a", 20_000]]],
+    ["does not count the second try as a redirect", 0, [LOST, ...redirects(MAX_REDIRECTS), answer(200)], [["/a", 30_000], ["/a", 30_000], ...askedForB(MAX_REDIRECTS)]],
+    ["does not ask again after a certificate it refuses", 10_000, [BAD_CERTIFICATE], [["/a", 30_000]]],
     ["does not ask again after a timeout", 10_000, [TIMEOUT], [["/a", 30_000]]],
     ["does not ask again after a refused connection", 10_000, [REFUSED], [["/a", 30_000]]],
   ] as const)("%s", async (_, took, answers, asked) => {
