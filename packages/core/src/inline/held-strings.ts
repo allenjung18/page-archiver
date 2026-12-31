@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import postcss, { type AtRule, type Declaration, type Root } from "postcss";
 import { allElements, getAttr, setAttr, setStyleText, SVG_NAMESPACE, textOf, type Document } from "../dom.ts";
 import { atRuleName } from "./css-import.ts";
@@ -81,7 +80,7 @@ function reaches(name: string, ends: ReadonlySet<string>, passedTo: Uses["passed
 
 export function holdStrings(): HeldStrings {
   const held: Array<{ asWritten: string; image: string }> = [];
-  const prefix = `page-archiver-string-${randomUUID()}-`;
+  const prefix = `page-archiver-string-${crypto.randomUUID()}-`;
   const marks = new RegExp(`"${prefix}(\\d+)"`, "g");
 
   function readUses(doc: Document): Uses {
