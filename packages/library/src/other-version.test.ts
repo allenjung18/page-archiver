@@ -1,7 +1,10 @@
+import { existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { indexEntry, openIndex, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags } from "./db.ts";
+import { settleDeletes } from "./deletes.ts";
+import { clearOnce } from "./erase.ts";
 import { DB_FILE, readCaptureFolder } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
 import { ARTICLES, fileIn, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
@@ -85,6 +88,15 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     ["a new entry", (db, _, dir) => indexEntry(db, readCaptureFolder(lib.root, dir))],
     ["new tags", (db, id) => setIndexedTags(db, id, ["kelp"])],
     ["a removal", (db, id) => removeIndexed(db, id)],
+    ["the clearing of removed text", (db) => clearOnce(db, () => {})],
+    ["a cut-off delete is settled", (db, id, dir) => {
+      const set = join(lib.root, `.deleting-${id}-1`);
+      if (existsSync(join(lib.root, dir))) {
+        renameSync(join(lib.root, dir), set);
+        db.prepare("DELETE FROM pages WHERE id = ?").run(id);
+      }
+      expect(settleDeletes(db, lib.root)).toEqual([]);
+    }],
   ])("starts again when that happens after the check and before %s", (_, use) => {
     const { id, dir } = kelp();
     const index = openIndex(lib.root);
@@ -132,6 +144,12 @@ describe("an open library whose index another version of pa has rebuilt", () => 
     });
     expect(listFacets(lib.db).sites).not.toEqual([]);
     expect(refused).toMatchObject({ code: "SQLITE_BUSY" });
+  });
+
+  it("clears nothing in a later version's index", () => {
+    other.exec(`INSERT INTO pages_fts (pages_fts, rank) VALUES ('secure-delete', 0); ${NEWER}`);
+    expect(() => clearOnce(lib.db, () => {})).toThrow(REFUSED);
+    expect(other.prepare("SELECT v FROM pages_fts_config WHERE k = 'secure-delete'").pluck().get()).toBe(0);
   });
 
   it("does not build over a later version's index", () => {

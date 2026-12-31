@@ -3,18 +3,25 @@ import { DB_FILE } from "./layout.ts";
 
 export const SCHEMA_VERSION = 6;
 
-export class OutdatedIndexError extends Error {
+export class IndexVersionError extends Error {}
+
+export class OutdatedIndexError extends IndexVersionError {
   constructor() {
     super(`${DB_FILE} was made by an earlier version of pa: stop that one, then run pa reindex`);
   }
 }
 
-export function isOutdated(db: Database.Database): boolean {
-  const version = db.pragma("user_version", { simple: true }) as number;
-  if (version > SCHEMA_VERSION) {
-    throw new Error(`${DB_FILE} was made by a newer version of pa: update this one, and start pa serve again if it runs; to stay with this version, move ${DB_FILE} out of the library and run pa reindex`);
+const versionOf = (db: Database.Database) => db.pragma("user_version", { simple: true }) as number;
+
+export function assertNotNewer(db: Database.Database): void {
+  if (versionOf(db) > SCHEMA_VERSION) {
+    throw new IndexVersionError(`${DB_FILE} was made by a newer version of pa: update this one, and start pa serve again if it runs; to stay with this version, move ${DB_FILE} out of the library and run pa reindex`);
   }
-  return version < SCHEMA_VERSION;
+}
+
+export function isOutdated(db: Database.Database): boolean {
+  assertNotNewer(db);
+  return versionOf(db) < SCHEMA_VERSION;
 }
 
 export function assertCurrent(db: Database.Database): void {

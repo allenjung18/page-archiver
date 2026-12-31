@@ -53,9 +53,13 @@ function collect(root: T.ParentNode): string[] {
         startReading();
         left.push(endReading);
       } else if (breaksWords(next)) {
+        const held = base;
         const separate = isRubyPart ? space : breakText;
         separate();
-        left.push(separate);
+        left.push(() => {
+          separate();
+          if (isRubyPart) base = held;
+        });
       } else if (next.tagName === "ruby") left.push(endRuby);
       for (const child of [...contentOf(next).childNodes].reverse()) left.push(child);
     }

@@ -2,6 +2,7 @@ import type Database from "better-sqlite3";
 import { firstLine } from "./errors.ts";
 import { isLost, TEXT_INDEX, TEXT_INDEXES } from "./index-file.ts";
 import { mergeText } from "./schema.ts";
+import { IndexVersionError, reading } from "./shape.ts";
 
 const ERASES = 1;
 const BIG_CACHE_KIB = 1_000_000;
@@ -49,9 +50,10 @@ function clear(db: Database.Database): void {
 
 export function clearOnce(db: Database.Database, onFailure: (err: unknown) => void): void {
   try {
-    if (db.prepare(`SELECT v FROM main.${TEXT_INDEX}_config WHERE k = 'secure-delete'`).pluck().get() !== ERASES) clear(db);
+    const erases = reading(db, () => db.prepare(`SELECT v FROM main.${TEXT_INDEX}_config WHERE k = 'secure-delete'`).pluck().get());
+    if (erases !== ERASES) clear(db);
   } catch (err) {
-    if (isLost(err)) throw err;
+    if (isLost(err) || err instanceof IndexVersionError) throw err;
     onFailure(err);
   }
 }

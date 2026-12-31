@@ -1,6 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync } from "node:fs";
 import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
+import { IndexVersionError } from "./shape.ts";
 
 export const APPLICATION_ID = 0x50414c42;
 export const TEXT_INDEX = "pages_fts";
@@ -16,7 +17,7 @@ export function isLost(err: unknown): boolean {
   return code === "SQLITE_NOTADB" || code === "SQLITE_READONLY_DBMOVED" || code.startsWith("SQLITE_CORRUPT");
 }
 
-export const isIndexFault = (err: unknown): boolean => isLost(err) || ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR");
+export const isIndexFault = (err: unknown): boolean => err instanceof IndexVersionError || isLost(err) || ((err as { code?: string }).code ?? "").startsWith("SQLITE_IOERR");
 
 export const isSqlError = (err: unknown) => (err as { code?: string } | undefined)?.code === "SQLITE_ERROR";
 

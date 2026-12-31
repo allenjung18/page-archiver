@@ -63,6 +63,8 @@ describe("indexed text", () => {
     ["<ruby>北<rt>běi</rt>京<rt>jīng</rt></ruby> today", "北京 today běi jīng"],
     ["<ruby>韓國<rt>한국</rt></ruby>은 <ruby>WWW<rt>ワールド</rt></ruby>", "韓國은 WWW ワールド 한국"],
     ["<ruby>漢<rt>かん</rt></ruby>page <ruby><rt>かな</rt></ruby>", "漢page かな かん"],
+    ["<ruby>Tokyo<rp>(</rp><rt>とうきょう</rt><rp>)</rp></ruby>を", "Tokyo ( とうきょう ) を"],
+    ["<ruby><x-b>東</x-b><rt>ひがし</rt></ruby>京", "東 京 ひがし"],
     ["<ruby>本はWWW<rt>Web</rt></ruby>の話", "本はWWW Web の話"],
     ["<ruby>漢<rt>か<br>ん</rt>字</ruby>", "漢字 か ん"],
     ["<ruby>漢<rt>kan</rt><rt>han</rt></ruby>字", "漢字 kan han"],

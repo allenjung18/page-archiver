@@ -7,7 +7,7 @@ import { clearOnce, warnNotCleared, withBigCache } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { copyIndex, createTables, indexEntry, mergeText, removeIndexed } from "./schema.ts";
-import { isOutdated } from "./shape.ts";
+import { assertNotNewer, isOutdated } from "./shape.ts";
 
 export interface RebuildReport {
   indexed: number;
@@ -31,7 +31,10 @@ export function ensureIndex(db: Database.Database, root: string): RebuildReport 
 }
 
 export function rebuildIndex(db: Database.Database, root: string): RebuildReport {
-  const report = buildAndCopy(db, root, () => isOutdated(db) || true)!;
+  const report = buildAndCopy(db, root, () => {
+    assertNotNewer(db);
+    return true;
+  })!;
   clearOnce(db, warnNotCleared);
   return report;
 }
