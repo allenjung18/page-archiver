@@ -19,7 +19,7 @@ interface News {
 }
 
 const BADGE: Record<Badge, { text: string; color?: string }> = {
-  saving: { text: "…" },
+  saving: { text: "…", color: "#5f6368" },
   saved: { text: "✓", color: "#2f7d32" },
   downloaded: { text: "↓", color: "#8a6d00" },
   failed: { text: "!", color: "#b3261e" },

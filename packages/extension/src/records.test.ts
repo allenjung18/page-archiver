@@ -210,6 +210,18 @@ describe("what the badge shows and a popup is told", () => {
     expect([f.badges.get(1), f.colors.get(1)]).toEqual([undefined, color]);
   });
 
+  it("does not draw a running save in the colour a failure left on the tab", async () => {
+    const f = fakeChrome({ 1: ONE }, memoryStore({ [resultKey(1, ONE)]: { ...saved(ONE), since: 1 } }));
+    await settle();
+    f.tabs[1] = TWO;
+    f.fire("updated", 1, { url: TWO });
+    await settle();
+    held();
+    void f.save(1);
+    await settle();
+    expect([f.badges.get(1), f.colors.get(1)]).toEqual(["…", "#5f6368"]);
+  });
+
   it("keeps a user name and a password out of what it records and answers", async () => {
     const url = "https://bob:s3cret@t.test/one";
     const f = fakeChrome({ 1: url });
