@@ -240,9 +240,9 @@ read and save meanwhile, apart from a short wait at the end. The disk needs room
 `library.db` can stay up to twice its size. If it is killed, the old index is still there. A folder whose `meta.json` cannot
 be used (it is damaged, a field the list uses has the wrong type, or its URL is one that no save takes, such as one with
 a password) is left out of the index; its files are not touched. `pa reindex` names each such folder with
-the reason and exits 1. A page left out for its URL or for such a
-field can be tagged and deleted only while it is still listed; after that, and whenever `meta.json` is damaged, repair
-that file or move the folder out of the library. A command that has to build the index itself says on stderr how many it left out.
+the reason and exits 1. A page left out only for such a URL, or for
+an optional field such as `byline`, can be tagged and deleted while it is still listed; after that, and in every other
+case, repair that file or move the folder out of the library. A command that has to build the index itself says on stderr how many it left out.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
 one URL (its fragment ignored) are numbered 1, 2, … in capture order (by id when two were captured
