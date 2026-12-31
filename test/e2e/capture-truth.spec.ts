@@ -230,8 +230,12 @@ test("a page is not waited for either when its frame had taken the address of an
   first = `<iframe src="/none"></iframe><script>addEventListener("load", () => {
     const f = document.querySelector("iframe");
     f.src = "/unfinished-frame#stay";
-    setTimeout(() => f.contentWindow.history.replaceState(null, "", "/none"), 200);
-    setTimeout(() => { f.src = "about:blank"; }, 400);
+    const shown = setInterval(() => {
+      if (f.contentWindow.location.hash !== "#stay") return;
+      clearInterval(shown);
+      f.contentWindow.history.replaceState(null, "", "/none");
+      f.src = "about:blank";
+    }, 20);
   })</script>`;
   const { html, warnings } = await capture(origin, { browser, idleCapMs: 5000 });
   expect(html).not.toContain("Not all of it.");

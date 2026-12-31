@@ -56,6 +56,8 @@ it("asks a frame that has none of the buttons once, not once for each", async ()
 });
 
 it.each<[string, Record<string, boolean>, boolean, string[]]>([
+  ["clicks the only one there is, the first of the list", { "#no": true }, false, ["#no"]],
+  ["clicks the only one there is, the last of the list", { "#yes": true }, false, ["#yes"]],
   ["clicks only the button listed first", { "#yes": true, "#no": true }, false, ["#no"]],
   ["clicks the next one when the first is hidden", { "#no": false, "#yes": true }, false, ["#yes"]],
   ["clicks none that is hidden", { "#yes": false }, false, []],
