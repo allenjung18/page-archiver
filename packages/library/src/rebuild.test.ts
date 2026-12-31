@@ -10,7 +10,7 @@ import { ARTICLES, fileIn, removeLibrary, save, seededLibrary } from "./library.
 
 const BUILT = "INSERT INTO beside.pages_fts (pages_fts) VALUES ('optimize')";
 const CAUGHT_UP = "INSERT INTO beside.pages_fts (pages_fts) VALUES ('flush')";
-const COPIED = "DROP TABLE IF EXISTS main.old_pages";
+const COPIED = "DROP TABLE main.old_pages";
 let tmp: string;
 let lib: Library;
 const path = () => join(lib.root, DB_FILE);
@@ -223,11 +223,12 @@ describe.each(["data", "idx", "content", "docsize", "config"])("an index that lo
   });
 });
 
-it("a reindex leaves a view that someone added as it was, and one that names no table", () => {
+it("a reindex leaves the views and tables that someone added as they were, whatever their names", () => {
   lib.db.exec("CREATE VIEW mine AS SELECT title FROM pages");
   expect(lib.reindex().indexed).toBe(3);
-  lib.db.exec("CREATE VIEW broken AS SELECT * FROM nowhere");
+  lib.db.exec("CREATE VIEW broken AS SELECT * FROM nowhere; CREATE TABLE old_pages_fts (a); CREATE VIEW old_pages AS SELECT 1");
   expect(lib.reindex().indexed).toBe(3);
   expect(lib.db.prepare("SELECT * FROM mine").all()).toHaveLength(3);
+  for (const theirs of ["old_pages_fts", "old_pages"]) expect(() => lib.db.prepare(`SELECT * FROM ${theirs}`)).not.toThrow();
   expect(lib.db.pragma("legacy_alter_table", { simple: true })).toBe(0);
 });

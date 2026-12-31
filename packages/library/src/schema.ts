@@ -65,24 +65,26 @@ export function createTables(db: Database.Database, schema: string): void {
   db.exec(tablesIn(schema));
 }
 
-function putAside(db: Database.Database, name: string): void {
+function putAside(db: Database.Database, name: string): boolean {
   try {
     db.exec(`ALTER TABLE main.${name} RENAME TO old_${name}`);
+    return true;
   } catch (err) {
     if (!isSqlError(err)) throw err;
     db.exec(`DROP TABLE main.${name}`);
+    return false;
   }
 }
 
 export function copyIndex(db: Database.Database, from: string): void {
   db.exec(DROP_LOOKUPS);
   const old = db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name IN ('pages_fts', 'pages') ORDER BY name DESC").pluck().all() as string[];
-  for (const name of old) putAside(db, name);
+  const aside = old.filter((name) => putAside(db, name));
   createTables(db, MAIN);
   db.exec(`INSERT INTO main.pages SELECT * FROM ${from}.pages`);
   for (const part of TEXT_TABLES) db.exec(`DELETE FROM main.pages_fts_${part}; INSERT INTO main.pages_fts_${part} SELECT * FROM ${from}.pages_fts_${part}`);
   db.exec(LOOKUPS);
-  for (const name of old) db.exec(`DROP TABLE IF EXISTS main.old_${name}`);
+  for (const name of aside) db.exec(`DROP TABLE main.old_${name}`);
   db.pragma(`main.application_id = ${APPLICATION_ID}`);
   db.pragma(`main.user_version = ${SCHEMA_VERSION}`);
 }

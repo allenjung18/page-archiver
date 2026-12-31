@@ -636,8 +636,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   text table is there, is an FTS5 table and fails that read too is damaged. A
   current index is opened with no lock (a read-only command never waits for a writer). A rebuild
   (`rebuild`) scans the folders and builds the new index in a temporary database of SQLite's own, attached to the same
-  connection as `beside`, with no lock on `library.db`, so nobody waits for the long part. (It tries the write lock first:
-  a build that would have to wait is not begun.) Then it takes the write lock,
+  connection as `beside`, with no lock on `library.db`, so nobody waits for the long part. (It first takes the write lock
+  for a moment, so nothing is built when that lock cannot be had, or when another process has built the index meanwhile.) Then it takes the write lock,
   reads each folder's `meta.json` again and brings the new index up to date (`lookAgain`, `catchUp`): a tag written
   meanwhile is kept, a folder that is gone is dropped, and a page the old index lists that the scan did not see is added.
   Last, in that same transaction, it copies the tables over the old ones (`copyIndex`; the text index by its five
@@ -645,8 +645,9 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   clear up: the temporary file has no name. `library.db` stays the same file: were a new one renamed onto it, a writer that
   waited for the lock of the old file would hold a lock that keeps nobody out. SQLite guards the underlying tables, so
   the copy runs in `unsafeMode`, and nothing may read the new text index before it is whole, since FTS5 remembers what it read.
-  The old tables are renamed and dropped at the end, which writes less while others wait than dropping them first; a text
-  index too damaged to be renamed is dropped (`putAside`). `legacy_alter_table` is on meanwhile, so a view someone added to the file stays as it is.
+  The old tables are renamed and dropped at the end, since dropping them first kept savers waiting
+  about three times as long (measured: 2.8 and 5.3 s against 1.0 and 1.7 s); a table that cannot be renamed, such as a
+  text index too damaged for it, is dropped at once (`putAside`). `legacy_alter_table` is on meanwhile, so a view someone added to the file stays as it is.
   Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
   the copy of a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
