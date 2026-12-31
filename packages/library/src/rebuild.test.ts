@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
@@ -158,6 +158,17 @@ it("an open of an index from before the index of unspaced text builds it anew, o
   lib.close();
   lib = openLibrary(lib.root);
   expect(exec.mock.calls.filter(([sql]) => sql === BUILT)).toHaveLength(1);
+});
+
+it("a page damaged while an open builds the index is counted as left out", () => {
+  const meta = lib.pathOf(lib.list()[0]!, META_FILE);
+  lib.close();
+  rmSync(path());
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  once(BUILT, () => writeFileSync(meta, "{"));
+  lib = openLibrary(lib.root);
+  expect(lib.list()).toHaveLength(2);
+  expect(vi.mocked(console.warn).mock.calls).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
 });
 
 it("an open that finds the index built by another meanwhile keeps that one", () => {

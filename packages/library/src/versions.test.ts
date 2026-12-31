@@ -108,6 +108,14 @@ describe("versions", () => {
     expect(lib.get(whole.id)).toMatchObject({ version: 2, versionOf: cut.id });
   });
 
+  it("a page whose warnings are not a list is listed as a whole one", () => {
+    const page = lib.search("zanzibarite")[0]!;
+    const path = lib.pathOf(page, META_FILE);
+    writeFileSync(path, JSON.stringify({ ...(JSON.parse(readFileSync(path, "utf8")) as object), warnings: 5 }));
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(lib.get(page.id)).toMatchObject({ version: 1, versions: 1 });
+  });
+
   it("a cut copy with a later saved time is the latest", async () => {
     await lib.importFile(file("whole.html", gorse().whole));
     expect(await lib.importFile(file("cut.html", gorse("2026-09-02T09:00:00Z").cut))).toMatchObject({ version: 2, versions: 2 });
