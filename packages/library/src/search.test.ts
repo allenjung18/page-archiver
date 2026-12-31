@@ -150,7 +150,7 @@ describe("search in text written without spaces", () => {
     ["Khmer", "ខ្ញុំញ៉ាំបាយ"],
     ["Burmese", "ကျွန်တော်ထမင်းစားသည်"],
     ["Bopomofo", "ㄅㄆㄇㄈ"],
-    ["Half width", "ﾃﾞｰﾀとカメラを保存"],
+    ["Half width", "ﾃﾞｰﾀとカメラを保存、ｳｪﾌﾞpage"],
     ["Site only", "A page in English.", "毎日新聞"],
   ];
 
@@ -195,6 +195,7 @@ describe("search in text written without spaces", () => {
     ["ㄆㄇ", ["Bopomofo"]],
     ["ﾃﾞ", ["Half width"]],
     ["メラ", ["Half width"]],
+    ["page NOT english", ["Half width"]],
     ["新聞", ["Site only"]],
     ["서울에서", ["Korean"]],
     ["서울", []],
@@ -225,12 +226,25 @@ describe("search in text written without spaces", () => {
     expect(stored).toEqual(["Chinese", "Japanese", "Mixed", "Thai", ...indexed.map(([title]) => title)].sort());
   });
 
+  it("puts a page with the word in its title first for one of two words that many such pages have", () => {
+    for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝と${i % 2 ? "whelk" : "limpet"}の話。${"海".repeat(200)}`);
+    add("handbook", "Whelk handbook", "Shells.");
+    expect(lib.search("whelk OR limpet", { limit: 1 }).map((h) => h.title)).toEqual(["Whelk handbook"]);
+  });
+
   it("puts a page with the word in its title first, also when it is joined to such text", () => {
     add("weak", "Notes", `One mention of quahog. ${"clam ".repeat(200)}`);
     for (let i = 0; i < 20; i++) add(`text${i}`, `貝 ${i}`, `貝とquahogの話。${"海".repeat(200)}`);
-    add("strong", "quahogの入門", "貝の本");
+    add("zenith", "quahogの入門", "貝の本");
     expect(lib.search("quahog", { limit: 1 }).map((h) => h.title)).toEqual(["quahogの入門"]);
     expect(lib.search("quahog")).toHaveLength(22);
+    add("handbook", "Curlew handbook", "Birds.");
+    add("mention", "雑記", `${"海".repeat(3000)}のcurlewの${"海".repeat(3000)}`);
+    expect(lib.search("curlew").map((h) => h.title)).toEqual(["Curlew handbook", "雑記"]);
+    add("guide", "curlewの本", "鳥");
+    const [guide, handbook] = ["guide", "handbook"].map((id) => lib.search("curlew").find((h) => h.id === id)!.score) as [number, number];
+    expect(guide / handbook).toBeGreaterThan(0.6);
+    expect(guide / handbook).toBeLessThan(1.6);
     add("aside", "海の本", "海の入門書");
     expect(lib.search("入門").map((h) => h.title)).toEqual(["quahogの入門", "海の本"]);
   });

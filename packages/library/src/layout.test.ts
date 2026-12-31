@@ -54,6 +54,7 @@ describe("indexed text", () => {
     ["<ul>List<li>one</li><li>two</li></ul>", "List one two"],
     ["<table><tr><td>a</td><td>b</td></tr></table>", "a b"],
     ["<label>Size</label><select><option>S<option>M</select><button>Buy</button>", "Size S M Buy"],
+    ["one<progress>two</progress>three", "one two three"],
     ["one<input>two<meter>three</meter><progress>four</progress><output>five</output>six", "one two three four five six"],
     ["<ruby>WWW<rt>World Wide Web</rt></ruby>", "WWW World Wide Web"],
     ["<x-card>One</x-card><x-card>Two</x-card>", "One Two"],

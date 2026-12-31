@@ -411,8 +411,9 @@ as long again to be listed. When the index cannot even be read after the wait, t
 503, and nothing was stored.
 
 Restart `pa serve` after an update, before any other `pa` command: a page saved by one still
-running the old version may not be found by its text until `pa reindex`. After a restart of `pa serve`, reload a reader tab that was open before it: its token is no
-longer good.
+running the old version may not be found by its text until `pa reindex`. Do not use two versions of
+`pa` on one library. After a restart of `pa serve`, reload a reader tab that was open before it:
+its token is no longer good.
 An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most
 saves, tag changes and deletes that the library refuses with nothing changed (409), or that leave

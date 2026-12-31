@@ -695,9 +695,14 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   characters it keeps the score and snippet of the first, so the pages for a word of a spaced language
   come in the order they had; a Latin word inside such text (`新しいiPhone`) is an extra hit.
   The scores of the two are on different scales (a word most of the second's pages have scores near 0 there), so
-  those of the second are multiplied until its best hit equals the best of the first. Snippets are made for the
-  pages that are returned only. The trigger `pages_unspaced` takes a deleted page out of the second index also
-  when an earlier version, still running, deletes it; a page that one saves is not in the second index until a reindex.
+  those of the second are multiplied by how rare the query is in the first over how rare it is in the second
+  (the rarity of `bm25`, with the pages found as the count: exact for one word, near for more, and never below 1
+  for a query with `OR`, whose words are each rarer than the pages found together).
+  Snippets are made for the pages that are returned only, in one pass over each index.
+  The trigger `pages_unspaced` takes a deleted page out of the second index also when an earlier version, still
+  running, deletes it; a page that one saves is not in the second index until a reindex. An earlier version that
+  opens the library afterwards rebuilds the index as it knows it: a server of this version that is still open then
+  gives wrong pages for such text until it is started again.
   Measured on 3,000 made-up pages (27.6 MB of text, 1,200 of them with such characters), SQLite tables alone:
 
   | Index | Size | Build | One save | `東京` |

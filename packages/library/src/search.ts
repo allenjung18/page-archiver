@@ -129,10 +129,12 @@ export function listPages(db: Database.Database, filters: Filters = {}): PageRec
 }
 
 const MOST_SNIPPET_WORDS = 64;
+const LEAST_RARITY = 1e-6;
 
 const hitsIn = (index: string, query: string): string => `SELECT rowid AS page, bm25(${index}, 10.0, 2.0, 2.0, 1.0) AS score FROM ${index} WHERE ${index} MATCH ${query}`;
-const snippetIn = (index: string, query: string, words: number): string =>
-  `(SELECT snippet(${index}, -1, @open, @close, '…', ${words}) FROM ${index} WHERE ${index} MATCH ${query} AND rowid = (SELECT p.rowid FROM pages p WHERE p.id = chosen.id))`;
+const rarityIn = (index: string, hits: string): string => `(SELECT max(@leastRarity, ln((SELECT count(*) + 1 FROM ${index}_docsize) / (count(*) + 0.5) - 1)) FROM ${hits})`;
+const snippetsIn = (index: string, query: string, place: string, words: number): string =>
+  `SELECT ${place} AS place, snippet(${index}, -1, @open, @close, '…', ${words}) AS snippet FROM ${index} WHERE ${index} MATCH ${query} AND ${place} IN (SELECT place FROM chosen)`;
 
 export function searchPages(db: Database.Database, query: string, opts: SearchOptions = {}): SearchHit[] {
   if (query.includes("\0")) throw new QueryError("a search cannot contain a NUL character");
@@ -144,26 +146,29 @@ export function searchPages(db: Database.Database, query: string, opts: SearchOp
     WITH spaced AS MATERIALIZED (${hitsIn(TEXT_INDEX, "@match")}),
          unspaced AS MATERIALIZED (${hitsIn(UNSPACED_INDEX, "@spread")}),
          hits AS (
-           SELECT page, score, 0 AS isUnspaced FROM spaced WHERE page NOT IN (SELECT id FROM ${UNSPACED_INDEX}_docsize) OR (@spacedFirst AND page IN (SELECT page FROM unspaced))
+           SELECT page AS place, score FROM spaced WHERE page NOT IN (SELECT id FROM ${UNSPACED_INDEX}_docsize) OR (@spacedFirst AND page IN (SELECT page FROM unspaced))
            UNION ALL
-           SELECT page, score * coalesce((SELECT min(score) FROM spaced) / (SELECT min(score) FROM unspaced), 1), 1
+           SELECT -page, score * ${rarityIn(TEXT_INDEX, "spaced")} / ${rarityIn(UNSPACED_INDEX, "unspaced")}
            FROM unspaced WHERE NOT (@spacedFirst AND page IN (SELECT page FROM spaced))),
          chosen AS MATERIALIZED (
-           SELECT ${COLUMNS}, hits.score, hits.isUnspaced
-           FROM hits JOIN page_versions v ON v.rowid = hits.page
+           SELECT ${COLUMNS}, hits.score, hits.place
+           FROM hits JOIN page_versions v ON v.rowid = abs(hits.place)
            ${w.sql.length ? `WHERE ${w.sql.join(" AND ")}` : ""}
            ORDER BY hits.score, v.captured_at DESC, v.id
-           LIMIT ?)
-    SELECT *, iif(isUnspaced, ${snippetIn(UNSPACED_INDEX, "@spread", Math.min(MOST_SNIPPET_WORDS, words * 2))}, ${snippetIn(TEXT_INDEX, "@match", words)}) AS snippet
-    FROM chosen ORDER BY score, capturedAt DESC, id`;
-  let rows: Array<Row & { snippet: string; score: number; isUnspaced: number }>;
+           LIMIT ?),
+         snippets AS MATERIALIZED (
+           ${snippetsIn(TEXT_INDEX, "@match", "+rowid", words)}
+           UNION ALL
+           ${snippetsIn(UNSPACED_INDEX, "@spread", "-rowid", Math.min(MOST_SNIPPET_WORDS, words * 2))})
+    SELECT * FROM chosen JOIN snippets USING (place) ORDER BY score, capturedAt DESC, id`;
+  let rows: Array<Row & { snippet: string; score: number; place: number }>;
   try {
-    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1 }, ...w.params, limitOf(opts)) as typeof rows;
+    rows = db.prepare(sql).all({ open: mark.open, close: mark.close, match, spread: spreadQuery(match), spacedFirst: isUnspaced(match) ? 0 : 1, leastRarity: /\bOR\b/.test(match) ? 1 : LEAST_RARITY }, ...w.params, limitOf(opts)) as typeof rows;
   } catch (err) {
     if (opts.raw && (err as { code?: string }).code === "SQLITE_ERROR") throw new QueryError(`not an FTS5 query: ${query} (${(err as Error).message})`, { cause: err });
     throw err;
   }
-  return rows.map(({ isUnspaced: isSpread, ...row }) => toRecord(isSpread ? { ...row, snippet: closeUp(row.snippet) } : row));
+  return rows.map(({ place, ...row }) => toRecord(place < 0 ? { ...row, snippet: closeUp(row.snippet) } : row));
 }
 
 export function findPage(db: Database.Database, idOrPrefix: string): PageRecord {
