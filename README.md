@@ -487,7 +487,7 @@ tags that were not saved, or a file or folder left in the library. The badge is 
 went well: Chrome clears a tab's badge when the tab loads a new page, and the extension draws it
 again when the tab's address changes, with or without a load, when a tab closes, and when a save or
 the popup gives it cause to. A running save shows `…`; else a page that was not saved shows `!`;
-else the page now shown keeps its own mark; else `•` stands for the other two. News of a tab that is
+else the page now shown keeps its own mark; else `•` stands for the other three. News of a tab that is
 already closed shows on the tabs of normal windows that have no mark of their own, and news of a closed private tab
 never reaches the badge: the popup is where to look. A private window's pages are told in private windows only. A page the
 tab left before it was read is not saved. When a save is cut off after the page was sent, the popup
