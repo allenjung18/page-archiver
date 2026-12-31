@@ -547,8 +547,8 @@ at the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in the
 attributes and stylesheets, and one inside that, also when its quotes are written as character references
 (`&quot;`), up to four deep. In a page in base64 the `data:` of a link and the name of the token's `<meta>` may be
 written with references too (`data&colon;`, `pa&#45;token`). The references in its bytes are decoded only when the bytes
-hold `<meta` or `srcdoc` (`HOLDS_NAMES`), or a `data:`, a `srcdoc` or a reference that writes a character of `data:`, a tab
-or a line break (`MAY_DECODE_TO_DATA`), which the bytes of an image seldom do. A `data:`
+hold `srcdoc`, `<meta` (`HOLDS_NAMES`), `data:` or a reference that writes a character of `data:`, a tab or a line break
+(`MAY_DECODE_TO_DATA`), which the bytes of an image seldom do. A `data:`
 document in a frame or an `<object>` is gone by then: the
 sanitizer has taken it out.
 
