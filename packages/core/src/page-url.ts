@@ -70,7 +70,7 @@ function dropCssUrls(css: string, refs: readonly CssRef[], drop: typeof dropLink
 
 export function dropCssCredentials(text: string, hosts: ReadonlySet<string>): string {
   let css = CSS.reduce((written, form) => written.replace(form, dropFor(hosts)), text);
-  if (!/[\t\n\r\\]/.test(css) || !/@|%40|\\0*40/.test(css)) return css;
+  if (!/@|%40|\\0*40/.test(css)) return css;
   for (const refsOf of [urlTokens, imageSetStrings, importStrings]) css = dropCssUrls(css, refsOf(css), dropLinkCredentials, hosts);
   return dropCssUrls(css, customPropertyStrings(css, "list"), dropTextCredentials, hosts);
 }
@@ -79,7 +79,7 @@ type IsLogin = (written: string, start: string, rest: string) => boolean;
 
 const isAnyLogin: IsLogin = () => true;
 
-const HOST_NAME_THEN_TEXT = /^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+(?::\d*)?\s/;
+const HOST_NAME_THEN_TEXT = /^[\t\n\r]*[^\s:.]+(?:\.[^\s:.]+)+\.?(?::\d*)?\s/;
 
 const isLoginInText: IsLogin = (written, start, rest) => {
   if (/[\\/][\t\n\r]*$/.test(start) && /^[^\s\\/?#]*(?:[\\/]|[?#]\S)/.test(rest)) return true;
@@ -96,7 +96,8 @@ function dropSplit(text: string, form: RegExp, hosts: ReadonlySet<string>, isLog
     const [whole, start, host] = m as unknown as [string, string, string];
     const from = at[m.index + start.length - 1]! + 1;
     const to = at[m.index + whole.length - host.length - 1]! + 1;
-    if (!hostIn(hosts, `http://${host}`) || !isLogin(text.slice(from, to), start, host + joined.slice(m.index + whole.length))) continue;
+    const next = m.index + whole.length;
+    if (!hostIn(hosts, `http://${host}`) || !isLogin(text.slice(from, to), start, joined.slice(next, next + 2))) continue;
     out += text.slice(end, from);
     end = to;
   }

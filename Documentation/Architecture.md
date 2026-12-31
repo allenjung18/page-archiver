@@ -537,7 +537,7 @@ sanitizer has taken it out.
 
 `dropLinkCredentials` (`page-url.ts`) reads a URL attribute as a browser does, without tabs and line breaks, and takes out
 every user name and password of the page's host. In any other attribute `dropTextCredentials` leaves what looks like a
-sentence: words between the `https:` and the `@` with white space in them, no `name:password` and no path after the host
+sentence: words between the `https:` and the `@` with white space in them, no `name:password` and no path or query after the host
 (`isLoginInText`). `dropCssCredentials` reads each URL in a stylesheet
 with its escapes undone, and writes it anew only when it took a user name or password out.
 

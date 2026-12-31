@@ -34,6 +34,8 @@ it.each([
   ["a newline in a longdesc", `<img longdesc="https://bob.x\ncret@a.test">`, `longdesc="https://a.test"`],
   ["a tab in an encoded link in a url()", `<style>p{b:url("/r?u=https%3A%2F%2Fbob%3As3\tcret%40a.test%2F")}</style>`, `url("/r?u=https%3A%2F%2Fa.test%2F")`],
   ["a style end tag written as a CSS escape in a url()", `<style>p{b:url("https://bob:s3\tcret@a.test/\\3c /style>\\3c img src=x>")}</style>`, `url("https://a.test/\\3c /style>\\3c img src=x>")}</style>`],
+  ["a space in a password in one line of CSS", `<p style="b:url('https://bob:s3 cret@a.test/i.png')">x</p>`, `url(&quot;https://a.test/i.png&quot;)`],
+  ["a tab in a lowsrc", `<img lowsrc="https://bob.x&#9;s3cret@a.test">`, `lowsrc="https://a.test"`],
 ])("reads %s as a browser does, and drops the password in it", (_, body, clean) => {
   expect(stored(body)).toContain(clean);
 });
@@ -47,6 +49,7 @@ it.each([
   "write to https:\nbob@a.test",
   "//TODO: ask bob@a.test",
   "see https://\na.test:8443\nbob@a.test",
+  "see https://a.test.\nbob@a.test",
   "is it https://a.test or bob@a.test? ask",
   "https: write to bob@a.test/",
 ])("keeps the text %j of a data attribute whole, on an http page too", (text) => {
@@ -56,4 +59,10 @@ it.each([
 it("leaves CSS that holds no password as it is written", () => {
   const css = `@import "//b.test/a\\20 b.css";p{b:url("https://bob@b.test/\tx");c:url( //a.test/\\40 );--n:"https://a.test:8443\\a by bob@a.test";content:"\\201c https://a.test\\a bob@a.test"}`;
   expect(stored(`<style>${css}</style>`)).toContain(`<style>${css}</style>`);
+});
+
+it("reads an attribute with many split passwords in one go", () => {
+  const start = performance.now();
+  expect(stored(`<p data-n="${"http://u\t:p@a.test/ ".repeat(50_000)}">x</p>`)).not.toContain(":p@");
+  expect(performance.now() - start).toBeLessThan(5000);
 });
