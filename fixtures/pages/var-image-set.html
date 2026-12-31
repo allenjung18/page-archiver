@@ -10,7 +10,8 @@
      (a relative string, resolved against that sheet). Each must be inlined: opened from disk with
      no CSP, the archive must make no request: one that failed live (a 404) is set aside. The
      strings that are not images (a content value, a font name, the page's own file name, which the
-     browser did fetch, and one used only on :hover, which it never did) must be kept as written. -->
+     browser did fetch, and one used only on :hover, which it never did, and the
+     address of a picture the page shows as that picture's caption) must be kept as written. -->
 <link rel="stylesheet" href="{{ASSETS}}/css/var-image-set.css">
 <style>
   :root { --root-image: "{{ASSETS}}/img/lazy-3.png?vi-root"; --label: "Kept as written"; --face: "Georgia"; --self: "var-image-set.html"; }
@@ -22,6 +23,7 @@
   .hover { --later: "{{ASSETS}}/img/lazy-6.png?vi-hover"; }
   .hover:hover { background-image: image-set(var(--later) 1x); }
   .label::after { content: var(--label); font-family: var(--face), serif; }
+  .caption::after { content: var(--caption); }
   .label::before { content: var(--self) " / "; }
 </style>
 </head>
@@ -38,6 +40,7 @@
       <div class="box missing"></div>
       <div class="box hover"></div>
       <p class="label"></p>
+      <p class="caption" style="--caption:'{{ASSETS}}/img/lazy-4.png?vi-shown#name'"><img src="{{ASSETS}}/img/lazy-4.png?vi-shown" width="200" height="80" alt=""></p>
     </div>
   </article>
 </main>

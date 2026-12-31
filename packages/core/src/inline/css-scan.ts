@@ -158,7 +158,7 @@ export function hasCssRefs(text: string): boolean {
   return text.includes("\\") && (urlTokens(text).length > 0 || imageSetStrings(text).length > 0 || customPropertyStrings(text, "decl").length > 0);
 }
 
-function isImageSet(name: string): boolean {
+export function isImageSet(name: string): boolean {
   return name === "image-set" || name === "-webkit-image-set";
 }
 

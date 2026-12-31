@@ -6,6 +6,7 @@ import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineU
 import { effectiveMime, isHtmlPage, normalizeMime } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
 import { fileUri, pageFragment } from "./fragment.ts";
+import { holdStrings } from "./held-strings.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
@@ -112,8 +113,10 @@ async function inlineSvgImageAttr(el: Element, name: string, value: string, ctx:
 export async function inlineDocument(doc: Document, ctx: HtmlContext): Promise<void> {
   const page = new URL(ctx.pageUrl ?? ctx.baseUrl, ctx.baseUrl);
   page.hash = "";
-  ctx = { ...ctx, quirks: doc.mode === "quirks", page: page.href };
+  const held = holdStrings();
+  ctx = { ...ctx, quirks: doc.mode === "quirks", page: page.href, held };
   await inlineElements(allElements(doc), ctx, { sheets: new Map(), scopes: new Map(), inlineElements });
+  held.settle(doc);
 }
 
 async function inlineElements(elements: readonly Element[], ctx: HtmlContext, sprites: SpriteState): Promise<void> {

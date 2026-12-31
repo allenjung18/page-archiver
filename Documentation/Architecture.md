@@ -266,7 +266,7 @@ element that was not in that place as the clone was made, or one tree ends befor
 `inlineDocument` (`inline/html.ts`) walks the document; the parts it calls are in files of their own:
 `inline/css.ts` (stylesheets), `inline/css-scan.ts` (reading CSS text, nothing fetched),
 `inline/css-import.ts` (reading an `@import`), `inline/fragment.ts` (a URL's `#fragment`),
-`inline/sprites.ts` (SVG references to other files), `inline/animation.ts` (SVG animations),
+`inline/held-strings.ts` (custom properties that are only text), `inline/sprites.ts` (SVG references to other files), `inline/animation.ts` (SVG animations),
 `inline/media.ts` (video and audio), `inline/links.ts` (absolute URLs and what is set aside) and
 `inline/remote.ts` (the last check that nothing remote is left, "Sanitizing" below).
 `inline/sprites.ts` inlines what it copied through `SpriteState.inlineElements`, which
@@ -315,7 +315,8 @@ element that was not in that place as the clone was made, or one tree ends befor
   image's, a PNG served as `text/html` or `application/json` say, as Chromium decodes one whatever
   the type; an SVG it takes only as `image/svg+xml`) becomes a `data:` URI string, and
   one it asked for whose bytes cannot be had (`ctx.requested`: an HTTP error live, or a cap)
-  becomes `"data:"` and a comment with its URL. Any other string is kept as written: a custom
+  becomes `"data:"` and a comment with its URL. Any other string is kept as written, and so
+  is one the page only shows as text (next item): a custom
   property holds font names and `content` text as often as images, a fallback or an `if()` branch
   may never be the value, and only the browser's fetch tells them apart. `capture()` (the CLI and the server) passes `fetched` from the recorder (a 2xx
   response, but not one that broke off with no whole one before it) and `requested` from it too (any response). The extension passes `fetched` from each
@@ -332,6 +333,17 @@ element that was not in that place as the clone was made, or one tree ends befor
   `X-Content-Type-Options: nosniff`, whose body Chromium's ORB blocks, so the recorder holds no
   bytes for it), stays a live URL, and an archive opened from
   disk with no CSP fetches it if that value ever applies; served by the library, the CSP refuses it.
+- A custom property that is only text (`--name: "photo.png"`, shown with `content: var(--name)`) can
+  equal the address of an image the page fetched. Which it is depends on every style of the
+  document, so `inlineCustomPropertyStrings` puts a mark in place of each string it would replace
+  (`HeldStrings.hold`, `inline/held-strings.ts`), and `settle` replaces the marks when every sheet
+  is in the document. The string is put back as written when a declaration uses its property and
+  none can make an image of it; else it gets the image. A use makes an image when its value holds an
+  `image-set()` or a custom function's call, when it is in an `@function` or in a sheet postcss
+  cannot parse, or when it is an SVG attribute with an `image-set()`; a use in another custom
+  property counts as that property's uses do. This goes by the property's name in the whole
+  document, not by element: a name used both ways gets the image everywhere, and so does one that
+  nothing uses. `inlineCss` called directly has no `held` and always puts the image in.
 - `img src` (with `srcset`, `sizes`, `loading` removed, and `srcset` and `sizes` of a `<source>` too), `input type=image`, `video poster`,
   SVG `<image>`/`<feImage>` `href`, and `background` become `data:` URIs (`inlineAttr`); one that
   cannot be had is set aside and reported.

@@ -218,6 +218,7 @@ const FIXTURES: Record<string, Fixture> = {
       expect(count(html, /--[\w-]+:\s*(?:&quot;|"|')data:image\/png;base64,/g)).toBe(4);
       expect(html).toMatch(/--gone: "data:" \/\* page-archiver unfetched: http:\/\/127\.0\.0\.1:\d+\/img\/missing\.png\?vi-404 \*\//);
       expect(html).toContain('--label: "Kept as written"');
+      expect(html).toMatch(/style="--caption:'http:\/\/127\.0\.0\.1:\d+\/img\/lazy-4\.png\?vi-shown#name'"/);
       expect(html).toContain('--self: "var-image-set.html"');
       expect(html).toContain('--face: "Georgia"');
       expect(html).toMatch(/--later: "http:\/\/127\.0\.0\.1:\d+\/img\/lazy-6\.png\?vi-hover"/);

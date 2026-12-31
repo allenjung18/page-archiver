@@ -4,6 +4,7 @@ import { frameName, withoutDataContent } from "../frames.ts";
 import type { Resource } from "../resources.ts";
 import { atRuleName, groupEnd, honouredImports, parseImport, unescapeImportName, type ImportParams } from "./css-import.ts";
 import { afterToken, customPropertyStrings, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isUrlEntry, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type StringScope } from "./css-scan.ts";
+import type { HeldStrings } from "./held-strings.ts";
 import { imageMime } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
 import { isFontFile, pruneFontSrc, type FontFilter } from "./fonts.ts";
@@ -17,6 +18,7 @@ export interface CssContext {
   requested?: ((url: string) => boolean) | undefined;
   quirks?: boolean | undefined;
   page?: string | undefined;
+  held?: Pick<HeldStrings, "hold"> | undefined;
 }
 
 export const MAX_IMPORT_DEPTH = 16;
@@ -170,9 +172,10 @@ export async function inlineCustomPropertyStrings(text: string, base: string, ct
       const asWritten = text.slice(r.index, r.index + r.length);
       if (!url || !(fetched(url) || requested(url))) return asWritten;
       const res = await getAnswer(url, ctx);
-      if (!res) return `"data:" /*${unfetchedNote("", url)}*/`;
-      const mime = imageMime(res.mime, res.bytes);
-      return mime ? `"${fileUri({ ...res, mime }, url)}"` : asWritten;
+      const mime = res && imageMime(res.mime, res.bytes);
+      if (res && !mime) return asWritten;
+      const image = res && mime ? `"${fileUri({ ...res, mime }, url)}"` : `"data:" /*${unfetchedNote("", url)}*/`;
+      return ctx.held ? ctx.held.hold(asWritten, image) : image;
     }),
   );
   let out = "";
