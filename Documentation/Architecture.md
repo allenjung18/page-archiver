@@ -113,7 +113,10 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    library server (`CaptureOptions.server`: the server passes its own address, `pa save` the
    default one, `DEFAULT_PORT`, so a server on another port is refused only as any loopback
    host other than the page's own is) by any loopback name, are refused, before the fetch and at each redirect, which is
-   followed by hand (`maxRedirects: 0`, at most `MAX_REDIRECTS`). Results are cached. A failure
+   followed by hand (`maxRedirects: 0`, at most `MAX_REDIRECTS`). A request whose connection is lost before any answer
+   (`lostBeforeAnswer`) is sent once more, once for each resource: Playwright keeps connections open and shares them between captures,
+   and a server may close an idle one just as it is used again. The second request passes the same checks and has what is left of the
+   first one's `FETCH_TIMEOUT_MS`. An HTTP error, a timeout, or an answer that broke off is not asked for again. Results are cached. A failure
    or a refusal is a warning, never a failed capture.
 7. **Assemble.** `assemble` → `buildFrame` (`assemble.ts`) for each frame: `sanitizeDocument`,
    then `inlineDocument` (below), then each captured child frame built the same way and written

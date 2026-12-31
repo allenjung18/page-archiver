@@ -86,6 +86,12 @@ async function attempt<T>(what: string, warn: (m: string) => void, make: () => P
 }
 
 export const MAX_REDIRECTS = 20;
+const FETCH_TIMEOUT_MS = 30_000;
+
+function lostBeforeAnswer(err: unknown): boolean {
+  const [what = "", ...log] = (err as Error).message.split("\n");
+  return /(ECONNRESET|EPIPE|socket hang up)$/.test(what) && !log.some((line) => line.includes("← "));
+}
 
 export async function fetchForPage(
   requests: PageRequests,
@@ -93,15 +99,26 @@ export async function fetchForPage(
   page: { pageUrl: string; server?: string | undefined },
 ): Promise<{ status: number; mime: string; bytes: Uint8Array }> {
   let target = url;
-  for (let hop = 0; ; hop++) {
+  let hop = 0;
+  let timeout = FETCH_TIMEOUT_MS;
+  let triedAgain = false;
+  for (;;) {
     const why = refusal(target, page.pageUrl, page.server);
     if (why) throw new Error(`refused: ${hop ? `redirected to ${target}, ` : ""}${why}`);
     const request = credentialsFor(target, page.pageUrl) === "include" ? requests.withCookies : requests.withoutCookies;
-    const res = await request.get(target, { timeout: 30_000, failOnStatusCode: false, maxRedirects: 0 });
+    const asked = performance.now();
+    const res = await request.get(target, { timeout, failOnStatusCode: false, maxRedirects: 0 }).catch((err: unknown) => {
+      if (triedAgain || !lostBeforeAnswer(err)) throw err;
+    });
+    if (!res) {
+      triedAgain = true;
+      timeout = Math.max(1, timeout - (performance.now() - asked));
+      continue;
+    }
     const location = res.headers()["location"];
     if (res.status() >= 300 && res.status() < 400 && location) {
       await res.dispose().catch(() => undefined);
-      if (hop >= MAX_REDIRECTS) throw new Error(`more than ${MAX_REDIRECTS} redirects`);
+      if (hop++ >= MAX_REDIRECTS) throw new Error(`more than ${MAX_REDIRECTS} redirects`);
       target = new URL(location, target).href;
       continue;
     }

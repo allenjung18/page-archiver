@@ -19,6 +19,7 @@ let slowAsked: number;
 let onceAsked: number;
 let onceIsPage: boolean;
 let cutOnce: Set<string>;
+let resets: number;
 
 const copyWarnings = (warnings: string[]) => warnings.filter((w) => !w.startsWith("network not idle"));
 const picture = (res: ServerResponse) => res.writeHead(200, { "Content-Type": "image/png" }).end(PIXEL);
@@ -34,6 +35,9 @@ const server = createServer((req, res) => {
   } else if (req.url === "/moved") {
     res.end();
     if (late) picture(late);
+  } else if (req.url === "/reset.png") {
+    if (resets-- > 0) req.socket.resetAndDestroy();
+    else picture(res);
   } else if (req.url === "/cut.png" && (req.headers["sec-fetch-dest"] === "image" || !refetched)) {
     res.writeHead(200, { "Content-Type": "image/png", "Content-Length": 1000 }).write(PIXEL);
     setTimeout(() => res.destroy(), 50);
@@ -153,6 +157,20 @@ for (const [what, again, kept, expected] of [
     expect(html).toContain(kept);
     expect(html).not.toContain('base64,"');
     expect(warnings).toEqual(expected);
+  });
+}
+
+for (const [what, times, kept, expected] of [
+  ["once is fetched again", 1, `src="data:image/png;base64,${PIXEL.toString("base64")}"`, []],
+  ["twice is set aside with one warning", 2, "/reset.png", [expect.stringMatching(/\/reset\.png: fetch failed \(.*ECONNRESET\); set aside$/)]],
+] as const) {
+  test(`an image whose connection is reset before any answer ${what}`, async ({ browser }) => {
+    resets = times;
+    first = '<img loading="lazy" style="display: none" src="/reset.png">';
+    const { html, warnings } = await capture(origin, { browser });
+    expect(html).toContain(kept);
+    expect(warnings).toEqual(expected);
+    expect(resets).toBe(times === 1 ? -1 : 0);
   });
 }
 
