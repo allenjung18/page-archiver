@@ -32,9 +32,10 @@ button:disabled { opacity: 0.6; cursor: default; }
 button[aria-busy="true"] { cursor: progress; }
 button.link { background: none; color: var(--accent); border: none; padding: 0; text-align: left; text-decoration: underline; }
 #status { margin: 0; min-height: 1.4em; overflow-wrap: anywhere; }
-#status[data-kind="saved"] { color: var(--ok); }
-#status[data-kind="downloaded"] { color: var(--warn); }
-#status[data-kind="failed"] { color: var(--bad); }
+#server-status { margin: 0; overflow-wrap: anywhere; }
+[data-kind="saved"] { color: var(--ok); }
+[data-kind="downloaded"] { color: var(--warn); }
+[data-kind="failed"] { color: var(--bad); }
 details { color: var(--muted); }
 #server-form { display: flex; gap: 6px; margin-top: 6px; }
 #server-form input { flex: 1; min-width: 0; }

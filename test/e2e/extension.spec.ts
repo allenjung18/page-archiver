@@ -349,6 +349,7 @@ test("the popup takes a corrected server address, wraps a long message and looks
     await never.getByRole("button", { name: "Set" }).click();
     await never.locator("#server").fill("http://127.0.0.1:47781/");
     await never.locator("#server").press("Enter");
+    await expect(never.getByRole("status").filter({ hasText: "Set ✓" })).toBeVisible();
     await expect.poll(() => ext.worker.evaluate(async () => (await (globalThis as unknown as Session).chrome.storage.local.get("server"))["server"])).toBe("http://127.0.0.1:47781/");
 
     const page = await ext.context.newPage();

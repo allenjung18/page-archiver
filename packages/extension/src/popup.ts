@@ -52,12 +52,19 @@ async function targetTab(): Promise<Tab | undefined> {
   return tab;
 }
 
-async function serverSetting(form: HTMLFormElement, server: HTMLInputElement): Promise<void> {
-  const stored = (await chrome.storage.local.get(SERVER_KEY))[SERVER_KEY];
-  server.value = typeof stored === "string" && stored ? stored : DEFAULT_SERVER;
-  server.addEventListener("input", () => server.setCustomValidity(""));
-  form.addEventListener("submit", (e) => {
+function serverSetting(form: HTMLFormElement, server: HTMLInputElement, said: HTMLElement): Promise<void> {
+  const say = (text: string, kind?: SaveResult["kind"]) => {
+    said.textContent = text;
+    if (kind) said.dataset["kind"] = kind;
+    else delete said.dataset["kind"];
+  };
+  server.addEventListener("input", () => {
+    server.setCustomValidity("");
+    say("");
+  });
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    say("");
     const value = normalizeServer(server.value);
     if (!value) {
       server.setCustomValidity("An http:// address, such as " + DEFAULT_SERVER);
@@ -65,7 +72,17 @@ async function serverSetting(form: HTMLFormElement, server: HTMLInputElement): P
       return;
     }
     server.value = value;
-    void chrome.storage.local.set({ [SERVER_KEY]: value });
+    try {
+      await chrome.storage.local.set({ [SERVER_KEY]: value });
+      say("Set ✓", "saved");
+    } catch (err) {
+      say(`Not set: ${(err as Error).message}`, "failed");
+    }
+  });
+  return chrome.storage.local.get(SERVER_KEY).then(({ [SERVER_KEY]: stored }) => {
+    if (server.value) return;
+    server.value = typeof stored === "string" && stored ? stored : DEFAULT_SERVER;
+    server.setCustomValidity("");
   });
 }
 
@@ -76,7 +93,7 @@ async function main(): Promise<void> {
   const saveButton = $<HTMLButtonElement>("save");
   const status = $<HTMLParagraphElement>("status");
   const open = $<HTMLButtonElement>("open");
-  const server = $<HTMLInputElement>("server");
+  const settingRead = serverSetting($<HTMLFormElement>("server-form"), $<HTMLInputElement>("server"), $("server-status"));
 
   const tab = await targetTab();
   const savable = tab?.id !== undefined && /^https?:\/\//i.test(tab.url ?? "");
@@ -119,7 +136,7 @@ async function main(): Promise<void> {
   };
   if (tab?.id !== undefined) void showEarlier(tab.id, false).catch(() => undefined);
 
-  await serverSetting($<HTMLFormElement>("server-form"), server);
+  await settingRead;
 
   saveButton.addEventListener("click", async () => {
     if (!savable) return;

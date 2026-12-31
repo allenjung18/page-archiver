@@ -197,4 +197,56 @@ describe("the popup's page", () => {
     expect(a.saves[0]).toMatchObject({ incognito: true });
   });
 
+  const field = () => document.querySelector<HTMLInputElement>("#server")!;
+  const said = () => document.querySelector("#server-status")!;
+  const submitIsStopped = () => !document.querySelector("#server-form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  const type = (text: string) => {
+    field().value = text;
+    field().dispatchEvent(new Event("input"));
+  };
+
+  it.each<[string, string, boolean, string, string]>([
+    ["Set with a typed address", "http://127.0.0.1:1", true, "http://127.0.0.1:1/", "http://127.0.0.1:1/"],
+    ["a typed address and no Set", "http://127.0.0.1:2", false, "http://127.0.0.1:2", "http://127.0.0.1:9/"],
+    ["Set with nothing typed", "", true, "http://127.0.0.1:9/", "http://127.0.0.1:9/"],
+  ])("before the stored server is read, %s is neither lost nor sent by the form itself", async (_, typed, press, shown, kept) => {
+    const store = memoryStore({ server: "http://127.0.0.1:9/" });
+    let read: () => void = () => undefined;
+    const get = store.get.bind(store);
+    store.get = async (keys) => {
+      const before = await get(keys);
+      await new Promise<void>((r) => (read = r));
+      return before;
+    };
+    const p = await open(async () => none, URL_, { store });
+    await new Promise((r) => setTimeout(r, 20));
+    if (typed) type(typed);
+    if (press) expect(submitIsStopped()).toBe(true);
+    read();
+    await vi.waitFor(() => expect(p.button.disabled).toBe(false));
+    expect(field().value).toBe(shown);
+    expect(field().validity.customError).toBe(false);
+    expect(store.data["server"]).toBe(kept);
+  });
+
+  it.each<[string, string, Error | undefined, string, string | undefined]>([
+    ["was set", "http://127.0.0.1:1/", undefined, "Set ✓", "saved"],
+    ["could not be stored", "http://127.0.0.1:1/", new Error("quota exceeded"), "Not set: quota exceeded", "failed"],
+    ["is refused", "localhost:1", undefined, "", undefined],
+  ])("says when the server address %s, beside the save's own message", async (_, address, error, message, kind) => {
+    const p = await open(async () => ({ page: { ...failed, since: 1 }, others: [] }));
+    await vi.waitFor(() => expect(p.text()).toBe("Not saved: boom"));
+    if (error) p.store.set = async () => Promise.reject(error);
+    type(address);
+    submitIsStopped();
+    await vi.waitFor(() => expect(said().textContent).toBe(message));
+    expect(said().getAttribute("role")).toBe("status");
+    expect((said() as HTMLElement).dataset["kind"]).toBe(kind);
+    expect(p.text()).toBe("Not saved: boom");
+    submitIsStopped();
+    expect(said().textContent, "emptied first, so the same message is announced again").toBe("");
+    await vi.waitFor(() => expect(said().textContent).toBe(message));
+    type("http://127.0.0.1:3/");
+    expect(said().textContent).toBe("");
+  });
 });
