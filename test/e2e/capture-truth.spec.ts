@@ -16,7 +16,9 @@ let late: ServerResponse | undefined;
 let frameScript: string;
 let cutLater: ServerResponse | undefined;
 let slowAsked: number;
-let wholeSent: boolean;
+let onceAsked: number;
+let onceIsPage: boolean;
+let cutOnce: boolean;
 
 const copyWarnings = (warnings: string[]) => warnings.filter((w) => !w.startsWith("network not idle"));
 const picture = (res: ServerResponse) => res.writeHead(200, { "Content-Type": "image/png" }).end(PIXEL);
@@ -45,17 +47,21 @@ const server = createServer((req, res) => {
     }
   } else if (req.url === "/once.png") {
     const headers = { "Content-Type": "image/png", "Cache-Control": "no-store" };
-    if (!wholeSent) res.writeHead(200, headers).end(PIXEL);
+    onceAsked++;
+    if (onceAsked === 1) res.writeHead(200, headers).end(PIXEL);
+    else if (onceAsked > 2 && onceIsPage) res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><p>Sign in.</p>");
     else {
       res.writeHead(200, { ...headers, "Content-Length": 1000 }).flushHeaders();
       setTimeout(() => res.destroy(), 50);
     }
-    wholeSent = true;
   } else if (req.url === "/cut-later-frame") {
     cutLater = res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 });
     res.write("<p>As far as it came.</p>");
-  } else if (req.url?.startsWith("/cut-frame")) {
-    const next = new URL(req.url, origin).searchParams.get("next") ?? "";
+  } else if (req.url === "/cut-then-none" && cutOnce) {
+    res.writeHead(204).end();
+  } else if (req.url?.startsWith("/cut-frame") || req.url === "/cut-then-none") {
+    if (req.url === "/cut-then-none") cutOnce = true;
+    const next = req.url === "/cut-then-none" ? req.url : (new URL(req.url, origin).searchParams.get("next") ?? "");
     res.writeHead(200, { "Content-Type": "text/html", "Content-Length": 9000 }).write(`<!doctype html><p>As far as it came.</p><script>${next && `setTimeout(() => location.assign("${next}"), 400)`}</script>`);
     setTimeout(() => res.destroy(), 200);
   } else if (req.url === "/none") {
@@ -86,7 +92,9 @@ test.beforeEach(() => {
   refetched = false;
   go = late = cutLater = undefined;
   slowAsked = 0;
-  wholeSent = false;
+  onceAsked = 0;
+  onceIsPage = false;
+  cutOnce = false;
 });
 
 test.afterAll(() => {
@@ -146,12 +154,19 @@ for (const [what, again, kept, expected] of [
   });
 }
 
-test("an image that loaded whole and breaks off when the page asks again is archived as it was", async ({ browser }) => {
-  first = `<img src="/once.png"><script>addEventListener("load", () => fetch("/once.png").then((r) => r.blob()).catch(() => 0))</script>`;
-  const { html, warnings } = await capture(origin, { browser });
-  expect(html).toContain(`src="data:image/png;base64,${PIXEL.toString("base64")}"`);
-  expect(warnings).toEqual([]);
-});
+for (const [what, isPage] of [
+  ["breaks off again", false],
+  ["gets an HTML page", true],
+] as const) {
+  test(`an image that loaded whole and breaks off when the page asks again is archived as it was when the archive's own fetch ${what}`, async ({ browser }) => {
+    onceIsPage = isPage;
+    first = `<img src="/once.png"><script>addEventListener("load", () => fetch("/once.png").then((r) => r.blob()).catch(() => 0))</script>`;
+    const { html, warnings } = await capture(origin, { browser });
+    expect(html).toContain(`src="data:image/png;base64,${PIXEL.toString("base64")}"`);
+    expect(warnings).toEqual([]);
+    expect(onceAsked).toBe(3);
+  });
+}
 
 test("an image that breaks off while the archive waits for it is not requested by the browser again", async ({ browser }) => {
   first = '<img loading="lazy" src="/slow.png">';
@@ -161,14 +176,14 @@ test("an image that breaks off while the archive waits for it is not requested b
 });
 
 test("a frame whose own HTML breaks off is archived as far as it came, with a warning", async ({ browser }) => {
-  const paths = ["cut-frame", "cut-frame?next=/cut-file", "cut-frame?next=/none", "outer-frame", "moving-cut-frame", "whole-frame", "refused-frame", "download-frame"];
+  const paths = ["cut-frame", "cut-frame?next=/cut-file", "cut-frame?next=/none", "cut-then-none", "outer-frame", "moving-cut-frame", "whole-frame", "refused-frame", "download-frame"];
   first = `${paths.map((path) => `<iframe src="/${path}"></iframe>`).join("")}<iframe id="mended" src="/cut-frame?mended"></iframe>
     <script>setTimeout(() => (document.querySelector("#mended").srcdoc = "<p>Mended.</p>"), 400)</script>`;
   const { html, warnings } = await capture(origin, { browser });
   expect(html).toContain("As far as it came.");
   expect(html).toContain("Whole frame.");
   expect(html).toContain("Mended.");
-  const broken = ["cut-frame", "cut-frame?inner", "cut-frame?next=/cut-file", "cut-frame?next=/none", "new-address"];
+  const broken = ["cut-frame", "cut-frame?inner", "cut-frame?next=/cut-file", "cut-frame?next=/none", "cut-then-none", "new-address"];
   expect(warnings.filter((w) => w.includes("broke off")).sort()).toEqual(broken.map((at) => `frame ${origin}${at}: its HTML broke off; archived as far as it came`));
 });
 
@@ -201,15 +216,15 @@ for (const [what, style, script, warned] of [
   });
 }
 
-for (const [what, src, name] of [
-  ["a user name and password", () => `${origin}frame?next=https://bob:s3cret@a.test/`, () => `${origin}frame?next=https://a.test/`],
-  ["its own markup", () => `data:text/html,<input type=password value=s3cret><script>fetch("${origin}go", { mode: "no-cors" }).then(() => location.assign("${origin}whole-frame"))</script>`, () => "data:text/html"],
+for (const [what, extras, copy, src, name] of [
+  ["a user name and password", { png: true }, "screenshot", () => `${origin}frame?next=https://bob:s3cret@a.test/`, () => `${origin}frame?next=https://a.test/`],
+  ["its own markup", { pdf: true }, "PDF", () => `data:text/html,<input type=password value=s3cret><script>fetch("${origin}go", { mode: "no-cors" }).then(() => location.assign("${origin}whole-frame"))</script>`, () => "data:text/html"],
 ] as const) {
   test(`a warning about a frame that opens another page leaves out ${what}, and names only the copies made`, async ({ browser }) => {
     frameScript = 'fetch("/go").then(() => location.assign("/whole-frame"))';
     first = `${HIDDEN}<iframe src='${src()}'></iframe>`;
-    const { warnings, meta } = await capture(origin, { browser, extras: { png: true }, idleCapMs: 300 });
-    expect(copyWarnings(warnings)).toEqual([`frame ${name()}: opened another page after it was archived; that one may show in the screenshot`]);
+    const { warnings, meta } = await capture(origin, { browser, extras, idleCapMs: 300 });
+    expect(copyWarnings(warnings)).toEqual([`frame ${name()}: opened another page after it was archived; that one may show in the ${copy}`]);
     expect(JSON.stringify(meta)).not.toContain("s3cret");
   });
 }
