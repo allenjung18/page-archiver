@@ -571,7 +571,11 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
   read first would fail at once, as SQLite will not wait to make a read a write while another
-  process holds the write lock. The index uses SQLite's default rollback journal (a
+  process holds the write lock. That wait stops the whole process, so `Library.untilFree` waits
+  first without stopping it: it tries the lock every `TRY_LOCK_EVERY_MS` (50 ms) and gives up with
+  SQLite's own busy error after `BUSY_TIMEOUT_MS`. The server waits so before a tag change or a delete,
+  and `store` before it lists a page it has written; Review.md 83 has what still stops the server.
+  `Library.withVersions` reads a page and its versions in one transaction, so the two agree. The index uses SQLite's default rollback journal (a
   `library.db-journal` beside it only while a write is open), not WAL, whose `-wal` and `-shm`
   files and shared memory a network share or a read-only volume does not give. The indexed text
   is the reader copy's article, or the archive's visible text when there is no reader copy
@@ -592,7 +596,7 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Errors with a next step** (`LibraryError`, `errors.ts`): a save, tag change or delete that
   stopped halfway, or that the library refuses over the state of a folder, mostly throws one with a
-  `kind`; any other error, such as a busy index or a folder it may not write in, gets the fixed 500. Its
+  `kind`; an index that is still busy (`isBusy`) when nothing has been changed gets a 503 that says to try again; any other error, such as a folder it may not write in, gets the fixed 500 (`answerError`). Its
   message is what the command line prints. The server prints the error, folder included, and answers
   with a status and a fixed text for the `kind` (`TO_DO`, `api.ts`): 409 when the library refused and
   changed nothing, 500 when something was left half done. A page saved already stays a 409, with the

@@ -979,3 +979,11 @@ describe("an index replaced under an open library", () => {
     expect(lib.versions(url).map((v) => v.id).sort()).toEqual([saved.id, lateId].sort());
   });
 });
+
+it("a wait for an index that was closed meanwhile ends, so the write that follows can say why", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pa-db-closed-"));
+  const index = openIndex(root);
+  index.close();
+  await expect(index.untilFree()).resolves.toBeUndefined();
+  rmSync(root, { recursive: true, force: true });
+});

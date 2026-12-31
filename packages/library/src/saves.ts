@@ -4,7 +4,7 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
-import { firstLine, readToSettle } from "./errors.ts";
+import { firstLine, isBusy, readToSettle } from "./errors.ts";
 import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
@@ -99,8 +99,6 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
 }
 
 type Listing = { twin: string; tagged: boolean } | { twin: null; page: PageRecord };
-
-const isBusy = (err: unknown): boolean => (err as { code?: string }).code?.startsWith("SQLITE_BUSY") ?? false;
 
 export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): Listing {
   const dropped = markName("deleted", meta.id, Date.now());

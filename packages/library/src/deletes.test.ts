@@ -245,6 +245,26 @@ describe("remove", () => {
     expect(lib.list()).toHaveLength(2);
   });
 
+  it("is not called undone when the index is locked as it looks whether another process listed the page again", () => {
+    reopen({ busyTimeoutMs: 100 });
+    const page = lib.search("zanzibarite")[0]!;
+    const other = new Database(join(lib.root, DB_FILE));
+    const exec = lib.db.exec.bind(lib.db);
+    let commits = 0;
+    lib.db.exec = (sql) => {
+      exec(sql);
+      if (sql === "COMMIT" && ++commits === 1) rmSync(join(lib.root, leftovers()[0]!), { recursive: true });
+      if (sql === "ROLLBACK") other.exec("BEGIN EXCLUSIVE");
+      return lib.db;
+    };
+    try {
+      expect(() => lib.remove(page.id)).toThrow(failure("delete-unfinished", "the list cannot be read to see if it is back (database is locked)"));
+    } finally {
+      other.close();
+    }
+    expect(lib.list()).toHaveLength(2);
+  });
+
   it("erases the files though another process starts reading the index once the delete is committed", () => {
     reopen({ busyTimeoutMs: 100 });
     const page = lib.search("zanzibarite")[0]!;

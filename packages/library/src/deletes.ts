@@ -58,6 +58,14 @@ function markDeleted(run: Index["run"], root: string, name: string, id: string):
   }
 }
 
+function isListedAgain(run: Index["run"], id: string): boolean {
+  try {
+    return run((db) => listedDir(db, id)) !== null;
+  } catch (err) {
+    throw new LibraryError("delete-unfinished", `the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back (${firstLine(err)}): run pa reindex, and if the page is in the list again, delete it again`, { cause: err });
+  }
+}
+
 function freePlace(root: string, home: string): string {
   let place = home;
   for (let n = 2; existsSync(join(root, place)); n++) place = `${dirname(home)}/moved-${n}-${basename(home)}`;
@@ -245,7 +253,7 @@ export function removePage(run: Index["run"], root: string, id: string): PageRec
   });
   if (!trash) return page;
   const marked = markDeleted(run, root, trash, id);
-  if (!marked) return run((db) => listedDir(db, id)) ? removePage(run, root, id) : page;
+  if (!marked) return isListedAgain(run, id) ? removePage(run, root, id) : page;
   try {
     eraseMarked(root, marked);
   } catch (err) {

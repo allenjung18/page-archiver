@@ -1,0 +1,127 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { importHtml } from "@page-archiver/core";
+import { isBusy, openLibrary, type Library, type PageRecord, type VersionRef } from "@page-archiver/library";
+import { createApp } from "./api.ts";
+
+const TOKEN = "0123456789abcdef0123456789abcdef";
+const HOST = "127.0.0.1:47999";
+const PAGE_URL = "https://blog.example/kelp";
+const BUSY = "the library is busy, as another process is using it: try again in a moment";
+const html = (text: string) => `<!doctype html><title>Kelp</title><article><p>${text}</p></article>`;
+const SAVED = `<!--
+ Page saved with SingleFile
+ url: ${PAGE_URL}
+ saved date: 2026-05-01T08:30:00Z
+-->${html("The urchins gather on the shelf.")}`;
+
+let tmp: string;
+let lib: Library;
+let other: Library;
+let app: ReturnType<typeof createApp>;
+let page: PageRecord;
+
+async function open(busyTimeoutMs: number): Promise<void> {
+  lib = openLibrary(join(tmp, "lib"), { busyTimeoutMs, capture: async (url, opts) => ({ ...importHtml(html("The shelf, again."), { url, ...opts }), warnings: [] }) });
+  other = openLibrary(lib.root);
+  app = createApp({ library: lib, token: TOKEN, hosts: new Set([HOST]), uiDir: tmp });
+  ({ page } = await lib.importHtml(SAVED, { url: PAGE_URL }));
+}
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "pa-in-use-"));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  lib.close();
+  other.close();
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const get = async (path: string) => app.request(`http://${HOST}${path}`, { headers: { Host: HOST } });
+const send = async (method: string, path: string, body?: object) =>
+  app.request(`http://${HOST}${path}`, { method, headers: { Host: HOST, Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+const addTag = () => send("POST", `/api/pages/${page.id}/tags`, { add: ["harbour"] });
+const remove = () => send("DELETE", `/api/pages/${page.id}`);
+
+describe("while another process holds the index", () => {
+  const WRITES = [
+    { name: "a tag", write: addTag, status: 200, tags: [["harbour"]] },
+    { name: "a delete", write: remove, status: 200, tags: [] },
+  ];
+  const SAVES = [
+    { name: "a re-capture", write: () => send("POST", `/api/pages/${page.id}/recapture`), status: 201, tags: [[], []] },
+    { name: "the tag of a page that is saved again", write: () => send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags: ["harbour"] }), status: 409, tags: [["harbour"]] },
+  ];
+
+  it.each([...WRITES, ...SAVES])("$name waits for its turn, and a read is answered meanwhile", async ({ write, status, tags }) => {
+    await open(10_000);
+    other.db.exec("BEGIN IMMEDIATE");
+    const events: string[] = [];
+    const answer = write().finally(() => events.push("write"));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await get("/api/pages")).status).toBe(200);
+    events.push("read");
+    other.db.exec("ROLLBACK");
+    expect((await answer).status).toBe(status);
+    expect(events).toEqual(["read", "write"]);
+    expect(lib.list({ allVersions: true }).map((p) => p.tags)).toEqual(tags);
+  });
+
+  it.each(WRITES)("$name that never gets its turn is a 503 that says so, and changes nothing", async ({ write }) => {
+    await open(150);
+    other.db.exec("BEGIN IMMEDIATE");
+    const res = await write();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: BUSY });
+    other.db.exec("ROLLBACK");
+    expect(lib.list()).toEqual([page]);
+  });
+
+  it("a save of a page that is in the library already says that only its tag has to wait", async () => {
+    await open(150);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    other.db.exec("BEGIN IMMEDIATE");
+    const res = await send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags: ["harbour"] });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: `already in the library as ${page.id}; tagging it failed: ${BUSY}` });
+    other.db.exec("ROLLBACK");
+  });
+
+  it("a capture that is written but cannot be listed is not called busy", async () => {
+    await open(150);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    other.db.exec("BEGIN IMMEDIATE");
+    const res = await send("POST", `/api/pages/${page.id}/recapture`);
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: string }).error).toContain("reindex");
+    other.db.exec("ROLLBACK");
+  });
+});
+
+it("a page and its versions come from one read, though another process deletes a version between them", async () => {
+  await open(150);
+  const { page: newer } = await other.importHtml(html("The shelf in June."), { url: PAGE_URL, savedAt: new Date("2026-06-01T00:00:00Z") });
+  const prepare = lib.db.prepare.bind(lib.db);
+  let deleted = false;
+  vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
+    if (!deleted && sql.includes("WHERE url_key = ?")) {
+      deleted = true;
+      const rival = openLibrary(lib.root, { busyTimeoutMs: 0, settleOnOpen: false });
+      try {
+        rival.remove(newer.id);
+      } catch (err) {
+        expect(isBusy(err)).toBe(true);
+      } finally {
+        rival.close();
+      }
+    }
+    return prepare(sql);
+  });
+  const res = (await (await get(`/api/pages/${page.id}`)).json()) as { page: PageRecord; versions: VersionRef[] };
+  expect(deleted).toBe(true);
+  expect(res.versions).toHaveLength(res.page.versions);
+});

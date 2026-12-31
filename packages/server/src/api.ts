@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { pageUrl, RefusedUrlError, STOPPED, summarizeWarnings, UnsettledHtmlError } from "@page-archiver/core";
-import { AlreadySavedError, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
+import { AlreadySavedError, isBusy, LibraryError, QueryError, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
 export const DEFAULT_UI_DIR = fileURLToPath(new URL("../dist/ui/", import.meta.url));
@@ -24,6 +24,7 @@ export const UI_CSP = [
 const OPEN = "";
 const CLOSE = "";
 const SEE_OUTPUT = "the error is in the output of pa serve";
+const BUSY = "the library is busy, as another process is using it: try again in a moment";
 
 const NAMES_FOLDER = "the output of pa serve names the folder";
 const NOT_DELETED = "the page was not deleted";
@@ -88,14 +89,16 @@ function filtersOf(c: Context): Filters {
   };
 }
 
-function pageOf(lib: Library, id: string): PageRecord {
+function orNotFound<T>(read: () => T): T {
   try {
-    return lib.get(id);
+    return read();
   } catch (err) {
     if (err instanceof QueryError) throw new HttpError(404, err.message);
     throw err;
   }
 }
+
+const pageOf = (lib: Library, id: string): PageRecord => orNotFound(() => lib.get(id));
 
 async function jsonBody(c: Context): Promise<Record<string, unknown>> {
   let body: unknown;
@@ -132,6 +135,22 @@ function failureAnswer(message: string): string {
   return notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}`;
 }
 
+function taggingFailed(cause: unknown): string {
+  if (cause instanceof LibraryError) return TO_DO[cause.kind].answer;
+  return `tagging it failed: ${isBusy(cause) ? BUSY : SEE_OUTPUT}`;
+}
+
+function answerError(err: Error, c: Context): Response {
+  if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
+  if (err instanceof QueryError || err instanceof RefusedUrlError || err instanceof UnsettledHtmlError) return c.json({ error: err.message }, 400);
+  if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
+  if (isBusy(err)) return c.json({ error: BUSY }, 503);
+  console.error(err);
+  if (err instanceof LibraryError) return c.json({ error: TO_DO[err.kind].answer }, TO_DO[err.kind].status);
+  if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; ${taggingFailed(err.cause)}` }, 409);
+  return c.json({ error: failureAnswer(err.message) }, 500);
+}
+
 const withoutPort80 = (host: string): string => host.replace(/:80$/, "");
 
 export function createApp(opts: AppOptions): Hono {
@@ -143,18 +162,7 @@ export function createApp(opts: AppOptions): Hono {
     return own ? `http://${own}/` : undefined;
   };
 
-  app.onError((err, c) => {
-    if (err instanceof HttpError) return c.json({ error: err.message }, err.status);
-    if (err instanceof QueryError || err instanceof RefusedUrlError || err instanceof UnsettledHtmlError) return c.json({ error: err.message }, 400);
-    if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
-    console.error(err);
-    if (err instanceof LibraryError) return c.json({ error: TO_DO[err.kind].answer }, TO_DO[err.kind].status);
-    if (err instanceof AlreadySavedError) {
-      const tagging = err.cause instanceof LibraryError ? TO_DO[err.cause.kind].answer : `tagging it failed: ${SEE_OUTPUT}`;
-      return c.json({ error: `already in the library as ${err.id}; ${tagging}` }, 409);
-    }
-    return c.json({ error: failureAnswer(err.message) }, 500);
-  });
+  app.onError(answerError);
 
   app.use("*", async (c, next) => {
     const host = c.req.header("host");
@@ -191,10 +199,7 @@ export function createApp(opts: AppOptions): Hono {
 
   app.get("/api/facets", (c) => c.json(lib.facets()));
 
-  app.get("/api/pages/:id", (c) => {
-    const page = pageOf(lib, c.req.param("id"));
-    return c.json({ page, versions: lib.versions(page.url) });
-  });
+  app.get("/api/pages/:id", (c) => c.json(orNotFound(() => lib.withVersions(c.req.param("id")))));
 
   app.post("/api/save", write, countSave, async (c) => {
     const body = await jsonBody(c);
@@ -217,12 +222,15 @@ export function createApp(opts: AppOptions): Hono {
   });
 
   app.post("/api/pages/:id/tags", write, async (c) => {
-    const page = pageOf(lib, c.req.param("id"));
     const body = await jsonBody(c);
-    return c.json(lib.tag(page.id, stringList(body["add"], "add"), stringList(body["remove"], "remove")));
+    const add = stringList(body["add"], "add");
+    const remove = stringList(body["remove"], "remove");
+    await lib.untilFree();
+    return c.json(lib.tag(pageOf(lib, c.req.param("id")).id, add, remove));
   });
 
-  app.delete("/api/pages/:id", write, (c) => {
+  app.delete("/api/pages/:id", write, async (c) => {
+    await lib.untilFree();
     const id = c.req.param("id");
     const page = pageOf(lib, id);
     if (id !== page.id) throw new HttpError(400, `a delete needs the page's whole id: ${id}`);

@@ -31,6 +31,8 @@ export class LibraryError extends Error {
 
 export const firstLine = (err: unknown): string => (err as Error).message.split("\n")[0]!;
 
+export const isBusy = (err: unknown): boolean => String((err as { code?: unknown } | undefined)?.code ?? "").startsWith("SQLITE_BUSY");
+
 export const DELETE_AGAIN = "then delete the page again";
 export const REINDEX_AGAIN = "then run pa reindex again";
 export const MOVE_OUT = "move it out of the library";

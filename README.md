@@ -367,6 +367,9 @@ and answers 409 when those bytes are in the library already, its tags added to t
 `Authorization: Bearer <token>`; the reader UI is handed the token in its page. A save or
 re-capture is refused with 400 for a URL with a user name or password in it, and for a page of
 this server, also when the page asked for ends on one of the two.
+A write that has waited 10 seconds for another process to finish with the library's index answers
+503, and nothing was changed: try it again. After a restart of `pa serve`, reload a reader tab that
+was open before it: its token is no longer good.
 An unexpected error answers 500 with a fixed message (and the browser's short reason, such as an
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most
 saves, tag changes and deletes that the library refuses with nothing changed (409), or that leave

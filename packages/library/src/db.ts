@@ -1,5 +1,7 @@
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type Database from "better-sqlite3";
+import { isBusy } from "./errors.ts";
 import { assertMayOpen, findOrCreate, hasBrokenText, holds, idOf, inodeOf, isHalfSetAside, isLost, isOurs, isSqlError, openFound, setAside } from "./index-file.ts";
 import { DB_FILE } from "./layout.ts";
 import { ensureIndex } from "./schema.ts";
@@ -8,11 +10,32 @@ import { QueryError } from "./search.ts";
 export { ensureIndex, indexEntry, rebuildIndex, removeIndexed, SCHEMA_VERSION, setIndexedTags, type RebuildReport } from "./schema.ts";
 
 export const BUSY_TIMEOUT_MS = 10_000;
+const TRY_LOCK_EVERY_MS = 50;
 
 export interface Index {
   readonly db: Database.Database;
   run<T>(use: (db: Database.Database) => T): T;
+  untilFree(): Promise<void>;
   close(): void;
+}
+
+export function withoutWaiting(db: Database.Database, use: () => void): void {
+  const timeout = db.pragma("busy_timeout", { simple: true }) as number;
+  db.pragma("busy_timeout = 0");
+  try {
+    use();
+  } finally {
+    db.pragma(`busy_timeout = ${timeout}`);
+  }
+}
+
+function lockedOut(db: Database.Database): unknown {
+  try {
+    withoutWaiting(db, () => db.exec("BEGIN IMMEDIATE; ROLLBACK"));
+    return null;
+  } catch (err) {
+    return isBusy(err) ? err : null;
+  }
 }
 
 export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS): Index {
@@ -71,6 +94,13 @@ export function openIndex(root: string, busyTimeoutMs: number = BUSY_TIMEOUT_MS)
         setAside(path, inode, unmarked, timeoutMs);
         reopen();
         return use(db);
+      }
+    },
+    async untilFree() {
+      const until = performance.now() + timeoutMs;
+      for (let busy = lockedOut(db); busy; busy = lockedOut(db)) {
+        if (performance.now() >= until) throw busy;
+        await sleep(TRY_LOCK_EVERY_MS);
       }
     },
     close() {
