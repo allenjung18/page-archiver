@@ -4,7 +4,7 @@ import { frameName } from "../frames.ts";
 import type { Resource } from "../resources.ts";
 import { afterToken, customPropertyStrings, groupEnd, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isImportAt, isUrlEntry, parseImport, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type ImportParams, type StringScope } from "./css-scan.ts";
 import { imageMime, toDataUri } from "./datauri.ts";
-import { getFile, getSheet } from "./file.ts";
+import { getAnswer, getFile, getSheet } from "./file.ts";
 import { pruneFontSrc, type FontFilter } from "./fonts.ts";
 
 export interface CssContext {
@@ -187,7 +187,7 @@ export async function inlineCustomPropertyStrings(text: string, base: string, ct
       const url = resolveCssUrl(r.raw, base);
       const asWritten = text.slice(r.index, r.index + r.length);
       if (!url || !(fetched(url) || requested(url))) return asWritten;
-      const res = await ctx.get(url);
+      const res = await getAnswer(url, ctx);
       if (!res) return `"data:" /*${unfetchedNote("", url)}*/`;
       const mime = imageMime(res.mime, res.bytes);
       return mime ? `"${toDataUri(res.bytes, mime)}"` : asWritten;

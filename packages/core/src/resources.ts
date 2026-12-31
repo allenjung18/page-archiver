@@ -4,6 +4,7 @@ export interface Resource {
   url: string;
   mime: string;
   bytes: Uint8Array;
+  earlier?: () => Promise<Resource | null>;
 }
 
 export type FallbackFetch = (url: string) => Promise<{ status: number; mime: string; bytes: Uint8Array }>;
@@ -35,37 +36,45 @@ export function createResolver(opts: ResolverOptions): Resolver {
     return null;
   }
 
-  function admit(url: string, bytes: Uint8Array): boolean {
-    if (total + bytes.byteLength > totalCap) {
-      setAside(url, `over the ${totalCap / MB} MB total cap`);
-      return false;
-    }
-    total += bytes.byteLength;
-    return true;
-  }
+  const overTotal = `over the ${totalCap / MB} MB total cap`;
+  const fits = (bytes: Uint8Array) => total + bytes.byteLength <= totalCap;
 
   function useRecorded(url: string, { mime, bytes }: Lookup & { kind: "hit" }): Resource | null {
-    if (!admit(url, bytes)) return null;
+    if (!fits(bytes)) return setAside(url, overTotal);
+    total += bytes.byteLength;
     stats.recorded++;
     return { url, mime, bytes };
+  }
+
+  async function insteadOf(fetched: Resource, earlier: Promise<Lookup | undefined>): Promise<Resource | null> {
+    const kept = await earlier;
+    if (kept?.kind !== "hit" || total - fetched.bytes.byteLength + kept.bytes.byteLength > totalCap) return null;
+    total -= fetched.bytes.byteLength;
+    stats.fetched--;
+    return useRecorded(fetched.url, kept);
   }
 
   async function load(url: string): Promise<Resource | null> {
     const found = await opts.recorder.get(url);
     if (found.kind === "hit") return useRecorded(url, found);
-    if (found.kind === "unusable" && !found.refetch) return setAside(url, found.reason);
+    const earlier = found.kind === "unusable" ? found.earlier : undefined;
     const orEarlier = async (reason: string): Promise<Resource | null> => {
-      const kept = found.kind === "unusable" ? await found.earlier?.() : undefined;
+      const kept = await earlier?.();
       return kept?.kind === "hit" ? useRecorded(url, kept) : setAside(url, reason);
     };
+    if (found.kind === "unusable" && !found.refetch) return orEarlier(found.reason);
     if (!opts.fallback) return orEarlier("not recorded");
     try {
-      const res = await opts.fallback(url);
-      if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
-      if (res.bytes.byteLength > resourceCap) return await orEarlier(overResourceCap(resourceCap, res.bytes.byteLength));
-      if (!admit(url, res.bytes)) return null;
+      const { status, mime, bytes } = await opts.fallback(url);
+      if (status < 200 || status >= 300) throw new Error(`HTTP ${status}`);
+      if (bytes.byteLength > resourceCap) return await orEarlier(overResourceCap(resourceCap, bytes.byteLength));
+      if (!fits(bytes)) return await orEarlier(overTotal);
+      total += bytes.byteLength;
       stats.fetched++;
-      return { url, mime: res.mime, bytes: res.bytes };
+      const fetched: Resource = { url, mime, bytes };
+      let instead: Promise<Resource | null> | undefined;
+      if (earlier) fetched.earlier = () => (instead ??= insteadOf(fetched, earlier()));
+      return fetched;
     } catch (err) {
       return await orEarlier(`fetch failed (${(err as Error).message.split("\n")[0]})`);
     }

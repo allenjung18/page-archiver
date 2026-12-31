@@ -38,4 +38,35 @@ describe("createResolver: a resource the browser did not keep", () => {
     const resolver = createResolver({ recorder: { get: async () => held }, totalCap });
     expect((await resolver.get(URL))?.bytes.byteLength ?? null).toBe(kept);
   });
+
+  it.each([
+    ["is taken from an earlier answer when the fetch passes the total cap", held, 7, []],
+    ["is set aside when the fetch passes the total cap and there is no earlier answer", lost, null, ["1 resource left out by the total size cap"]],
+  ])("%s", async (_, found, kept, summary) => {
+    const resolver = createResolver({ recorder: { get: async () => found }, fallback: async () => ({ status: 200, mime: "image/png", bytes: new Uint8Array(9) }), totalCap: 8 });
+    expect((await resolver.get(URL))?.bytes.byteLength ?? null).toBe(kept);
+    expect(resolver.warnings).toHaveLength(summary.length);
+  });
+
+  it("is taken from an earlier answer when the repeat may not be fetched", async () => {
+    const found: Lookup = { ...held, reason: "over the cap", refetch: false } as Lookup;
+    const resolver = createResolver({ recorder: { get: async () => found }, fallback: () => Promise.reject(new Error("asked again")) });
+    expect((await resolver.get(URL))?.bytes.byteLength).toBe(7);
+    expect(resolver.warnings).toEqual([]);
+  });
+
+  it.each([
+    ["counts once, in place of the page", held, 11, 7, { recorded: 1, fetched: 0 }, []],
+    ["is not used when it is over the total cap", held, 6, null, { recorded: 0, fetched: 1 }, []],
+    ["is not there when it was lost", heldLost, 11, null, { recorded: 0, fetched: 1 }, []],
+  ])("an earlier answer a caller asks for after the fetch %s", async (_, found, totalCap, kept, stats, warnings) => {
+    const resolver = createResolver({ recorder: { get: async (url) => (url === URL ? found : { kind: "miss", url }) }, fallback: async (url) => ({ status: 200, mime: "text/html", bytes: new Uint8Array(url === URL ? 5 : 4) }), totalCap });
+    const page = await resolver.get(URL);
+    const [once, again] = await Promise.all([page?.earlier?.(), page?.earlier?.()]);
+    expect(once?.bytes.byteLength ?? null).toBe(kept);
+    expect(again).toBe(once);
+    expect(resolver.stats).toMatchObject(stats);
+    expect(resolver.warnings).toEqual(warnings);
+    if (kept) expect((await resolver.get("https://a.test/other"))?.bytes.byteLength, "the page's own bytes no longer count").toBe(4);
+  });
 });

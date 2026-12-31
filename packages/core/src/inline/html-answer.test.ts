@@ -114,6 +114,43 @@ describe("a file that the site answers with an HTML page", () => {
   });
 });
 
+describe("a file that the site answers with an HTML page after it once loaded whole", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><g id="i"><title>whole</title></g></svg>');
+  const had = (mime: string, bytes: Buffer, now = PAGE) => {
+    const { ctx, warnings } = answering(now, "text/html");
+    const get = async (url: string) => ({ ...(await ctx.get(url))!, earlier: async () => ({ url, mime, bytes }) });
+    return { ctx: { ...ctx, get }, warnings };
+  };
+
+  it.each([
+    ["an image", `<img src="/f">`, "image/png", PNG, PNG.toString("base64")],
+    ["an <object>", `<object data="/f"></object>`, "image/png", PNG, PNG.toString("base64")],
+    ["a string in a custom property", `<p style="--u:'/f'"></p>`, "image/png", PNG, PNG.toString("base64")],
+    ["a stylesheet", `<link rel="stylesheet" href="/f">`, "text/css", Buffer.from(".whole{}"), ".whole{}"],
+    ["a sprite", `<svg><use href="/f#i"/></svg>`, "image/svg+xml", SVG, "<title>whole</title>"],
+  ])("is taken from that answer: %s", async (_, html, mime, bytes, kept) => {
+    const { ctx, warnings } = had(mime, bytes);
+    const doc = parseDocument(html);
+    await inlineDocument(doc, ctx);
+    expect(serializeDocument(doc)).toContain(kept);
+    expect(warnings).toEqual([]);
+  });
+
+  it("is taken from the new answer when that is a stylesheet, one that begins with a stray tag too", async () => {
+    const { ctx } = had("text/css", Buffer.from(".whole{}"), "<p>notice</p>.now{}");
+    const doc = parseDocument(`<link rel="stylesheet" href="/f">`);
+    await inlineDocument(doc, ctx);
+    expect(serializeDocument(doc)).toContain(".now{}");
+  });
+
+  it("is set aside when that answer was a page too", async () => {
+    const { ctx, warnings } = had("text/html", Buffer.from(PAGE));
+    expect(await inlineCss(`.a{background:url(${URL_OF_IT})}.b{background:url(${URL_OF_IT})}`, ctx.baseUrl, ctx)).not.toMatch(/data:[^,]/);
+    expect(new Set(warnings)).toEqual(new Set([FAILED]));
+  });
+});
+
 it.each([
   ["an image", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "background:url(/f)"],
   ["a font", Buffer.from("wOF2xxxx"), "src:url(/f)"],

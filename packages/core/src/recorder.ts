@@ -114,7 +114,7 @@ export function createRecorder(page: ResponseSource, opts: RecorderOptions = {})
       const entry = entries.get(resourceKey(url));
       if (!entry) return { kind: "miss", url };
       const found = await read(url, entry);
-      if (found.kind !== "unusable" || !found.refetch) return found;
+      if (found.kind !== "unusable") return found;
       const earlier = async () => {
         const whole = lastWhole(entries.get(resourceKey(url)));
         return whole && read(url, whole);
@@ -174,10 +174,13 @@ function trackEnds() {
   };
 }
 
+const KEEPS_THE_DOCUMENT = [204, 205];
+
 function trackDocuments(brokeOff: (response: ResponseLike) => boolean) {
   const documents = new WeakMap<Frame, Map<string, ResponseLike>>();
   return {
     onResponse(response: ResponseLike) {
+      if (KEEPS_THE_DOCUMENT.includes(response.status())) return;
       const frame = response.request().isNavigationRequest?.() ? childFrameOf(response) : undefined;
       if (frame) documents.set(frame, new Map(documents.get(frame)).set(resourceKey(response.url()), response));
     },

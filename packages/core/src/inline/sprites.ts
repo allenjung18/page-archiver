@@ -4,7 +4,7 @@ import { sanitizeUntilStable, UnsettledHtmlError } from "../sanitize.ts";
 import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
 import { percentDecoded, resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, toDataUri } from "./datauri.ts";
-import { getFile } from "./file.ts";
+import { getAnswer, getFile } from "./file.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 
 export const SPRITES_ATTRIBUTE = "data-page-archiver-sprites";
@@ -41,7 +41,7 @@ function loadSprite(url: string, ctx: HtmlContext, state: SpriteState): Promise<
   let sheet = state.sheets.get(url);
   if (!sheet) {
     const n = state.sheets.size;
-    sheet = ctx.get(url).then((res) => {
+    sheet = getAnswer(url, ctx).then((res) => {
       if (!res) return null;
       const mime = effectiveMime(res.mime, res.bytes);
       if (!SPRITE_MIMES.includes(mime)) return { n, byId: null, why: `${mime} is not an SVG file` };

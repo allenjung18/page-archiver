@@ -187,6 +187,22 @@ describe("recorder", () => {
     });
   });
 
+  it.each<[string, "finish" | "fail", string | undefined]>([
+    ["is still offered when the repeat broke off", "fail", "whole"],
+    ["is not when the repeat loaded whole", "finish", undefined],
+  ])("an earlier whole answer to a repeat over the size limit %s", async (_, how, kept) => {
+    const { page, start, emit, ...ends } = fakePage();
+    const rec = createRecorder(page, { resourceCap: 10 });
+    emit(response("http://a.test/x", { body: Buffer.from("whole") }));
+    const repeat = response("http://a.test/x", { length: 11 });
+    start(repeat);
+    ends[how](repeat);
+    const got = await rec.get("http://a.test/x");
+    expect(got).toMatchObject({ kind: "unusable", refetch: false });
+    const earlier = got.kind === "unusable" ? await got.earlier?.() : undefined;
+    expect(earlier?.kind === "hit" ? earlier.bytes.toString() : undefined).toBe(kept);
+  });
+
   it.each([
     ["while its body is waited for", true],
     ["while it is fetched again", false],
@@ -216,8 +232,8 @@ describe("recorder", () => {
 
   describe("whether a frame's own HTML broke off", () => {
     const frame = { page: () => ({ mainFrame: () => null }) } as unknown as Frame;
-    const from = (navigates: boolean, errorText = ""): ResponseLike => {
-      const r = response("http://a.test/frame");
+    const from = (navigates: boolean, errorText = "", status = 200): ResponseLike => {
+      const r = response("http://a.test/frame", { status });
       const request = { ...r.request(), isNavigationRequest: () => navigates, failure: () => ({ errorText }) };
       return { ...r, frame: () => frame, request: () => request };
     };
@@ -229,6 +245,8 @@ describe("recorder", () => {
       ["is not so when the page stopped it", [["fail", from(true, "net::ERR_ABORTED")]], false],
       ["is not so when a script's request for the same address was cut", [["finish", from(true)], ["fail", from(false)]], false],
       ["is not so when it was loaded again, whole", [["fail", from(true)], ["finish", from(true)]], false],
+      ["is so when its own address then answered 204", [["fail", from(true)], ["fail", from(true, "net::ERR_ABORTED", 204)]], true],
+      ["is so when its own address then answered 205", [["fail", from(true)], ["fail", from(true, "net::ERR_ABORTED", 205)]], true],
     ])("%s", (_, answers, expected) => {
       const { page, start, finish, fail } = fakePage();
       const rec = createRecorder(page);

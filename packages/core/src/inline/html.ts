@@ -4,7 +4,7 @@ import { inlineAnimation } from "./animation.ts";
 import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, isHtmlPage, normalizeMime, toDataUri } from "./datauri.ts";
-import { getFile, getSheet } from "./file.ts";
+import { getAnswer, getFile, getSheet } from "./file.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
@@ -73,7 +73,7 @@ async function inlineEmbedded(el: Element, ctx: HtmlContext): Promise<void> {
   if (declared && !declared.startsWith("image/")) return setAside(`${declared} is not an image`);
   const ext = /\.([a-z0-9]+)$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase();
   if (!declared && ext && NOT_IMAGE_EXTENSIONS.includes(ext)) return setAside(`a .${ext} file is not an image`);
-  const res = await ctx.get(url);
+  const res = await getAnswer(url, ctx);
   if (!res) return setAside(null);
   const mime = isHtmlPage(res.bytes) ? "text/html" : effectiveMime(res.mime, res.bytes);
   if (!mime.startsWith("image/")) return setAside(`${mime} is not an image`);
