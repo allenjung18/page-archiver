@@ -480,14 +480,15 @@ tag may hold spaces.
 
 You can close the popup or go on to another page while a save runs. The button's badge shows
 `…`, then `✓` (saved), `↓` (downloaded instead) or `!` (not saved, or perhaps not), and the popup
-says the rest when you open it again. Once the tab shows another page, or is closed, the popup
+says the rest when you open it again. Of a save's warnings it gives the number, and the text of one
+that names a file or folder left in the library. Once the tab shows another page, or is closed, the popup
 tells only what you may have to act on: a page that was not saved, one that was downloaded instead,
-or tags that were not saved. The badge is no list of these, and a blank one does not mean that all
+tags that were not saved, or a file or folder left in the library. The badge is no list of these, and a blank one does not mean that all
 went well: Chrome clears a tab's badge when the tab loads a new page, and the extension draws it
 again when the tab's address changes, with or without a load, when a tab closes, and when a save or
 the popup gives it cause to. A running save shows `…`; else a page that was not saved shows `!`;
 else the page now shown keeps its own mark; else `•` stands for the other two. News of a tab that is
-already closed shows on the tabs that have no mark of their own, and news of a closed private tab
+already closed shows on the tabs of normal windows that have no mark of their own, and news of a closed private tab
 never reaches the badge: the popup is where to look. A private window's pages are told in private windows only. A page the
 tab left before it was read is not saved. When a save is cut off after the page was sent, the popup
 says **Perhaps not saved** and where to look, in the library or the download folder, before you

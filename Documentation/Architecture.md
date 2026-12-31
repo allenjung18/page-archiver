@@ -944,7 +944,7 @@ The popup's Save button is disabled until its handlers are in place, and
 Enter in the tags field presses it. The server form is handled from the start, so the browser never
 sends it itself; the stored address fills the field only while it is empty, and whether an address
 was set is said under the form, apart from a save's message. The popup asks the worker for the page's record (`statusOf`), and is told of other pages of the tab,
-or of closed tabs, that were not saved, were downloaded or lost tags (`newsOf`). It answers with a
+or of closed tabs, that were not saved, were downloaded, lost tags or left something on the disk (`newsOf`). It answers with a
 `page-archiver:seen` message once it has shown them, so a popup closed too soon loses none
 (`markSeen`). Of a save's warnings it shows only their number, and the words of those that name a file or folder left on the
 disk (`leftOnDisk`, which knows them by the library's wording), with control characters replaced. `refreshBadge` draws the badge from the records alone, one drawing at a time: a running

@@ -1,5 +1,5 @@
 import type { Chrome } from "./chrome.ts";
-import { resultKey, samePage, type Doubt, type SaveRecord, type SaveResult, type Seen, type Status } from "./protocol.ts";
+import { leftOnDisk, resultKey, samePage, type Doubt, type SaveRecord, type SaveResult, type Seen, type Status } from "./protocol.ts";
 
 export type Shell = Pick<Chrome, "runtime" | "action" | "storage" | "tabs">;
 
@@ -54,7 +54,7 @@ async function records(c: Shell): Promise<Entry[]> {
 }
 
 function newsOf({ tabId, record, seen }: Entry): News[] {
-  if (seen || record.kind === "saving" || (record.kind === "saved" && !record.lostTags)) return [];
+  if (seen || record.kind === "saving" || (record.kind === "saved" && !record.lostTags && !leftOnDisk(record.warnings).length)) return [];
   return [{ tabId, record }];
 }
 

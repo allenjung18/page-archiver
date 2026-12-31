@@ -109,6 +109,8 @@ describe("what the badge shows and a popup is told", () => {
   it.each<[string, SaveResult, string[], number, string | undefined]>([
     ["a download", { kind: "downloaded", url: ONE, title: "T", filename: "x.html", downloadId: 1, reason: "r", warnings: [] }, [], 1, "•"],
     ["tags that came too late", saved(ONE), ["late"], 1, "•"],
+    ["a file left on the disk", { ...saved(ONE), warnings: ["/l/.work was left after a save that was cut off and can hold files"] } as SaveResult, [], 1, "•"],
+    ["another warning", { ...saved(ONE), warnings: ["a font was not ready"] } as SaveResult, [], 0, undefined],
     ["a plain save", saved(ONE), [], 0, undefined],
   ])("after the tab left a page that ended with %s", async (_, end, late, told, badge) => {
     const f = fakeChrome({ 1: ONE });

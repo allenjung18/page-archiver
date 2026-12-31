@@ -94,3 +94,7 @@ export const samePage = (a: string, b: string) => pageKey(a) === pageKey(b);
 export const resultKey = (tabId: number, url: string) => `result:${tabId}:${pageKey(url)}`;
 
 export const SERVER_KEY = "server";
+
+const LEFT_ON_DISK = [/^the page is saved and in the list, but .* could not be erased \(/s, / was left after a save that was cut off and /];
+
+export const leftOnDisk = (warnings: readonly string[]) => warnings.filter((w) => LEFT_ON_DISK.some((kind) => kind.test(w)));
