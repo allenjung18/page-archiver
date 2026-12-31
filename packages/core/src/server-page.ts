@@ -53,7 +53,7 @@ function bodyHolds(type: string, body: string, read: Set<string>, rounds: number
 function dataUrisIn(text: string): { type: string; start: number }[] {
   const starts = [...text.matchAll(/data:/gi)].map((scheme) => scheme.index);
   return starts.flatMap((start, i) => {
-    const type = /^[^,]*,/.exec(text.slice(start, starts[i + 1]))?.[0];
+    const type = /^[^,<>]*,/.exec(text.slice(start, starts[i + 1]))?.[0];
     return type ? [{ type, start }] : [];
   });
 }

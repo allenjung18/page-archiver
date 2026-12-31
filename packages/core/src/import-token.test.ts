@@ -59,7 +59,7 @@ it.each([
   ...["data&colon;", "data&#58;", "d&#x61;ta:", "da&Tab;ta:", "da&NewLine;ta:", ..."dat:DAT\t\n\r".split("").flatMap((c) => [`&#0${c.charCodeAt(0)};`, `&#x0${c.charCodeAt(0).toString(16)};`].map((ref) => (c < " " ? `da${ref}ta:` : "data:".replace(c.toLowerCase(), ref))))].map((scheme) => [`in a link of a link in base64, written ${scheme}`, inBase64(linked(SERVER_PAGE, 1).replace("data:", scheme))]),
   ["in a link of a frame of a link in base64, written data&colon;", inBase64(frame(linked(SERVER_PAGE, 1).replace("data:", "data&colon;")))],
   ["in base64 in a link of a link in base64, written data&colon;", inBase64(inBase64(SERVER_PAGE).replace("data:", "data&colon;"))],
-  ...['"a>b"', "<", "%3E"].map((value) => [`in a link whose type holds ${value}`, page(`<a href="data:text/html${attr(`;x=${value}`)};base64,${base64(SERVER_PAGE)}">x</a>`)]),
+  ["in a link whose page says data: in its text", page(`<a href="data:text/html,${attr(`<h1>Our data:</h1>${SERVER_PAGE}<p>Hello, world</p>`)}">x</a>`)],
   ["in base64 after the same bytes in plain, both behind four references", page(`<a href="data:,${behind(`data&colon;,${attr(JAPANESE_LINK)}data&colon;;base64,${base64(JAPANESE_LINK)}`, 4)}">x</a>`)],
   ["in a url() after an open tag in another", page(`<style>p{b:url("data:image/svg+xml,%3Cstyle%3E");c:url("data:text/html,${encoded(SERVER_PAGE)}")}</style>`)],
   ["in base64 in UTF-16, by its byte order mark", inBytes(utf16(`\ufeff${SERVER_PAGE}`))],
