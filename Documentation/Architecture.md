@@ -545,10 +545,13 @@ without a `<base>` keeps its relative links. The warning about removed scripts c
 A file that holds a page of the library server is refused before anything is written: `refuseServerFile` (`server-page.ts`) looks
 at the page, each `srcdoc`, each `srcdoc` set aside and each `<template>` in them, and decodes each `data:` URI in their
 attributes and stylesheets, and one inside that, also when its quotes are written as character references
-(`&quot;`), up to four deep. A `data:` document in a frame or an `<object>` is gone by then: the
+(`&quot;`), up to four deep. In a page in base64 the `data:` of a link and the name of the token's `<meta>` may be
+written with references too (`data&colon;`, `pa&#45;token`): its bytes are decoded only when they hold a
+reference that could write one (`MAY_DECODE_TO_DATA`, `namesToken`), which a small image seldom does. A `data:`
+document in a frame or an `<object>` is gone by then: the
 sanitizer has taken it out.
 
-`dropLinkCredentials` (`page-url.ts`) reads a URL attribute, and `data-src`, `data-href` and `data-url`, as a browser does,
+`dropLinkCredentials` (`page-url.ts`) reads a URL attribute, and `data-href`, `data-url` and each of `LAZY_SRC_ATTRIBUTES`, as a browser does,
 without tabs and line breaks, and takes out
 every user name and password of the page's host. In any other attribute `dropTextCredentials` leaves what looks like a
 sentence: words between the `https:` and the `@` with white space in them, no `name:password` and no path or query after the host

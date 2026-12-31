@@ -5,6 +5,9 @@ import { RefusedUrlError, SERVER_PAGE } from "./page-url.ts";
 
 const WRITE_TOKEN = /^[0-9a-f]{32,}$/;
 const NAME = "pa-token";
+const HOLDS_NAMES = /<meta[\s/]|srcdoc/i;
+const DATA = /data:/i;
+const MAY_DECODE_TO_DATA = /data:|srcdoc|&(?:#x?[0-9a-f]|colon;|tab;|newline;)/i;
 
 function hasTokenMeta(doc: Document): boolean {
   return allElements(doc).some((el) => el.tagName === "meta" && getAttr(el, "name") === NAME && WRITE_TOKEN.test(getAttr(el, "content") ?? ""));
@@ -20,17 +23,23 @@ function base64Run(text: string): string {
   return run.length % 4 === 1 ? run.slice(0, -1) : run;
 }
 
-function markupHolds(markup: string): boolean {
-  return markup.includes(NAME) && holdsServerPage(parseDocument(markup), false);
-}
-
 function referencesDecoded(text: string): string {
   return text.includes("&") ? textOf(allElements(parseDocument(`<textarea>${text.replaceAll("<", "&lt;")}`)).find((el) => el.tagName === "textarea")!) : text;
 }
 
-function dataUriHolds(written: string, rounds = 5, read = new Set<string>()): boolean {
+function namesToken(markup: string, rounds = 5): boolean {
+  if (markup.includes(NAME)) return true;
+  const decoded = rounds > 1 ? referencesDecoded(markup) : markup;
+  return decoded !== markup && namesToken(decoded, rounds - 1);
+}
+
+function markupHolds(markup: string): boolean {
+  return HOLDS_NAMES.test(markup) && namesToken(markup) && holdsServerPage(parseDocument(markup), false);
+}
+
+function dataUriHolds(written: string, rounds = 5, read = new Set<string>(), start = DATA): boolean {
   const joined = written.replace(/[\t\n\r]/g, "");
-  if (!/data:/i.test(joined)) return false;
+  if (!start.test(joined)) return false;
   const text = percentDecoded(joined);
   const uris = [...text.matchAll(/data:[^,<>]{0,500},/gi)];
   const holds = uris.some((uri, i) => {
@@ -41,11 +50,11 @@ function dataUriHolds(written: string, rounds = 5, read = new Set<string>()): bo
     if (read.has(run)) return false;
     read.add(run);
     const bytes = atob(run);
-    return markupHolds(bytes) || dataUriHolds(bytes, 5, read);
+    return markupHolds(bytes) || dataUriHolds(bytes, 5, read, MAY_DECODE_TO_DATA);
   });
   if (holds || rounds === 1) return holds;
   const decoded = referencesDecoded(text);
-  return decoded !== text && dataUriHolds(decoded, rounds - 1, read);
+  return decoded !== text && dataUriHolds(decoded, rounds - 1, read, start);
 }
 
 const cssHolds = (text: string) => dataUriHolds(text) || (text.includes("\\") && dataUriHolds(unescapeCss(text)));
