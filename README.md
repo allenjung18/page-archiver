@@ -312,7 +312,7 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   since a script hidden in it could run when the saved page is opened. Nothing is written.
 - `save` and `import` refuse a page with more than 2,000 elements one inside the other, or more than 20 frames, and save
   nothing. They also refuse one with very many elements far down, such as 13 frames of 1,900 levels each. Elements no
-  more than 100 levels deep never count.
+  more than 100 levels deep do not count towards that.
   A page with more than 513 is saved without a reader copy, and a warning says so.
 - `import` brings in archives page-archiver made, such as the extension's downloads, and pages
   saved by SingleFile: the URL and date from the page-archiver stamp or SingleFile's header

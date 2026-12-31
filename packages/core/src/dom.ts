@@ -1,4 +1,4 @@
-import { defaultTreeAdapter as ta, html as html5, parse, parseFragment, serialize, type DefaultTreeAdapterTypes as T } from "parse5";
+import { defaultTreeAdapter as ta, html as html5, parse, parseFragment, Parser, serialize, type DefaultTreeAdapterMap, type Token, type DefaultTreeAdapterTypes as T } from "parse5";
 
 export type Document = T.Document;
 export type Element = T.Element;
@@ -7,9 +7,22 @@ export type ChildNode = T.ChildNode;
 
 export const parseDocument = (source: string): Document => parse(source);
 
-export function parseWithin(source: string, onOpen: (open: number) => void): Document {
+export function parseWithin(source: string, onTag: (open: number) => void): Document {
   let open = 0;
-  return parse(source, { treeAdapter: { ...ta, onItemPush: () => onOpen(++open), onItemPop: () => void open-- } });
+  const countIfNoneOpened = (read: () => void) => {
+    const before = open;
+    read();
+    if (open === before) onTag(open);
+  };
+  class CountingParser extends Parser<DefaultTreeAdapterMap> {
+    override onStartTag(token: Token.TagToken): void {
+      countIfNoneOpened(() => super.onStartTag(token));
+    }
+    override onEndTag(token: Token.TagToken): void {
+      countIfNoneOpened(() => super.onEndTag(token));
+    }
+  }
+  return CountingParser.parse<DefaultTreeAdapterMap>(source, { treeAdapter: { ...ta, onItemPush: () => onTag(++open), onItemPop: () => void open-- } });
 }
 
 export function isDeeperThan(root: ParentNode, levels: number): boolean {

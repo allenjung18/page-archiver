@@ -581,10 +581,11 @@ A page with more than 2,000 elements one inside the other, or more than 20 frame
 it (`boundNesting`, `nesting.ts`), before anything is written: parse5's serializer calls itself for each level and
 in a new process runs out of stack between 2,000 and 2,500. A captured page has the same limits (`buildFrame`). A browser's HTML parser nests no more than 513;
 only a page that a script built deeper can reach the limit. The limits
-hold in each frame and template, and in a `data:` page that names the token. All of these share one more limit, since
-parse5 looks through the open elements for each new one: each element counts the levels it stands below the
-first 100, and a file is refused when they add up to more than 20,000,000 (`MAX_LEVELS_IN_ALL`). That is
+hold in each frame and template, and, in an imported file, in a `data:` page that names the token. All of these share one more limit, since
+parse5 looks through the open elements for each tag: each element, and each end tag that closes nothing, counts the
+levels it stands below the first 100 (`parseWithin`, `dom.ts`), and a file is refused when they add up to more than 20,000,000 (`MAX_LEVELS_IN_ALL`). That is
 12 frames of 1,900 levels, or some 48,000 elements at the bottom of a page of 513, and a few seconds of work.
+A captured frame that also has a `srcdoc` is read, and counted, twice, so `save` takes 6 such frames of 1,900.
 Above 513 the page gets no reader copy, with a warning (`tooDeepForReader`, asked by `makeReader`):
 Readability's time grows faster than the square of the depth.
 

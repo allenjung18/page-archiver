@@ -102,7 +102,8 @@ function addressHolds(written: string, search: Search, levels: number): boolean 
 }
 
 function wholeAddressHolds(text: string, search: Search, levels: number): boolean {
-  if (!mayBeJapanese(text) && !namesToken(percentDecoded(text).replace(AMPERSAND, ""))) return false;
+  const read = percentDecoded(unescapeCss(text)).replaceAll("\0", "").replace(/[\t\n\r]/g, "");
+  if (!mayBeJapanese(read) && !namesToken(read.replace(AMPERSAND, ""))) return false;
   const inCss = [...urlTokens(text), ...imageSetStrings(text)].map((ref) => unescapeCss(ref.raw));
   return [text, ...text.split(/\s+/), ...inCss].some((address) => addressHolds(address, search, levels));
 }

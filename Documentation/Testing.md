@@ -120,6 +120,8 @@ All in Chromium at `VIEWPORT` (1280x900, scale 1), `retries: 0` (`playwright.con
   that stop answering or change while the picture is made.
 - **`page-requests.spec.ts`**: a resource of another site is fetched with the browser's user agent and
   no cookie, not even one that site set a redirect earlier, and not at all once the capture is over.
+- **`nesting.spec.ts`**: a page deeper than a browser nests one is saved without a reader copy, with a warning, and one of
+  more than 2,000 levels is refused in plain words.
 - **`mhtml.spec.ts`**: the MHTML copy, which holds no value of a secret field, as `archive.html` does not, and is left out when it
   would hold a page of the library server.
 - **`openOffline` (`offline.ts`), the offline assertion** shared by every layer: the archive is

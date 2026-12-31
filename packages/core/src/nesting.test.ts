@@ -28,6 +28,8 @@ it.each([
   ["60 deep frames side by side", side(60, deep(1900)), IN_ALL],
   ["60 deep templates side by side", `<!doctype html><title>T</title>${`<template>${"<div>".repeat(1900)}</template>`.repeat(60)}`, IN_ALL],
   ["many elements side by side in a deep page", deep(1900) + "<p>a</p>".repeat(100_000), IN_ALL],
+  ["many lines across a deep page", deep(1900) + "<hr>".repeat(20_000), IN_ALL],
+  ["many end tags with nothing to close in a deep page", deep(1900) + "</li>".repeat(20_000), IN_ALL],
   ["200 deep pages in base64 that name the token", Array.from({ length: 200 }, (_, i) => inBase64(`<meta name="pa-token" content="${i}">${deep(1900)}`)).join(""), IN_ALL],
 ])("refuses %s, at once", (_, html, message) => {
   const start = performance.now();
@@ -43,6 +45,7 @@ it.each([
   ["220,000 paragraphs, 99 levels deep", deep(95) + `<section>${"<p>a</p>".repeat(1000)}</section>`.repeat(220), "<p>a</p>"],
   ["10 pages in base64 that name the token, each 1,900 levels deep", Array.from({ length: 10 }, (_, i) => inBase64(`<meta name="pa-token" content="${i}">${deep(1900)}`)).join(""), "base64"],
   ["10 frames side by side, each 1,900 levels deep", side(10, deep(1900)), "<iframe"],
+  ["40,000 closed paragraphs as deep as a browser nests them", deep(505) + "<p>a</p>".repeat(40_000), "<p>a</p>"],
   ["20,000 paragraphs as deep as a browser nests them", deep(505) + "<p>a</p>".repeat(20_000), "<p>a</p>"],
 ])("imports a page of %s", (_, html, kept) => {
   expect(load(html).html).toContain(kept);
