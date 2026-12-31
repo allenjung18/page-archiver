@@ -34,7 +34,7 @@ export function emptyLog(db: Database.Database): void {
   }
 }
 
-const writesElsewhere = (db: Database.Database): unknown => db.pragma("main.data_version", { simple: true });
+export const writesElsewhere = (db: Database.Database): unknown => db.pragma("main.data_version", { simple: true });
 
 function clear(db: Database.Database): void {
   const before = writesElsewhere(db);

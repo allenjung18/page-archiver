@@ -108,10 +108,10 @@ function reindexAll(db: Database.Database, root: string): RebuildReport {
   const scanned = rebuildIndex(db, root).skipped;
   const saves = settleSaves(db, root);
   const tags = settleTags(db, root);
-  markTold(db);
-  emptyLog(db);
   const skipped = stillSkipped(db, root, scanned).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
   const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
+  markTold(db);
+  emptyLog(db);
   return { indexed, skipped: [...deletes, ...saves, ...tags, ...skipped] };
 }
 

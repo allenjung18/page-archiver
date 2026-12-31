@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -176,15 +176,18 @@ describe("folders left out when an open builds the index", () => {
     rmSync(join(lib.root, DB_FILE));
     const prepare = Database.prototype.prepare;
     let other: Database.Database | undefined;
+    let waits: unknown;
     vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
       if (sql === "SELECT dir FROM pages" && !other) {
+        waits = this.pragma("busy_timeout", { simple: true });
         other = new Database(join(lib.root, DB_FILE));
         other.exec("BEGIN EXCLUSIVE");
       }
       return prepare.call(this, sql) as ReturnType<typeof prepare>;
     });
-    lib = openLibrary(lib.root, { busyTimeoutMs: 0 });
+    lib = openLibrary(lib.root, { busyTimeoutMs: 5000 });
     expect(other).toBeDefined();
+    expect(waits).toBe(0);
     other!.close();
     expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
   });
@@ -222,10 +225,10 @@ describe("folders left out when an open builds the index", () => {
     rmSync(dirname(lib.pathOf(lib.list()[0]!)), { recursive: true });
     writeFileSync(kelp, intact);
     lib.reindex();
-    hours(46);
+    hours(46.99);
     reopen();
     expect(warned(), "a day after the report of a reindex, not of the last warning").toHaveLength(1);
-    hours(48);
+    hours(47);
     reopen();
     expect(warned().slice(1)).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
     rmSync(join(kelp, "../../../07"), { recursive: true });
@@ -253,6 +256,86 @@ describe("folders left out when an open builds the index", () => {
     rmSync(join(lib.root, DB_FILE));
     lib = openLibrary(lib.root);
     expect(warned()).toEqual([]);
+    const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+    renameSync(join(lib.root, `.saving-aaaaaaaaaaaa-${process.pid}`), join(lib.root, `.saving-aaaaaaaaaaaa-${dead}`));
+    reopen();
+    expect(warned(), "once that save was killed").toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
+  });
+
+  const whenTheRowsAreRead = (run: () => void) => {
+    const prepare = Database.prototype.prepare;
+    let ran = false;
+    vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
+      const statement = prepare.call(this, sql) as ReturnType<typeof prepare>;
+      if (ran || sql !== "SELECT dir FROM pages") return statement;
+      ran = true;
+      const rows = statement.pluck().all();
+      run();
+      return { pluck: () => ({ all: () => rows }) } as unknown as typeof statement;
+    });
+  };
+
+  it.each([
+    ["none", true, []],
+    ["one", false, [[expect.stringMatching(/^1 folder was left out /)]]],
+  ])("are said by the next open when another process builds the index while this one finds %s", (_, repaired, first) => {
+    const left = lib.pathOf(lib.search("zanzibarite")[0]!, META_FILE);
+    const later = lib.pathOf(lib.search("ledger")[0]!, META_FILE);
+    writeFileSync(left, "{");
+    builtByAProcessThatDied();
+    if (repaired) rmSync(dirname(left), { recursive: true });
+    whenTheRowsAreRead(() => {
+      writeFileSync(later, "{");
+      const other = new Database(join(lib.root, DB_FILE));
+      other.pragma("user_version = 1");
+      other.close();
+      openIndex(lib.root).close();
+    });
+    reopen();
+    expect(warned()).toEqual(first);
+    reopen();
+    expect(warned().slice(first.length)).toEqual([[expect.stringMatching(repaired ? /^1 folder was left out / : /^2 folders were left out /)]]);
+  });
+
+  it("are not mixed up with a save that starts or ends while they are counted", () => {
+    const left = lib.search("zanzibarite")[0]!;
+    const folder = dirname(lib.pathOf(left, META_FILE));
+    writeFileSync(join(folder, META_FILE), "{");
+    builtByAProcessThatDied();
+    rmSync(folder, { recursive: true });
+    let started = 0;
+    const start = () => {
+      const id = String(++started).padStart(12, "a");
+      const dir = `2026/08/saved-${id}`;
+      const mark = join(lib.root, `.saving-${id}-${process.pid}`);
+      writeFileSync(mark, dir);
+      mkdirSync(join(lib.root, dir), { recursive: true });
+      return mark;
+    };
+    const ends = start();
+    const kill = process.kill.bind(process);
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      start();
+      return kill(pid, signal);
+    });
+    whenTheRowsAreRead(() => rmSync(ends));
+    reopen();
+    expect(existsSync(ends)).toBe(false);
+    expect(started).toBeGreaterThan(1);
+    expect(warned()).toEqual([]);
+  });
+
+  it("are said by the next open when a reindex stopped before its report was ready", () => {
+    spoil("zanzibarite");
+    const prepare = Database.prototype.prepare;
+    const stopped = vi.spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database.Database, sql: string) {
+      if (sql === "SELECT count(*) FROM pages") throw new Error("stopped here");
+      return prepare.call(this, sql) as ReturnType<typeof prepare>;
+    });
+    expect(() => lib.reindex()).toThrow("stopped here");
+    stopped.mockRestore();
+    reopen();
+    expect(warned()).toEqual([[expect.stringMatching(/^1 folder was left out /)]]);
   });
 });
 

@@ -1,18 +1,26 @@
 import type Database from "better-sqlite3";
-import { withoutWaiting } from "./erase.ts";
+import { withoutWaiting, writesElsewhere } from "./erase.ts";
 import { listCaptureFolders } from "./layout.ts";
 import { beingWritten } from "./marks.ts";
 import { LEFT_OUT } from "./schema.ts";
 
 export const TELL_AGAIN_MS = 24 * 60 * 60 * 1000;
 
-function countLeftOut(db: Database.Database, root: string, atMost: number): number {
+interface Count {
+  leftOut: number;
+  beingSaved: boolean;
+}
+
+function countLeftOut(db: Database.Database, root: string, atMost: number): Count {
   try {
-    const listed = new Set(db.prepare("SELECT dir FROM pages").pluck().all());
+    const found = listCaptureFolders(root);
     const writing = beingWritten(root);
-    return Math.min(atMost, listCaptureFolders(root).filter((dir) => !listed.has(dir) && !writing.has(dir)).length);
+    const listed = new Set(db.prepare("SELECT dir FROM pages").pluck().all());
+    const unlisted = found.filter((dir) => !listed.has(dir));
+    const leftOut = unlisted.filter((dir) => !writing.has(dir)).length;
+    return { leftOut: Math.min(atMost, leftOut), beingSaved: leftOut < unlisted.length };
   } catch {
-    return atMost;
+    return { leftOut: atMost, beingSaved: false };
   }
 }
 
@@ -21,12 +29,18 @@ function setTold(db: Database.Database): void {
 }
 
 function tell(db: Database.Database, root: string): void {
+  const before = writesElsewhere(db);
   const kept = db.prepare(`SELECT folders, told_at AS toldAt FROM ${LEFT_OUT}`).get() as { folders: number; toldAt: number | null } | undefined;
   if (!kept || (kept.toldAt !== null && Math.abs(Date.now() - kept.toldAt) < TELL_AGAIN_MS)) return;
-  const count = countLeftOut(db, root, kept.folders);
-  if (!count) return void db.exec(`DELETE FROM ${LEFT_OUT}`);
-  console.warn(`${count} ${count === 1 ? "folder was" : "folders were"} left out when the index of ${root} was built: run pa reindex, which names each one and says why`);
-  setTold(db);
+  const { leftOut, beingSaved } = countLeftOut(db, root, kept.folders);
+  if (!leftOut && beingSaved) return;
+  if (leftOut) console.warn(`${leftOut} ${leftOut === 1 ? "folder was" : "folders were"} left out when the index of ${root} was built: run pa reindex, which names each one and says why`);
+  const note = db.transaction(() => {
+    if (writesElsewhere(db) !== before) return;
+    if (leftOut) setTold(db);
+    else db.exec(`DELETE FROM ${LEFT_OUT}`);
+  });
+  note.immediate();
 }
 
 function unlessBusy(db: Database.Database, use: () => void): void {

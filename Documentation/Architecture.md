@@ -626,8 +626,8 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   builds it again from the folders, and `ensureIndex` does so on open when it is
   missing, outdated (`SCHEMA_VERSION`) or damaged and known to be ours. A build keeps the number of folders it left out, and no name of one,
   in `pages_left_out`, in the transaction that puts the new index in. An open says it on stderr, with the advice to run `pa reindex` (`tellLeftOut`, `left-out.ts`), when it was not said yet or
-  was last said 24 hours ago or more (`TELL_AGAIN_MS`), and notes the time after that, so a process killed in between says it twice and never loses it; a reindex, which names each folder, notes the time too.
-  Before it is said the folders not listed and not being saved are counted again, and when there are none the number is deleted. It is said on stderr only, so a command's `--json` and the server's answers stay as they are. An index carries
+  was last said 24 hours ago or more (`TELL_AGAIN_MS`), and notes the time after that, so a process killed in between, or one that finds the index locked, not writable or written by another connection since it read the number, says it twice and never loses it; a reindex, which names each folder, notes the time when its report is ready.
+  Before it is said the folders not listed and not being saved are counted again: the folders are read first, then the marks of running saves, then the rows, so a save that starts or ends meanwhile is not counted. When there are none the number is deleted, unless a folder is still being saved (that save can yet be killed) or another connection wrote to the index meanwhile. It is said on stderr only, so a command's `--json` and the server's answers stay as they are. An index carries
   `APPLICATION_ID`; a readable `library.db` without it is refused, its contents unchanged
   (SQLite may still fold in a journal or write-ahead file left beside it), unless its
   application id is 0 and it either holds exactly the tables of an index made before the id, or
