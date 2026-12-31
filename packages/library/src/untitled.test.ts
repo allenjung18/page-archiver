@@ -50,6 +50,7 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     ["its URL", NESTED, LISTED, ARTICLE, false],
     ["its URL, without a reader copy", NESTED, LISTED, "", false],
     ["the URL it was sent on to", MOVED, LISTED.replace("/2026/", "/20260801/"), ARTICLE, false],
+    ["its URL, with a picture that has it as its title", NESTED, LISTED, `${ARTICLE}<svg><title>${NESTED}</title></svg>`, false],
     ["its URL, with its archive gone", NESTED, LISTED, ARTICLE, true],
   ])("loses the login at a reindex when an earlier version stored %s, and its files stay", async (_, stored, listed, body, gone) => {
     const page = await importPage(`<meta property="og:url" content="${stored}">`, body);

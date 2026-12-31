@@ -1,4 +1,4 @@
-import { parse } from "parse5";
+import { html as html5, parse } from "parse5";
 import type { DefaultTreeAdapterTypes as T } from "parse5";
 import { endsUnspaced } from "./unspaced.ts";
 
@@ -90,7 +90,7 @@ function textOf(root: T.ParentNode): string {
 const TITLE_FIELD = /(?:^|[\s:._-])title(?:\s|$)/i;
 
 const titleIn = (el: T.Element): string => {
-  if (el.tagName === "title") return textOf(el);
+  if (el.tagName === "title" && el.namespaceURI === html5.NS.HTML) return textOf(el);
   const valueOf = (name: string) => el.attrs.find((a) => a.name === name)?.value ?? "";
   const isTitle = [valueOf("property"), valueOf("name")].some((name) => TITLE_FIELD.test(name));
   return isTitle ? valueOf("content").replace(/\s+/g, " ").trim() : "";
