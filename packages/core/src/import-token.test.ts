@@ -5,7 +5,8 @@ import { importHtml } from "./import.ts";
 const TOKEN = "0123456789abcdef".repeat(3);
 const page = (body: string) => `<!doctype html><title>T</title>${body}`;
 const meta = (content: string) => `<meta name="pa-token" content="${content}">`;
-const frame = (html: string, name = "srcdoc") => `<iframe ${name}="${html.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`;
+const attr = (text: string) => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+const frame = (html: string, name = "srcdoc") => `<iframe ${name}="${attr(html)}"></iframe>`;
 const base64 = (text: string) => Buffer.from(text).toString("base64");
 const encoded = (text: string) => encodeURIComponent(text);
 const SERVER_PAGE = page(meta(TOKEN));
@@ -31,6 +32,10 @@ it.each([
   ["in a data: URI of a frame's srcdoc", page(frame(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`)))],
   ["in a data: URI of a data: URI", page(`<a href="data:text/html;base64,${base64(page(`<img src="data:;base64,${base64(SERVER_PAGE)}">`))}">x</a>`)],
   ["in a link of a link, encoded twice", page(`<a href="data:text/html,${encoded(page(`<a href="data:text/html,${encoded(SERVER_PAGE)}">x</a>`))}">x</a>`)],
+  ["in a link of a link, with its quotes written &quot;", page(`<a href="data:text/html,${attr(`<a href="data:text/html,${attr(SERVER_PAGE)}">x</a>`)}">x</a>`)],
+  ["in a link of a link of a link, with quotes written &quot; twice over", page(`<a href="data:text/html,${attr(`<a href="data:text/html,${attr(`<a href="data:text/html,${attr(SERVER_PAGE)}">x</a>`)}">x</a>`)}">x</a>`)],
+  ["in a link of a link, with its quotes written &quot; and encoded", page(`<a href="data:text/html,${encoded(`<a href="data:text/html,${encoded(attr(SERVER_PAGE))}">x</a>`)}">x</a>`)],
+  ["in a link of a link, in base64 with characters written as numbers", page(`<a href="data:text/html,${attr(`<a href="data:;base64,${base64(SERVER_PAGE).replace(/^./, (c) => `&#${c.charCodeAt(0)};`)}">x</a>`)}">x</a>`)],
   ["in a link, behind an icon of its own", page(`<a href="data:text/html,${encoded(`<link rel="icon" href="data:image/png;base64,aGk=">${SERVER_PAGE}`)}">x</a>`)],
   ["in a url() after another in base64", page(`<style>p{b:url(data:;base64,aGk=);c:url(data:;base64,${base64(SERVER_PAGE)})}</style>`)],
   ["in a url() after an open tag in another", page(`<style>p{b:url("data:image/svg+xml,%3Cstyle%3E");c:url("data:text/html,${encoded(SERVER_PAGE)}")}</style>`)],
@@ -52,5 +57,12 @@ it("reads a stylesheet with many data: URIs and a class named like the token in 
   const css = 'p{b:url("data:image/svg+xml,%3Csvg/%3E")}'.repeat(3000) + "data:".repeat(20000) + ".spa-token{}";
   const start = performance.now();
   expect(load(page(`<style>${css}</style>`)).html).toContain(".spa-token");
+  expect(performance.now() - start).toBeLessThan(5000);
+});
+
+it("reads data: URIs nested in base64, each with a reference written many times over, in one go", () => {
+  const nested = Array.from({ length: 14 }).reduce<string>((inner) => `data:;base64,${base64(inner)}&amp;amp;amp;amp;`, "x");
+  const start = performance.now();
+  expect(load(page(`<a href="${nested}">x</a>`)).html).toContain("data:;base64,");
   expect(performance.now() - start).toBeLessThan(5000);
 });

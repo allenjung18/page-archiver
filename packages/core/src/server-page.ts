@@ -24,18 +24,28 @@ function markupHolds(markup: string): boolean {
   return markup.includes(NAME) && holdsServerPage(parseDocument(markup), false);
 }
 
-function dataUriHolds(written: string): boolean {
+function referencesDecoded(text: string): string {
+  return text.includes("&") ? textOf(allElements(parseDocument(`<textarea>${text.replaceAll("<", "&lt;")}`)).find((el) => el.tagName === "textarea")!) : text;
+}
+
+function dataUriHolds(written: string, rounds = 5, read = new Set<string>()): boolean {
   const joined = written.replace(/[\t\n\r]/g, "");
   if (!/data:/i.test(joined)) return false;
   const text = percentDecoded(joined);
   const uris = [...text.matchAll(/data:[^,<>]{0,500},/gi)];
-  return uris.some((uri, i) => {
+  const holds = uris.some((uri, i) => {
     const body = text.slice(uri.index + uri[0].length, uris[i + 1]?.index);
     if (markupHolds(body)) return true;
     if (!/;\s*base64\s*,$/i.test(uri[0])) return false;
-    const bytes = atob(base64Run(body));
-    return markupHolds(bytes) || dataUriHolds(bytes);
+    const run = base64Run(body);
+    if (read.has(run)) return false;
+    read.add(run);
+    const bytes = atob(run);
+    return markupHolds(bytes) || dataUriHolds(bytes, 5, read);
   });
+  if (holds || rounds === 1) return holds;
+  const decoded = referencesDecoded(text);
+  return decoded !== text && dataUriHolds(decoded, rounds - 1, read);
 }
 
 const cssHolds = (text: string) => dataUriHolds(text) || (text.includes("\\") && dataUriHolds(unescapeCss(text)));
