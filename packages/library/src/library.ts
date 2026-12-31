@@ -8,8 +8,8 @@ import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { markName } from "./mark-names.ts";
-import { beingWritten, eraseMark, eraseMarked, writeCarried, writeFlushed, type Carried } from "./marks.ts";
-import { listSaved, settleSaves } from "./saves.ts";
+import { beingWritten, eraseMark, eraseMarked, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
+import { endSave, listSaved, settleSaves } from "./saves.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
 import { changeTags, settleTags } from "./tags.ts";
 import { LATEST, previousVersion, versionsOf, type VersionRef } from "./versions.ts";
@@ -166,9 +166,13 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
 
   async function store(archive: Archive, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
     const dir = captureFolder(archive.meta);
-    const abs = join(root, dir);
-    if (existsSync(abs)) throw new Error(`${dir} already exists in the library`);
+    if (existsSync(join(root, dir))) throw new Error(`${dir} already exists in the library`);
     const mark = markName("saving", archive.meta.id, process.pid);
+    return whileUnderWay(mark, () => storeMarked(archive, dir, mark, carried));
+  }
+
+  async function storeMarked(archive: Archive, dir: string, mark: string, carried?: Omit<Carried, "lost">): Promise<PageRecord> {
+    const abs = join(root, dir);
     if (carried) writeCarried(root, mark, { ...carried, lost: [] });
     writeFlushed(join(root, mark), dir);
     let ours = false;
@@ -202,7 +206,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       }
       throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
     }
-    eraseMark(root, mark);
+    endSave(index.db, root, dir, mark);
     if (listed instanceof AlreadySavedError) throw listed;
     return listed;
   }

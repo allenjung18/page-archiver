@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, importHtml, META_FILE, MHTML_FILE, newPageId, PDF_FILE, PNG_FILE, READER_FILE } from "@page-archiver/core";
 import Database from "better-sqlite3";
-import { rebuildIndex } from "./db.ts";
+import { rebuildIndex, removeIndexed } from "./db.ts";
 import { DB_FILE, listCaptureFolders } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
 import type { PageRecord } from "./search.ts";
@@ -40,6 +40,7 @@ describe("a save of a page the library holds, listed after it was cut off", () =
       reopen();
     }],
   ];
+  const STAGED = `${META_FILE}.tmp-5`;
   let v1: PageRecord;
 
   beforeEach(async () => {
@@ -366,9 +367,9 @@ describe("a save of a page the library holds, listed after it was cut off", () =
   });
 
   it.each([
-    ["gone", null],
-    ["still running", process.ppid],
-  ])("keeps its folder and its tags while the page it is a copy of cannot be tagged: its process is %s", async (_, pid) => {
+    ["gone", null, []],
+    ["still running, and is left the mark that says which tags were given", process.ppid, [expect.stringMatching(/^\.saving-.*\.json$/)]],
+  ])("keeps its folder and its tags while the page it is a copy of cannot be tagged: its process is %s", async (_, pid, left) => {
     const v2 = await recapture(["new"], "2026-05-01", undefined, page());
     if (pid) for (const name of hidden()) renameSync(join(root, name), join(root, name.replace(/-\d+(?=$|\.json$)/, `-${pid}`)));
     chmodSync(join(root, v1.dir), 0o555);
@@ -380,6 +381,14 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(metaIn(v2).tags).toEqual(["sea", "new"]);
     reopen();
     expect(lib.list({ allVersions: true }).map(({ id, tags }) => ({ id, tags }))).toEqual([{ id: v1.id, tags: ["sea", "new"] }]);
+    expect(hidden()).toEqual(left);
+  });
+
+  it("is listed with no mark left when it is no copy, though its process is still running", async () => {
+    const v2 = await recapture(["new"], "2026-05-01");
+    for (const name of hidden()) renameSync(join(root, name), join(root, name.replace(/-\d+(?=$|\.json$)/, `-${process.ppid}`)));
+    reopen();
+    expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
     expect(hidden()).toEqual([]);
   });
 
@@ -522,6 +531,34 @@ describe("a save of a page the library holds, listed after it was cut off", () =
     expect(metaIn(v2).tags).toEqual(next.had);
     reopen();
     expect(lib.get(v2.id).tags).toEqual(["sea", "new"]);
+  });
+
+  it.each<[string, (v2: { dir: string }) => Promise<{ change: object; dir: string }>]>([
+    ["for the page it is no copy of any more", async () => {
+      rmSync(join(root, v1.dir, ARCHIVE_FILE));
+      return { change: { given: { to: v1.id, tags: [], due: { tags: ["new"], staged: STAGED } } }, dir: v1.dir };
+    }],
+    ["for a page before another one that it is a copy of now", async () => {
+      rmSync(join(root, v1.dir, ARCHIVE_FILE));
+      await lib.importHtml(page());
+      return { change: { given: { to: v1.id, tags: [], due: { tags: ["new"], staged: STAGED } } }, dir: v1.dir };
+    }],
+    ["for itself, when the page it began from is not in the index", async (v2) => {
+      removeIndexed(lib.db, v1.id);
+      rmSync(join(root, v1.dir, ARCHIVE_FILE));
+      return { change: { next: { had: ["sea"], own: [], lost: [], staged: STAGED } }, dir: v2.dir };
+    }],
+  ])("leaves no meta.json that a cut-off settle wrote %s", async (_, prepare) => {
+    const v2 = await recapture(["new"], "2026-05-01", undefined, page());
+    const left = takeMarks();
+    const { change, dir } = await prepare(v2);
+    left();
+    writeFileSync(`${v2.mark}.json`, JSON.stringify({ ...(JSON.parse(readFileSync(`${v2.mark}.json`, "utf8")) as object), ...change }));
+    writeFileSync(join(root, dir, STAGED), "{}");
+    reopen();
+    expect(hidden()).toEqual([]);
+    expect(existsSync(join(root, dir, META_FILE))).toBe(true);
+    expect(existsSync(join(root, dir, STAGED))).toBe(false);
   });
 
   it("is dropped as a copy when the page's folder lacks only its unfinished files, and an empty note is in both", async () => {

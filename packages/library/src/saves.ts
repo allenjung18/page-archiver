@@ -7,7 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { firstLine, isBusy, readToSettle } from "./errors.ts";
 import { readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
 import { markName, type Mark } from "./mark-names.ts";
-import { eraseMark, eraseOrphans, eraseQuietly, folderEnding, isRunning, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
+import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { LATEST, previousVersion, type VersionRef } from "./versions.ts";
@@ -62,7 +62,29 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
     writeCarried(root, mark, { ...base, next: { ...next, staged } });
     if (carried.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
   });
-  writeCarried(root, mark, { ...next, from, fromLatest });
+  writeCarried(root, mark, { ...next, given: carried.given, from, fromLatest });
+}
+
+function eraseDue(db: Database.Database, root: string, given: Given | undefined): void {
+  if (!given?.due) return;
+  try {
+    const dir = db.prepare("SELECT dir FROM pages WHERE id = ?").pluck().get(given.to) as string | undefined;
+    if (dir) eraseMarked(root, join(dir, given.due.staged));
+  } catch {
+    return;
+  }
+}
+
+export function endSave(db: Database.Database, root: string, dir: string | null, mark: string): void {
+  const carried = readCarried(root, mark);
+  eraseDue(db, root, carried?.given);
+  if (dir && carried?.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
+  eraseMark(root, mark);
+}
+
+function wasGiven(root: string, mark: string, twin: string): boolean {
+  const given = readCarried(root, mark)?.given;
+  return given?.to === twin && !given.due;
 }
 
 interface Gift {
@@ -84,7 +106,7 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
   const due = own.filter((t) => !given.includes(t));
   const record = (change: Omit<Given, "to">) => {
     writeCarried(root, mark, { ...carried, given: { to: twin, ...change } });
-    if (pending) eraseQuietly(root, join(listed.dir, pending.staged));
+    eraseDue(db, root, carried.given);
   };
   return {
     isDue: !isSameList(listed.tags, written) || due.some((t) => !written.includes(t)),
@@ -105,7 +127,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   const entry = existsSync(join(root, dir, META_FILE)) ? readCaptureFolder(root, dir) : null;
   let page: PageRecord | null = null;
   let passedOn: string | null = null;
-  let tagged: string | null = null;
+  let tagged = false;
   let untaggable = false;
   const list = db.transaction(() => {
     const twin = listedTwin(db, root, meta, dir);
@@ -119,13 +141,19 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       page = findPage(db, meta.id);
       return null;
     }
-    const gift = !untaggable && existsSync(join(root, dir, META_FILE)) ? giftTo(db, root, dir, mark, twin) : null;
+    const isHere = existsSync(join(root, dir, META_FILE));
+    const gift = !untaggable && isHere ? giftTo(db, root, dir, mark, twin) : null;
     if (gift?.isDue) {
       passedOn = twin;
       gift.give();
       return null;
     }
-    gift?.keep();
+    tagged = gift !== null || (!isHere && wasGiven(root, mark, twin));
+    try {
+      gift?.keep();
+    } catch (err) {
+      if (saver !== "here") throw err;
+    }
     removeIndexed(db, meta.id);
     if (existsSync(join(root, dir))) renameSync(join(root, dir), join(root, dropped));
     return twin;
@@ -133,9 +161,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   const run = (): string | null => {
     passedOn = null;
     try {
-      const twin = list.immediate();
-      if (passedOn) tagged = passedOn;
-      return twin;
+      return list.immediate();
     } catch (err) {
       if (existsSync(join(root, dropped))) renameSync(join(root, dropped), join(root, dir));
       if (saver !== "here" || !passedOn || isBusy(err)) throw err;
@@ -146,7 +172,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   let twin = run();
   while (passedOn) twin = run();
   eraseQuietly(root, dropped);
-  return twin ? { twin, tagged: tagged === twin } : { twin: null, page: page! };
+  return twin ? { twin, tagged } : { twin: null, page: page! };
 }
 
 function clearWork(folder: string): void {
@@ -168,9 +194,10 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
     refuseIfAnother(db, root, dir, id, meta);
     readToSettle(dir, () => readCaptureFolder(root, dir));
     if (!running) clearWork(join(root, dir));
-    listSaved(db, root, dir, meta, name, running ? "running" : "gone");
+    const { twin } = listSaved(db, root, dir, meta, name, running ? "running" : "gone");
+    if (twin && running && isUnderWay(name, pid)) return eraseMarked(root, name);
   } else if (running) return;
-  eraseMark(root, name);
+  endSave(db, root, dir, name);
 }
 
 function oldestFirst(root: string, marks: Mark[]): Mark[] {

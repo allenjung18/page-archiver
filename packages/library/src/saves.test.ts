@@ -338,6 +338,103 @@ describe("the same page imported twice at once", () => {
     expect(hidden()).toEqual([expect.stringMatching(`^\\.tagging-${saved.id}-\\d+$`)]);
   });
 
+  const fails = (name: "writeFileSync" | "renameSync", when: (path: string, text: string) => boolean) => {
+    const real = fs[name] as (...args: unknown[]) => void;
+    vi.spyOn(fs, name).mockImplementation((...args: unknown[]) => {
+      const [first, second] = args.map(String) as [string, string];
+      if (name === "writeFileSync" ? when(first, second) : when(second, "")) throw new Error("ENOSPC: no space left on device");
+      real(...args);
+    });
+    syncBuiltinESMExports();
+  };
+  const isMeta = (path: string) => path.includes(META_FILE);
+  const saysOf = (mark: string, given: unknown) => writeFileSync(mark, JSON.stringify({ ...JSON.parse(readFileSync(mark, "utf8")), given }));
+  const saysGiven = (text: string) => text.includes('"given"');
+
+  it.each([
+    ["it has the tag, and nothing more can be written", ["own"], "", () => fails("writeFileSync", (path, text) => isMeta(path) || saysGiven(text)), ["own"]],
+    ["it was given the tag, and the mark cannot be written after that", [], "", () => fails("writeFileSync", (_, text) => saysGiven(text) && !text.includes('"due"')), ["own"]],
+    ["nothing more can be written", [], "; tagging it failed: ENOSPC: no space left on device", () => fails("writeFileSync", (path, text) => isMeta(path) || saysGiven(text)), []],
+    ["its new meta.json cannot be put in place", [], "; tagging it failed: ENOSPC: no space left on device", () => fails("renameSync", (path) => path.startsWith(join(root, "2026")) && isMeta(path)), []],
+  ])("is refused as a copy of a page, which says whether that page has its tag and leaves no file, when %s", async (_, tags, said, breakDisk, left) => {
+    const { page: saved } = await lib.importHtml(page(), { tags });
+    const files = readdirSync(join(root, saved.dir));
+    lib.close();
+    lib = openLibrary(root, {
+      capture: async (url, opts) => {
+        breakDisk();
+        return importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf });
+      },
+    });
+    const refused = await lib.save(URL_, { tags: ["own"] }).catch((err: unknown) => err);
+    expect(refused).toMatchObject({ id: saved.id, message: `already in the library as ${saved.id}${said}` });
+    expect(lib.list({ allVersions: true }).map(({ id, tags: now }) => ({ id, tags: now }))).toEqual([{ id: saved.id, tags: left }]);
+    expect(listCaptureFolders(root)).toEqual([saved.dir]);
+    expect(readdirSync(join(root, saved.dir))).toEqual(files);
+    expect(hidden()).toEqual([]);
+  });
+
+  const saveWhile = async (meanwhile: (mark: string) => void) => {
+    lib.close();
+    lib = openLibrary(root, {
+      capture: async (url, opts) =>
+        Object.defineProperty(importHtml(page(), { url, tags: opts?.tags, versionOf: opts?.versionOf }), "files", {
+          get: () => ({ archive: "" }),
+          set: () => meanwhile(join(root, hidden().find((name) => name.endsWith(".json"))!)),
+        }),
+    });
+    return lib.save(URL_, { tags: ["own"] }).catch((err: unknown) => err);
+  };
+
+  it.each([
+    ["", () => {}, []],
+    [", given to a page that is gone since", (mark: string) => saysOf(mark, { to: "gone-page", tags: ["own"] }), ["own"]],
+    [", and was stopped before the tag was in place", (mark: string, to: string) => saysOf(mark, { to, tags: [], due: { tags: ["own"], staged: `${META_FILE}.tmp-1` } }), ["own"]],
+  ])("gives its tag again only when it was not given to the page it is a copy of: another save settled it%s", async (_, change, left) => {
+    const { page: saved } = await lib.importHtml(page());
+    const other = openLibrary(root);
+    const refused = await saveWhile((mark) => {
+      other.reindex();
+      expect(other.get(saved.id).tags).toEqual(["own"]);
+      other.tag(saved.id, [], ["own"]);
+      change(mark, saved.id);
+    });
+    other.close();
+    expect(refused).toMatchObject({ message: `already in the library as ${saved.id}` });
+    expect(lib.get(saved.id).tags).toEqual(left);
+    expect(hidden()).toEqual([]);
+  });
+
+  it("does not give its tag back when another save gave it and could not write that down", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const other = openLibrary(root);
+    const refused = await saveWhile(() => {
+      fails("writeFileSync", (_, text) => saysGiven(text) && !text.includes('"due"'));
+      try {
+        other.reindex();
+      } finally {
+        vi.restoreAllMocks();
+        syncBuiltinESMExports();
+      }
+      expect(other.get(saved.id).tags).toEqual(["own"]);
+      other.tag(saved.id, [], ["own"]);
+    });
+    other.close();
+    expect(refused).toMatchObject({ message: `already in the library as ${saved.id}` });
+    expect(lib.get(saved.id).tags).toEqual([]);
+    expect(hidden()).toEqual([]);
+  });
+
+  it("says that its tag was not added when only other tags were given before", async () => {
+    const { page: saved } = await lib.importHtml(page());
+    const refused = await saveWhile((mark) => {
+      saysOf(mark, { to: saved.id, tags: ["other"] });
+      fails("writeFileSync", (path) => path.startsWith(join(root, saved.dir)));
+    });
+    expect(refused).toMatchObject({ message: `already in the library as ${saved.id}; tagging it failed: ENOSPC: no space left on device` });
+    expect(hidden()).toEqual([]);
+  });
+
   it("tags the page it is a copy of once", async () => {
     const { page: saved } = await lib.importHtml(page());
     lib.db.exec("CREATE TRIGGER once BEFORE UPDATE OF tags ON pages WHEN old.tags LIKE '%own%' BEGIN SELECT RAISE(ABORT, 'tagged twice'); END");

@@ -73,14 +73,19 @@ function stopped(saver: ChildProcess): Promise<void> {
 
 const saveKilledAt = (stop: Stop, meanwhile?: () => Promise<unknown>) => killedAt({ root, html: HTML, tags: ["new"], stops: meanwhile ? [MARK_WRITTEN, stop] : [stop] }, meanwhile);
 
-async function killedAt(job: Job, meanwhile?: () => Promise<unknown>): Promise<void> {
-  child = spawn(process.execPath, ["--no-warnings", CHILD, JSON.stringify(job)], { stdio: ["pipe", "pipe", "inherit"] });
+async function pausedAt(job: Job, meanwhile?: () => Promise<unknown>, stderr: "inherit" | "pipe" = "inherit"): Promise<ChildProcess> {
+  child = spawn(process.execPath, ["--no-warnings", CHILD, JSON.stringify(job)], { stdio: ["pipe", "pipe", stderr] });
   await stopped(child);
   if (meanwhile) {
     await meanwhile();
     child.stdin!.write("\n");
     await stopped(child);
   }
+  return child;
+}
+
+async function killedAt(job: Job, meanwhile?: () => Promise<unknown>): Promise<void> {
+  await pausedAt(job, meanwhile);
   expect(await kill()).toBe("SIGKILL");
 }
 
@@ -247,6 +252,26 @@ describe("a save killed while it is refused as a copy, and the page it is a copy
     expect(tagsOnDisk(theirs!)).toEqual(tags);
     expect(folders()).toEqual([theirs!.dir]);
     expect(names(/\.tmp-/)).toEqual([]);
+  }, 30_000);
+});
+
+describe("a running save that another process settles as a copy of a page saved meanwhile", () => {
+  it("does not give its tag back once it is taken off that page", async () => {
+    let theirs: PageRecord | undefined;
+    const running = await pausedAt({ root, html: HTML, tags: ["new"], stops: [MARK_WRITTEN, FILES_IN_PLACE] }, async () => (theirs = (await lib.importHtml(HTML, { tags: ["theirs"] })).page), "pipe");
+    reopen();
+    expect(captures()).toEqual([expect.objectContaining({ id: theirs!.id, tags: ["theirs", "new"] })]);
+    lib.tag(theirs!.id, [], ["new"]);
+    let said = "";
+    running.stderr!.on("data", (text) => (said += String(text)));
+    const ended = once(running, "close");
+    running.stdin!.write("\n");
+    await ended;
+    expect(said).toContain(`already in the library as ${theirs!.id}\n`);
+    expect(captures()).toEqual([expect.objectContaining({ id: theirs!.id, tags: ["theirs"] })]);
+    expect(tagsOnDisk(theirs!)).toEqual(["theirs"]);
+    expect(folders()).toEqual([theirs!.dir]);
+    expect(hidden()).toEqual([]);
   }, 30_000);
 });
 

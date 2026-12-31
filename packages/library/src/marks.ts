@@ -76,6 +76,19 @@ export function isRunning(pid: number): boolean {
   }
 }
 
+const underWay = new Set<string>();
+
+export async function whileUnderWay<T>(mark: string, save: () => Promise<T>): Promise<T> {
+  underWay.add(mark);
+  try {
+    return await save();
+  } finally {
+    underWay.delete(mark);
+  }
+}
+
+export const isUnderWay = (mark: string, pid: number): boolean => pid !== process.pid || underWay.has(mark);
+
 const isTagList = (value: unknown): value is string[] => Array.isArray(value) && value.every((t) => typeof t === "string");
 
 export const writeCarried = (root: string, mark: string, carried: Carried): void => writeAtomic(join(root, carriedName(mark)), JSON.stringify(carried));
