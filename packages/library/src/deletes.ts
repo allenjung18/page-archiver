@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { ARCHIVE_FILE, META_FILE, MHTML_FILE, PDF_FILE, PNG_FILE, READER_FILE, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags, type Index } from "./db.ts";
+import { clearOnce, emptyLog } from "./erase.ts";
 import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
@@ -284,7 +285,10 @@ export function removePage(run: Index["run"], root: string, id: string): PageRec
   let undone: string | null = null;
   const { page, trash } = run((db) => {
     if (undone && existsSync(join(root, undone))) listUndone(db, root, undone);
-    return unlistPage(db, root, id, (dir) => (undone = dir));
+    clearOnce(db);
+    const unlisted = unlistPage(db, root, id, (dir) => (undone = dir));
+    emptyLog(db);
+    return unlisted;
   });
   if (!trash) return page;
   const marked = markDeleted(run, root, trash, id);

@@ -236,13 +236,22 @@ index, delete it as well. `library.db.lock` is a small file that holds no data; 
 commands from doing that rename at once.
 
 `pa reindex` builds the new index in a temporary file and then copies it into `library.db`, so you can
-read and save meanwhile, apart from a short wait at the end. The disk needs room for both, and
-`library.db` can stay up to twice its size. If it is killed, the old index is still there. A folder whose `meta.json` cannot
+read and save meanwhile, apart from a short wait at the end. The disk needs room for about three more
+copies of the index meanwhile. If it is killed, the old index is still there. A folder whose `meta.json` cannot
 be used (it is damaged, a field the list uses has the wrong type, or its URL is one that no save takes, such as one with
 a password) is left out of the index; its files are not touched. `pa reindex` names each such folder with
 the reason and exits 1. A page left out only for such a URL, or for
 an optional field such as `byline`, can be tagged and deleted while it is still listed; after that, and in every other
 case, repair that file or move the folder out of the library. A command that has to build the index itself says on stderr how many it left out.
+
+What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
+time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by
+the next command that opens it while nothing else uses it, or by the next delete. What can still be found in the file after a delete:
+the first letters of a few words, and, seldom and only after many saves and deletes, the title, URL, excerpt
+and tags of a deleted page. If you switched `library.db` to a write-ahead log yourself, what a save
+replaced also stays in `library.db-wal` until the last program closes the index, and so does what a delete or a tag change removed
+while another program was reading. `pa reindex` clears all of it when no other program has the index open. It does not reach a
+`library.db.bad-…` file, a backup, or what the disk itself keeps of files that were overwritten.
 
 Saving a URL the library already holds adds a new version beside the old one; captures of
 one URL (its fragment ignored) are numbered 1, 2, … in capture order (by id when two were captured

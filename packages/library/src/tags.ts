@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-archiver/core";
 import type Database from "better-sqlite3";
-import { setIndexedTags, withoutWaiting, type Index } from "./db.ts";
+import { setIndexedTags, type Index } from "./db.ts";
+import { emptyLog, withoutWaiting } from "./erase.ts";
 import { firstLine, LibraryError } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { isCaptureDir, notAFolder, readMeta, RELISTED, type Skipped } from "./layout.ts";
@@ -47,7 +48,11 @@ export function changeTags(run: Index["run"], root: string, idOrPrefix: string, 
     return findPage(db, page.id);
   };
   try {
-    const page = run((db) => db.transaction(change).immediate(db));
+    const page = run((db) => {
+      const changed = db.transaction(change).immediate(db);
+      emptyLog(db);
+      return changed;
+    });
     if (mark) eraseQuietly(root, mark);
     return page;
   } catch (err) {

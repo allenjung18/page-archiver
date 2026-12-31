@@ -45,6 +45,7 @@ do while an index is built, and a rebuild that is cut short), `versions.test.ts`
 `killed-delete.test.ts` (deletes that were cut off), `way-out.test.ts` (the repair a refused delete or
 a skipped folder names), `marks.test.ts` (saves and deletes that were cut off, and their marks),
 `listed-after-cut-off.test.ts` (the tags and version of a page listed after its save was cut off),
+`erased.test.ts` (what a delete leaves in the bytes of the index),
 `saves.test.ts` (a save that cannot be written, and one page saved twice), `refused-copy.test.ts` (what
 a save refused as a copy says and leaves), `damaged-while-settling.test.ts` (an index that is damaged or
 moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page)

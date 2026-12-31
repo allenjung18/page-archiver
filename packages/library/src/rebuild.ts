@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
+import { clearOnce, withBigCache } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
 import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
 import { copyIndex, createTables, indexEntry, isCurrent, mergeText, removeIndexed } from "./schema.ts";
@@ -19,7 +20,6 @@ interface Scan {
 
 const BESIDE = "beside";
 const BUILD_CACHE_KIB = 256_000;
-const COPY_CACHE_KIB = 1_000_000;
 
 export function ensureIndex(db: Database.Database, root: string): RebuildReport | null {
   assertOurs(db);
@@ -32,18 +32,25 @@ export function rebuildIndex(db: Database.Database, root: string): RebuildReport
 }
 
 function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
+  const report = buildAndCopy(db, root, isNeeded);
+  clearOnce(db);
+  return report;
+}
+
+function buildAndCopy(db: Database.Database, root: string, isNeeded: () => boolean): RebuildReport | null {
   if (!db.transaction(isNeeded).immediate()) return null;
   const scan = scanLibrary(root);
   db.exec(`ATTACH '' AS ${BESIDE}`);
   try {
     db.pragma(`${BESIDE}.synchronous = OFF`);
+    db.pragma(`${BESIDE}.secure_delete = OFF`);
     db.pragma(`${BESIDE}.cache_size = -${BUILD_CACHE_KIB}`);
     db.transaction(() => {
       createTables(db, BESIDE);
       for (const e of scan.entries) indexEntry(db, e, BESIDE);
       mergeText(db, BESIDE, "optimize");
     })();
-    return withRoomToCopy(db, () =>
+    return readyToCopy(db, () =>
       db
         .transaction(() => {
           if (!isNeeded()) return null;
@@ -59,17 +66,16 @@ function rebuild(db: Database.Database, root: string, isNeeded: () => boolean): 
   }
 }
 
-function withRoomToCopy<T>(db: Database.Database, copy: () => T): T {
-  const cache = db.pragma("main.cache_size", { simple: true }) as number;
-  db.pragma(`main.cache_size = -${COPY_CACHE_KIB}`);
+function readyToCopy<T>(db: Database.Database, copy: () => T): T {
   db.pragma("legacy_alter_table = ON");
+  db.pragma("main.secure_delete = OFF");
   db.unsafeMode(true);
   try {
-    return copy();
+    return withBigCache(db, copy);
   } finally {
     db.unsafeMode(false);
+    db.pragma("main.secure_delete = ON");
     db.pragma("legacy_alter_table = OFF");
-    db.pragma(`main.cache_size = ${cache}`);
   }
 }
 

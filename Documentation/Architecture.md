@@ -659,7 +659,14 @@ imported file the first HTML `<title>` (`documentTitle`), never an SVG's; withou
   the copy runs in `unsafeMode`, and nothing may read the new text index before it is whole, since FTS5 remembers what it read.
   The old tables are renamed and dropped at the end, since dropping them first kept savers waiting
   longer (2.8 and 5.3 s against 1.0 to 2.6 s, with about 3,000 pages); a table that cannot be renamed, such as a
-  text index too damaged for it, is dropped at once (`putAside`). `legacy_alter_table` is on meanwhile, so a view someone added to the file stays as it is.
+  text index too damaged for it, is dropped at once (`putAside`). They are not overwritten there (`secure_delete` is off
+  for the copy): `VACUUM` writes the file anew right after, which clears them and gives their space back. `legacy_alter_table` is on meanwhile, so a view someone added to the file stays as it is.
+  What is removed is also overwritten (`erase.ts`): `secure_delete` is on for every connection, and both text indexes have
+  FTS5's own `secure-delete`, without which they keep the words of a deleted row and only mark them. `clearOnce` cleans
+  an index that lacks that option (`optimize`, `VACUUM`), then sets it, on `pages_fts` last, so the option there also says that the file is clean. It runs after a rebuild,
+  on open without waiting for a lock, and before a delete; when the index is busy or the disk is full it is left for the next
+  of these. `emptyLog` empties a write-ahead log after a delete or a tag change. A `VACUUM` at each delete would
+  clear what Review.md 96 names, but keeps every reader out while it writes the whole file.
   Every write (`indexEntry`, `setIndexedTags`, `removeIndexed`,
   the copy of a rebuild) takes the write lock before it reads (`BEGIN IMMEDIATE`) and waits
   `BUSY_TIMEOUT_MS` (10 s) for it, so `pa save`s run side by side take turns: a transaction that
