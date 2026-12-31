@@ -5,7 +5,7 @@ import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags, type Index } from "./db.ts";
 import { DELETE_AGAIN, firstLine, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
-import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
+import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -136,6 +136,7 @@ function passTagsOn(db: Database.Database, root: string, tags: readonly string[]
 }
 
 function yieldTo(db: Database.Database, root: string, name: string, meta: PageMeta, twin: string): void {
+  removeIndexed(db, meta.id);
   passTagsOn(db, root, meta.tags, twin);
   renameSync(join(root, name), join(root, deletedName(name)));
 }
@@ -197,7 +198,7 @@ export function settleDeletes(db: Database.Database, root: string): Skipped[] {
 function holdsListed(root: string, row: { id: string; dir: string }, from?: string, isSame: (held: PageMeta) => boolean = () => true): boolean {
   try {
     if (!isCaptureDir(row.dir)) return false;
-    const held = readMeta(root, row.dir);
+    const held = readListableMeta(root, row.dir);
     return held.id === row.id && isSame(held) && [ARCHIVE_FILE, ...filesIn(root, from)].every((name) => holdsFile(root, row.dir, name, held.bytes) && !isLost(root, from, row.dir, name));
   } catch {
     return false;

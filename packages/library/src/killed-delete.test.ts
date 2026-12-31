@@ -331,6 +331,7 @@ describe("a delete that was killed", () => {
     it.each([
       ["address", { url: "https://blog.example/other" }],
       ["bytes", { sha256: "0".repeat(64), sourceSha256: undefined }],
+      ["byline, one that a reindex refuses,", { byline: 5 }],
     ])("keeps both when the listed one's own meta.json gives another %s than the index", (_, change) => {
       const page = lib.search("zanzibarite")[0]!;
       const file = join(lib.root, saveAgain(page), META_FILE);
@@ -352,6 +353,26 @@ describe("a delete that was killed", () => {
       reopen();
       expect(versions().map(({ id }) => id).sort()).toEqual([again, page.id].sort());
       expect(readFileSync(join(lib.root, page.dir, name), "utf8")).toBe("the old one's");
+    });
+
+    it.each([
+      ["its row is as it was", null],
+      ["its row names a place outside the library", "../outside"],
+    ])("does not list the old one without its files while the new one cannot be given its tags: %s", (_, dir) => {
+      const page = lib.search("zanzibarite")[0]!;
+      const kept = join(lib.root, saveAgain(page));
+      if (dir) lib.db.prepare("UPDATE pages SET dir = ? WHERE id = ?").run(dir, page.id);
+      chmodSync(kept, 0o555);
+      try {
+        reopen();
+        expect(versions().map(({ id }) => id)).toEqual([again]);
+        expect(leftovers()).toEqual([`.deleting-${page.id}-99999`]);
+      } finally {
+        chmodSync(kept, 0o755);
+      }
+      reopen();
+      expect(versions()).toMatchObject([{ id: again, tags: ["own", "sea"] }]);
+      expect(leftovers()).toEqual([]);
     });
 
     it("gives the cause when the index undoes the whole change", () => {
