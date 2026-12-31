@@ -198,6 +198,19 @@ describe("what the badge shows and a popup is told", () => {
     expect(f.badges.get(1)).toBe(badge);
   });
 
+  it.each<[string, Record<string, unknown>, string]>([
+    ["no closed tab has news", {}, "#8a6d00"],
+    ["a closed tab has a failure", { [resultKey(2, TWO)]: { kind: "failed", url: TWO, error: "boom", since: 1 } }, "#b3261e"],
+  ])("when a marked page is left and %s, the tab does not keep the mark's colour", async (_, more, color) => {
+    const f = fakeChrome({ 1: ONE }, memoryStore({ [resultKey(1, ONE)]: { ...saved(ONE), since: 1 }, ...more }));
+    await settle();
+    expect(f.colors.get(1)).toBe("#2f7d32");
+    f.tabs[1] = TWO;
+    f.fire("updated", 1, { url: TWO });
+    await settle();
+    expect([f.badges.get(1), f.colors.get(1)]).toEqual([undefined, color]);
+  });
+
   it("keeps a user name and a password out of what it records and answers", async () => {
     const url = "https://bob:s3cret@t.test/one";
     const f = fakeChrome({ 1: url });

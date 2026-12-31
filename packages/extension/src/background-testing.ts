@@ -18,10 +18,11 @@ export function fakeChrome(tabs: Record<number, string>, session = memoryStore()
   const on = (name: string) => ({ addListener: (f: (...a: never[]) => unknown) => (listeners[name] ??= []).push(f) });
   const menus: unknown[] = [];
   const badges = new Map<number | undefined, string>();
+  const colors = new Map<number | undefined, string>();
   const c = {
     runtime: { id: "extid", onInstalled: on("installed"), onMessage: on("message"), onConnect: on("connect"), getPlatformInfo: vi.fn(async () => ({})) },
     contextMenus: { create: (p: unknown) => menus.push(p), removeAll: (cb: () => void) => cb(), onClicked: on("clicked") },
-    action: { setBadgeText: async (p: { tabId?: number; text?: string }) => void (p.text === undefined ? badges.delete(p.tabId) : badges.set(p.tabId, p.text)), setBadgeBackgroundColor: async () => undefined },
+    action: { setBadgeText: async (p: { tabId?: number; text?: string }) => void (p.text === undefined ? badges.delete(p.tabId) : badges.set(p.tabId, p.text)), setBadgeBackgroundColor: async (p: { tabId?: number; color: string }) => void colors.set(p.tabId, p.color) },
     storage: { local: memoryStore(), session },
     tabs: {
       onRemoved: on("removed"),
@@ -41,7 +42,7 @@ export function fakeChrome(tabs: Record<number, string>, session = memoryStore()
     await settle();
   };
   const saveUrl = install(c, c as unknown as Env);
-  return { c, fire, ask, status, see, menus, badges, session, tabs, saveUrl, save: (tabId: number, tags: string[] = []) => saveUrl(tabId, tabs[tabId]!, tags) };
+  return { c, fire, ask, status, see, menus, badges, colors, session, tabs, saveUrl, save: (tabId: number, tags: string[] = []) => saveUrl(tabId, tabs[tabId]!, tags) };
 }
 
 export function held() {

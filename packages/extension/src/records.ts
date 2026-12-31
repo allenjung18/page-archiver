@@ -27,11 +27,13 @@ const BADGE: Record<Badge, { text: string; color?: string }> = {
   none: { text: "" },
 };
 
-async function showBadge(c: Shell, kind: Badge, tabId?: number): Promise<void> {
-  const { text, color } = BADGE[kind];
+async function showBadge(c: Shell, kind: Badge, tabId?: number, under: Badge = "news"): Promise<void> {
+  const inherit = tabId !== undefined && kind === "none";
+  const { text } = BADGE[kind];
+  const { color } = BADGE[inherit ? under : kind];
   const where = tabId === undefined ? {} : { tabId };
   if (color) await c.action.setBadgeBackgroundColor({ ...where, color }).catch(() => undefined);
-  await c.action.setBadgeText(tabId !== undefined && kind === "none" ? where : { ...where, text }).catch(() => undefined);
+  await c.action.setBadgeText(inherit ? where : { ...where, text }).catch(() => undefined);
 }
 
 export const tabNow = (c: Shell, tabId: number) => c.tabs.get(tabId).catch(() => null);
@@ -75,7 +77,8 @@ async function drawBadge(c: Shell, tabId: number): Promise<void> {
   if (here.some((e) => e.record.kind === "saving")) return showBadge(c, "saving", tabId);
   const others = worst(here.filter((e) => e.key !== own).flatMap(newsOf));
   const page = here.find((e) => e.key === own)?.record.kind;
-  await showBadge(c, others === "failed" ? others : (page ?? others ?? "none"), tabId);
+  const under = worst(await closedNews(c, all, false));
+  await showBadge(c, others === "failed" ? others : (page ?? others ?? "none"), tabId, under);
 }
 
 let drawn: Promise<void> = Promise.resolve();
