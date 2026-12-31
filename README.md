@@ -293,12 +293,17 @@ pa import <file.html>... [--url <url>] [--tag <tag>]...
   a save that fails leaves the earlier file as it was, and the folder must be one you can write to (a
   pipe or a device is written straight). A symlink stays, and the file it points to
   is replaced. A save that is killed can leave a `.page-archiver-….tmp` file there: delete it.
-  It is refused, before the page is opened, when the file is inside a library page's folder or is a
-  library's `library.db` (or its `-journal`, `-wal` or `-shm` file); elsewhere in a library's folder it is saved. A `YYYY/MM/name` folder in a library counts
+  It is refused, before the page is opened and again right before the file is put in place, when the
+  file is inside a library page's folder or is a library's `library.db` (or its `-journal`, `-wal` or
+  `-shm` file); elsewhere in a library's folder it is saved. A `YYYY/MM/name` folder in a library counts
   as a page's when it has a `meta.json`, or a page's id at the end of its name and a capture's files.
+  Any other `YYYY/MM/name` folder counts as one, for `-o` and `-d`, when its `meta.json` is a capture's:
+  it may be a page of a library whose index is gone. So a capture you saved with `-d` into a folder of
+  your own named that way is not replaced by the next `-d`: choose another name for it.
 - `save -d` on a folder that holds an earlier capture, of the same page or another one, replaces it
   once the new files are all written; a save that fails leaves the earlier one as it was. It is
-  refused, before the page is opened, when the folder is inside a library or when it holds files
+  refused, before the page is opened, when the folder is inside a library, or is or goes through
+  a link to a page's folder, or when it holds files
   with a capture's names (`archive.html`, `reader.html`, `archive.mhtml`, `shot.png`, `shot.pdf`,
   `meta.json`) that neither its `meta.json` nor one that a cut-off save left there shows to be a
   capture's. A `library.db` that is plainly another program's does not make its folder a library; one

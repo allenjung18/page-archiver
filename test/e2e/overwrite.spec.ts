@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -163,3 +163,37 @@ test("pa save is refused, before the page is opened, in a library's own files an
     expect(contents(dir)).toEqual(before);
   }
 });
+
+for (const [how, linked] of [["a page's folder", false], ["a link to a page's file", true]] as const) {
+  test(`pa save -o is refused when its target becomes ${how} while the page is saved`, async () => {
+    const root = test.info().outputPath("lib");
+    expect(await save(fixtureUrl("plain-article"), "--library", root)).toMatchObject({ code: 0 });
+    const [meta] = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("meta.json"));
+    const page = join(root, meta!, "..");
+    const folder = linked ? page : join(page, "..", "wrack");
+    const out = linked ? test.info().outputPath("out.html") : join(folder, "archive.html");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(out, "earlier");
+    let before: Record<string, string> = {};
+    const server = createServer((req, res) => {
+      if (req.url === "/kelp") {
+        if (linked) {
+          rmSync(out);
+          symlinkSync(join(page, "archive.html"), out);
+        } else copyFileSync(join(root, meta!), join(folder, "meta.json"));
+        before = contents(folder);
+      }
+      res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Kelp</title><p>Kelp.</p>");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const { code, stderr } = await save(`http://127.0.0.1:${(server.address() as AddressInfo).port}/kelp`, "-o", out);
+      expect(stderr).toBe(`pa: not saved: ${out} belongs to the library ${root}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere\n`);
+      expect(code).toBe(1);
+      expect(Object.keys(before)).toContain("meta.json");
+      expect(contents(folder)).toEqual(before);
+    } finally {
+      server.close();
+    }
+  });
+}

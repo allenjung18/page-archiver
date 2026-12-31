@@ -189,6 +189,11 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    since core does not know libraries. A folder is a library when its pages' folders say so or when its
    `library.db` may be an index (`mayBeIndex`, `index-file.ts`, which reads a copy in memory, so nothing is
    made beside the file); a file is kept by one when it, or a link on the way to it, is the index or lies in a page's folder.
+   An `outDir` that a link leads out of a library is kept in the same way (`keeperOf`). A `YYYY/MM/name` folder whose
+   `meta.json` reads as a capture's is kept without any other sign of a library, whatever its name ends in, but does not
+   make the folder above it one. The CLI also passes its check of an `outFile` in as `CaptureOptions.checkOutFile`:
+   `writeWhole` asks it before it makes anything, and again, for the path given and for the file it leads to, once the
+   temporary file is whole, right before the rename.
 
 `pageUrl` (`page-url.ts`) is the one check of a URL to save, for `capture`, `importHtml`, the CLI,
 the server and the extension: it refuses what is not http or https, a URL with a user name or a password, and a

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +93,47 @@ describe("an archive written to one file", () => {
   it("goes into a device as it is", async () => {
     await save("/dev/null");
     expect(lstatSync("/dev/null").isCharacterDevice()).toBe(true);
+  });
+});
+
+describe("a file the caller refuses", () => {
+  it("is asked about again, by the path given, once the new file is whole, and nothing is left there", async () => {
+    mkdirSync(join(dir, "real"));
+    symlinkSync("real", join(dir, "link"));
+    const linked = join(dir, "link", "page.html");
+    const checkOutFile = (path: string) => {
+      const [temp] = readdirSync(join(dir, "real"));
+      if (path === linked && temp && readFileSync(join(dir, "real", temp), "utf8") === next.html) throw new Error("kept");
+    };
+    await expect(openOutput({ outFile: linked, checkOutFile }).write(next)).rejects.toThrow("kept");
+    expect(readdirSync(join(dir, "real"))).toEqual([]);
+  });
+
+  it("is asked about before a folder is made for it", async () => {
+    const checkOutFile = () => {
+      throw new Error("kept");
+    };
+    await expect(openOutput({ outFile: join(dir, "new", "page.html"), checkOutFile }).write(next)).rejects.toThrow("kept");
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("is not written through a link that pointed to it for a moment", async () => {
+    const kept = join(dir, "kept");
+    mkdirSync(kept);
+    writeFileSync(join(kept, "a.html"), "earlier");
+    writeFileSync(join(dir, "free.html"), "free");
+    const point = (to: string) => (rmSync(file, { force: true }), symlinkSync(to, file));
+    point("free.html");
+    let asked = 0;
+    const checkOutFile = (path: string) => {
+      asked++;
+      if (asked === 2) point("free.html");
+      if (realpathSync(path).startsWith(realpathSync(kept))) throw new Error("kept");
+      if (asked === 1) point(join("kept", "a.html"));
+    };
+    await expect(openOutput({ outFile: file, checkOutFile }).write(next)).rejects.toThrow("kept");
+    expect(readdirSync(kept)).toEqual(["a.html"]);
+    expect(readFileSync(join(kept, "a.html"), "utf8")).toBe("earlier");
   });
 });
 

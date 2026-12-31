@@ -16,7 +16,7 @@ import { LATEST, previousVersion, versionsOf, type VersionRef } from "./versions
 
 export { AlreadySavedError, isBusy, type LibraryErrorKind } from "./errors.ts";
 
-export type SaveOptions = Omit<CaptureOptions, "outDir" | "outFile" | "versionOf">;
+export type SaveOptions = Omit<CaptureOptions, "outDir" | "outFile" | "checkOutFile" | "versionOf">;
 
 export interface ImportFileOptions {
   url?: string | undefined;

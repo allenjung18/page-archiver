@@ -61,11 +61,15 @@ async function save(argv: string[]): Promise<number> {
   if (!args.out && !args.dir) return saveToLibrary(args, options);
   const library = args.dir ? libraryAround(args.dir) : null;
   if (library) throw new Error(`not saved: ${args.dir} is inside the library ${library}, whose folders each belong to one page; save without -d to add a version, or save to a folder outside it`);
-  const keeper = args.out ? libraryKeeping(args.out) : null;
-  if (keeper) throw new Error(`not saved: ${args.out} belongs to the library ${keeper}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere`);
+  const refuseKept = (path: string) => {
+    const keeper = libraryKeeping(path);
+    if (keeper) throw new Error(`not saved: ${args.out} belongs to the library ${keeper}, which keeps its index and its pages' folders to itself; save without -o to add a version, or save to a file elsewhere`);
+  };
+  if (args.out) refuseKept(args.out);
   const archive = await capture(args.url, {
     ...options,
     outFile: args.out,
+    checkOutFile: refuseKept,
     outDir: args.dir,
     extras: args.dir ? extrasOf(args) : undefined,
   });

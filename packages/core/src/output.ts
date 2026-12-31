@@ -31,7 +31,8 @@ async function linkEnd(file: string): Promise<string> {
   }
 }
 
-export async function writeWhole(file: string, text: string, check: () => void = () => undefined): Promise<void> {
+export async function writeWhole(file: string, text: string, check: (path: string) => void = () => undefined): Promise<void> {
+  check(file);
   await mkdir(dirname(file), { recursive: true });
   const old = statOf(file);
   if (isDevice(file) || (old && !old.isFile())) return writeFile(file, text, "utf8");
@@ -45,7 +46,8 @@ export async function writeWhole(file: string, text: string, check: () => void =
   try {
     await writeFile(temp, text, { encoding: "utf8", flag: "wx", flush: true, mode });
     if (old) await chmod(temp, mode);
-    check();
+    check(file);
+    check(target);
     await rename(temp, target);
   } catch (err) {
     await rm(temp, { force: true }).catch(() => undefined);
@@ -53,7 +55,7 @@ export async function writeWhole(file: string, text: string, check: () => void =
   }
 }
 
-export function openOutput({ outDir, outFile }: Pick<CaptureOptions, "outDir" | "outFile">): Output {
+export function openOutput({ outDir, outFile, checkOutFile }: Pick<CaptureOptions, "outDir" | "outFile" | "checkOutFile">): Output {
   if (outDir && outFile) throw new Error("capture takes outDir or outFile, not both");
   const before = outDir ? lookIn(outDir) : undefined;
   let status = 0;
@@ -62,6 +64,10 @@ export function openOutput({ outDir, outFile }: Pick<CaptureOptions, "outDir" | 
     const kept = outDir ? (lookIn(outDir).names.length ? outDir : earlierLeft(outDir)) : outFile && holdsFile(outFile) ? outFile : undefined;
     if (kept) throw new Error(`not saved: the page answered HTTP ${status}, and ${kept} holds an earlier save, which stays as it was; save to another path to keep this answer`);
   };
+  const refuseFile = (path: string) => {
+    refuseError();
+    checkOutFile?.(path);
+  };
   return {
     answered(answer) {
       status = answer;
@@ -69,7 +75,7 @@ export function openOutput({ outDir, outFile }: Pick<CaptureOptions, "outDir" | 
     },
     async write(archive) {
       if (outFile) {
-        await writeWhole(outFile, archive.html, refuseError);
+        await writeWhole(outFile, archive.html, refuseFile);
         archive.file = outFile;
       } else if (outDir) {
         archive.files = await writeCapture(outDir, archive, before);

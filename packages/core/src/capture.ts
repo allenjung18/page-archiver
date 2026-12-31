@@ -31,6 +31,7 @@ export interface Extras {
 export interface CaptureOptions extends BrowserOptions, SettleOptions {
   outDir?: string | undefined;
   outFile?: string | undefined;
+  checkOutFile?: ((path: string) => void) | undefined;
   extras?: Extras | undefined;
   tags?: readonly string[] | undefined;
   id?: string | undefined;
