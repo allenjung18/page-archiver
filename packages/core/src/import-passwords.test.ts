@@ -50,6 +50,8 @@ it.each([
   "//TODO: ask bob@a.test",
   "see https://\na.test:8443\nbob@a.test",
   "see https://a.test.\nbob@a.test",
+  "see https://a.test:8443.\nbob@a.test",
+  "(https://a.test:8443)\nbob@a.test",
   "is it https://a.test or bob@a.test? ask",
   "https: write to bob@a.test/",
 ])("keeps the text %j of a data attribute whole, on an http page too", (text) => {
@@ -57,12 +59,15 @@ it.each([
 });
 
 it("leaves CSS that holds no password as it is written", () => {
-  const css = `@import "//b.test/a\\20 b.css";p{b:url("https://bob@b.test/\tx");c:url( //a.test/\\40 );--n:"https://a.test:8443\\a by bob@a.test";content:"\\201c https://a.test\\a bob@a.test"}`;
+  const css = `@import "//b.test/a\\20 b.css";p{b:url("https://bob@b.test/\tx");c:url( //a.test/\\40 );--n:"https://a.test:8443\\a by bob@a.test";--m:"https://a.test:8443, or bob@a.test";content:"\\201c https://a.test\\a bob@a.test"}`;
   expect(stored(`<style>${css}</style>`)).toContain(`<style>${css}</style>`);
 });
 
-it("reads an attribute with many split passwords in one go", () => {
+it.each([
+  ["many split passwords", "http://u\t:p@a.test/ ".repeat(50_000)],
+  ["a long run of commas", `https://a.b${",".repeat(200_000)}:p@a.test`],
+])("reads an attribute with %s in one go", (_, value) => {
   const start = performance.now();
-  expect(stored(`<p data-n="${"http://u\t:p@a.test/ ".repeat(50_000)}">x</p>`)).not.toContain(":p@");
+  expect(stored(`<p data-n="${value}">x</p>`)).not.toContain(":p@");
   expect(performance.now() - start).toBeLessThan(5000);
 });
