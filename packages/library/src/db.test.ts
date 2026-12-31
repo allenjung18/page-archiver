@@ -1010,3 +1010,32 @@ it("the writes that wait for one index run in the order they came, whenever it i
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
+
+it("a write whose wait for the index ran out is not tried", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pa-db-wait-"));
+  const index = openIndex(root, 100);
+  const other = new Database(join(root, DB_FILE));
+  other.exec("BEGIN IMMEDIATE");
+  const write = vi.fn();
+  await expect(index.inTurn(write)).rejects.toThrow("database is locked");
+  expect(write).not.toHaveBeenCalled();
+  other.close();
+  index.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+it("a wait for an index whose file was replaced looks at the new file, without stopping, and leaves its own waiting time", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pa-db-replaced-"));
+  const index = openIndex(root, 1_500);
+  rmSync(join(root, DB_FILE));
+  openIndex(root).close();
+  const other = new Database(join(root, DB_FILE));
+  other.exec("BEGIN EXCLUSIVE");
+  const write = index.inTurn(() => index.run((db) => db.exec("BEGIN IMMEDIATE; COMMIT")));
+  setTimeout(() => other.exec("ROLLBACK"), 100);
+  await write;
+  expect(index.db.pragma("busy_timeout", { simple: true })).toBe(1_500);
+  other.close();
+  index.close();
+  rmSync(root, { recursive: true, force: true });
+});

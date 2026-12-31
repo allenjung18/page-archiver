@@ -232,14 +232,9 @@ export function createApp(opts: AppOptions): Hono {
 
   app.delete("/api/pages/:id", write, async (c) => {
     const id = c.req.param("id");
-    const mayDelete = () => {
-      if (pageOf(lib, id).id !== id) throw new HttpError(400, `a delete needs the page's whole id: ${id}`);
-    };
-    mayDelete();
-    await lib.inTurn(() => {
-      mayDelete();
-      lib.remove(id);
-    });
+    const found = () => pageOf(lib, id).id;
+    if (found() !== id) throw new HttpError(400, `a delete needs the page's whole id: ${id}`);
+    await lib.inTurn(() => lib.remove(found()));
     return c.json({ deleted: id });
   });
 

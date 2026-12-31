@@ -118,13 +118,28 @@ describe("while another process holds the index", () => {
     expect(lib.list().map((p) => p.tags)).toEqual([["harbour"]]);
   });
 
-  it("a save of a page that is in the library already says that only its tag has to wait", async () => {
+  it.each([
+    { second: "a delete", send: () => remove() },
+    { second: "a tag", send: () => addTag() },
+  ])("$second sent after the delete of the same page finds no page", async ({ send: sendSecond }) => {
+    await open(10_000);
+    other.db.exec("BEGIN IMMEDIATE");
+    const answers = [remove(), sendSecond()];
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    other.db.exec("ROLLBACK");
+    expect((await Promise.all(answers)).map((a) => a.status)).toEqual([200, 404]);
+  });
+
+  it.each([
+    { tags: ["harbour"], says: `; tagging it failed: ${BUSY}` },
+    { tags: [], says: "" },
+  ])("a save of a page that is in the library already says so while the index is busy, with the tags $tags", async ({ tags, says }) => {
     await open(150);
     vi.spyOn(console, "error").mockImplementation(() => {});
     other.db.exec("BEGIN IMMEDIATE");
-    const res = await send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags: ["harbour"] });
+    const res = await send("POST", "/api/save", { url: PAGE_URL, html: SAVED, tags });
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: `already in the library as ${page.id}; tagging it failed: ${BUSY}` });
+    expect(await res.json()).toEqual({ error: `already in the library as ${page.id}${says}` });
     other.db.exec("ROLLBACK");
   });
 
