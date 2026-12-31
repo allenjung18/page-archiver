@@ -28,10 +28,11 @@ const shown = () => JSON.stringify([lib.list(), lib.search("reader"), lib.search
 
 describe("a page without a title, saved from a URL with a login inside it", () => {
   it.each([
-    ["with a reader copy", ARTICLE],
-    ["without one", "<p>Short.</p>"],
-  ])("has the login in no list, search, or folder name, %s", async (_, body) => {
+    ["with a reader copy", ARTICLE, true],
+    ["without one", "", false],
+  ])("has the login in no list, search, or folder name, %s", async (_, body, hasReader) => {
     const page = await importPage("", body);
+    expect(page.hasReader).toBe(hasReader);
     expect(page.title).toBe(LISTED);
     expect(shown()).not.toContain("s3cret");
     expect(filesOf(lib.root).join()).not.toContain("s3cret");
@@ -53,7 +54,7 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     ["its URL, with a picture that has it as its title", NESTED, LISTED, `${ARTICLE}<svg><title>${NESTED}</title></svg>`, false],
     ["its URL, with its archive gone", NESTED, LISTED, ARTICLE, true],
   ])("loses the login at a reindex when an earlier version stored %s, and its files stay", async (_, stored, listed, body, gone) => {
-    const page = await importPage(`<meta property="og:url" content="${stored}">`, body);
+    const page = await importPage(`<meta property="og:url" content="${stored}"><meta name="subtitle" content="${stored}">`, body);
     const written = setTitle(page.dir, stored);
     if (gone) rmSync(join(lib.root, page.dir, "archive.html"));
     const before = filesOf(lib.root);
@@ -68,6 +69,7 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     ["title", `<title>\n ${NESTED}</title>`],
     ["title for sharing", `<meta property="og:title" content=" ${NESTED}">`],
     ["title for sharing, by name", `<meta name="twitter:title" content="${NESTED}">`],
+    ["title in a catalogue's words", `<meta name="DC.Title" content="${NESTED}">`],
   ])("keeps an address that the page itself wrote as its %s", async (_, head) => {
     const page = await importPage(head, ARTICLE);
     expect(page.title).toBe(NESTED);
