@@ -212,19 +212,21 @@ describe("inlineDocument", () => {
   it("keeps a reference to the page's own element as one, by the page's address and not its <base>", async () => {
     const page = "http://site.test/app/page";
     const { doc, out, requested, warnings } = await run(
-      `<style>.a{filter:url(/app/page#soft)}</style><p id="p" style="clip-path:url('${page}#a b')"></p>` +
+      `<style>.a{filter:url(/app/page#soft)}</style><p id="p" style="clip-path:url('${page}#a%0D);}b{top:0}')"></p>` +
         `<svg><use id="u" href="/app/page#dot"/><use><set id="t" attributeName="href" to="${page}#dot"/></use>` +
-        `<filter><feImage id="fe" xlink:href="${page}#dot"><set id="ft" attributeName="href" to="${page}#dot"/></feImage></filter></svg>`,
+        `<filter><feImage id="fe" xlink:href="${page}#dot"><set id="ft" attributeName="href" to="${page}#dot"/>` +
+        `<animate id="fv" attributeName="href" values="${page}#a%3Bb;#z"/></feImage></filter></svg>`,
       {},
       "http://site.test/",
       `${page}#top`,
     );
     expect(out).toContain("filter:url(#soft)");
-    expect(getAttr(byId(doc, "p"), "style")).toBe('clip-path:url("#a b")');
+    expect(getAttr(byId(doc, "p"), "style")).toBe('clip-path:url("#a%0D);}b{top:0}")');
     expect(getAttr(byId(doc, "u"), "href")).toBe("#dot");
     expect(getAttr(byId(doc, "t"), "to")).toBe("#dot");
     expect(getAttr(byId(doc, "fe"), "href")).toBe("#dot");
     expect(getAttr(byId(doc, "ft"), "to")).toBe("#dot");
+    expect(getAttr(byId(doc, "fv"), "values")).toBe("#a%3Bb;#z");
     expect({ requested, warnings }).toEqual({ requested: [], warnings: [] });
   });
 

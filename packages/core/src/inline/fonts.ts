@@ -134,20 +134,26 @@ export function splitSrc(value: string): string[] {
   return out.filter(Boolean);
 }
 
+const FONT_STARTS = ["wOF2", "wOFF", "OTTO", "true", "ttcf", "\0\x01\0\0"];
+
+export function isFontFile(bytes: Uint8Array): boolean {
+  return FONT_STARTS.includes(String.fromCharCode(...bytes.subarray(0, 4)));
+}
+
 export interface FontSrcCheck {
   isUrl(entry: string): boolean;
   fetched(entry: string): boolean;
-  usable(entry: string): Promise<boolean>;
+  isFont(entry: string): Promise<boolean>;
 }
 
 export async function pruneFontSrc(value: string, check: FontSrcCheck): Promise<string> {
   const entries = splitSrc(value);
-  const tried = entries.filter((e) => check.isUrl(e) && check.fetched(e)).reverse();
+  const tried = entries.filter((e) => check.isUrl(e) && check.fetched(e));
   let chosen = tried[0];
   if (!chosen) return value;
   if (tried.length > 1) {
     for (const entry of tried) {
-      if (!(await check.usable(entry))) continue;
+      if (!(await check.isFont(entry))) continue;
       chosen = entry;
       break;
     }

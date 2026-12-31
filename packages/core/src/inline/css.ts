@@ -6,8 +6,8 @@ import { atRuleName, groupEnd, honouredImports, parseImport, unescapeImportName,
 import { afterToken, customPropertyStrings, hasCssRefs, holdsSubstitutedValue, identAt, imageSetStrings, isUrlEntry, skipSpaceAndComments, unescapeCss, urlAt, urlTokens, type CssRef, type StringScope } from "./css-scan.ts";
 import { imageMime } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
-import { pruneFontSrc, type FontFilter } from "./fonts.ts";
-import { fileUri, localRef, pageElementId, percentDecoded, type FileUri } from "./fragment.ts";
+import { isFontFile, pruneFontSrc, type FontFilter } from "./fonts.ts";
+import { fileUri, localRef, pageFragment, percentDecoded, type FileUri } from "./fragment.ts";
 
 export interface CssContext {
   get(url: string): Promise<Resource | null>;
@@ -143,7 +143,7 @@ export async function inlineUrls(
     refs.map(async (r) => {
       const url = resolveCssUrl(r.raw, base);
       if (!url) return /^data:/i.test(base) && isRelativeRef(r.raw) ? UNFETCHED_URL : text.slice(r.index, r.index + r.length);
-      const own = pageElementId(url, ctx.page);
+      const own = pageFragment(url, ctx.page);
       if (own !== null) return localRef(own);
       const res = await getFile(url, ctx);
       return res ? `url("${toUri(res, url)}")` : unfetched(url, r.index);
@@ -247,7 +247,10 @@ async function keepLoadedFonts(faces: readonly AtRule[], sheetUrl: string, ctx: 
           const url = urlOf(entry);
           return !!url && fetched(url);
         },
-        usable: async (entry) => !!(await getFile(urlOf(entry)!, ctx)),
+        isFont: async (entry) => {
+          const file = await getFile(urlOf(entry)!, ctx);
+          return !!file && isFontFile(file.bytes);
+        },
       });
     }),
   );

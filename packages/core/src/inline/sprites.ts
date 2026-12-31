@@ -5,7 +5,7 @@ import { hasCssRefs, imageSetStrings, urlTokens } from "./css-scan.ts";
 import { resolveCssUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime } from "./datauri.ts";
 import { getAnswer, getFile } from "./file.ts";
-import { fileUri, fragmentId, localRef, pageElementId, type FileUri } from "./fragment.ts";
+import { fileUri, fragmentId, localRef, pageFragment, type FileUri } from "./fragment.ts";
 import { fetchable, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 
 export const SPRITES_ATTRIBUTE = "data-page-archiver-sprites";
@@ -169,7 +169,7 @@ export async function inlineUse(el: Element, ctx: HtmlContext, state: SpriteStat
 }
 
 export async function spriteCopy(url: string, el: Element, ctx: HtmlContext, state: SpriteState): Promise<{ id: string } | { why: string | null }> {
-  const own = pageElementId(url, ctx.page);
+  const own = pageFragment(url, ctx.page);
   if (own !== null) return { id: own };
   const parts = new URL(url);
   const id = fragmentId(parts.hash.slice(1));

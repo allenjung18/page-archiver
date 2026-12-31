@@ -34,11 +34,11 @@ export const listFileUri: FileUri = (file, url) => {
   return uri + fragmentOf(url, uri);
 };
 
-export function pageElementId(url: string, page: string | undefined): string | null {
+export function pageFragment(url: string, page: string | undefined): string | null {
   const at = url.indexOf("#");
-  return at >= 0 && url.slice(0, at) === page ? fragmentId(url.slice(at + 1)) || null : null;
+  return at >= 0 && url.slice(0, at) === page ? url.slice(at + 1) || null : null;
 }
 
 export function localRef(id: string): string {
-  return /^[\w-]+$/.test(id) ? `url(#${id})` : `url("#${id.replace(/["\\\n]/g, (c) => (c === "\n" ? "\\a " : `\\${c}`))}")`;
+  return /^[\w-]+$/.test(id) ? `url(#${id})` : `url("#${id.replace(/["\\\n\r\f]/g, (c) => `\\${c.charCodeAt(0).toString(16)} `)}")`;
 }

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Resource } from "../resources.ts";
 import { inlineCss, type CssContext } from "./css.ts";
 import { isUrlEntry } from "./css-scan.ts";
-import { createFontFilter, faceKey, normalizeUnicodeRange, normalizeWeight, pruneFontSrc, splitSrc, type FontFaceInfo } from "./fonts.ts";
+import { toDataUri } from "./datauri.ts";
+import { createFontFilter, faceKey, isFontFile, normalizeUnicodeRange, normalizeWeight, pruneFontSrc, splitSrc, type FontFaceInfo } from "./fonts.ts";
 
 const WOFF2 = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 0, 0, 0]);
 
@@ -58,14 +59,14 @@ describe("src lists", () => {
   it("keep local() and the url() the browser loaded; unchanged when it fetched none", async () => {
     const src = `local(Body), url(a.woff2) format("woff2"), url(a.woff) format("woff")`;
     const prune = (fetched: string[], usable: string[]) =>
-      pruneFontSrc(src, { isUrl: isUrlEntry, fetched: (e) => fetched.some((u) => e.includes(u)), usable: async (e) => usable.some((u) => e.includes(u)) });
+      pruneFontSrc(src, { isUrl: isUrlEntry, fetched: (e) => fetched.some((u) => e.includes(u)), isFont: async (e) => usable.some((u) => e.includes(u)) });
     const only = (kept: string) => `local(Body), ${kept}`;
     const woff2 = `url(a.woff2) format("woff2")`;
     const woff = `url(a.woff) format("woff")`;
     expect(await prune(["a.woff)"], ["a.woff)"])).toBe(only(woff));
-    expect(await prune(["a.woff2", "a.woff)"], ["a.woff2", "a.woff)"]), "the browser went on to the last one").toBe(only(woff));
-    expect(await prune(["a.woff2", "a.woff)"], ["a.woff2"]), "the last answer is not to be had").toBe(only(woff2));
-    expect(await prune(["a.woff2", "a.woff)"], []), "never the whole list, whose other files were not fetched").toBe(only(woff));
+    expect(await prune(["a.woff2", "a.woff)"], ["a.woff2", "a.woff)"]), "another face may have fetched the second").toBe(only(woff2));
+    expect(await prune(["a.woff2", "a.woff)"], ["a.woff)"]), "the browser went on from one that failed").toBe(only(woff));
+    expect(await prune(["a.woff2", "a.woff)"], []), "never the whole list").toBe(only(woff2));
     expect(await prune([], ["a.woff2"])).toBe(src);
   });
 });
@@ -97,19 +98,26 @@ describe("inlineCss with a font filter", () => {
   });
 });
 
-it("keeps the src entry that loaded after the one before it failed, asking for no other", async () => {
-  const asked: string[] = [];
-  const ctx: CssContext = {
-    async get(url) {
-      asked.push(url);
-      return url.endsWith("ok.woff") ? { url, mime: "font/woff", bytes: WOFF2 } : null;
-    },
-    warn: () => undefined,
-    fetched: () => true,
+it.each([
+  ["the first font, though another face or a preload fetched the next", "ok.woff2", "ok.woff", "ok.woff2"],
+  ["a font over the picture fetched for something else", "ok.woff2", "picture.svg", "ok.woff2"],
+  ["the one after a file that is no font", "picture.svg", "ok.woff", "ok.woff"],
+  ["the one after an answer that is not to be had", "gone.woff2", "ok.woff", "ok.woff"],
+  ["the first when none is a font", "picture.svg", "gone.woff", "picture.svg"],
+])("of two fetched src entries keeps %s", async (_, first, second, kept) => {
+  const files: Record<string, Resource> = {
+    "ok.woff2": { url: "", mime: "font/woff2", bytes: WOFF2 },
+    "ok.woff": { url: "", mime: "font/woff", bytes: Buffer.from("wOFF") },
+    "picture.svg": { url: "", mime: "image/svg+xml", bytes: Buffer.from("<svg/>") },
   };
-  const out = await inlineCss(`@font-face{src:url(missing.woff2),url(ok.woff)}`, "http://s.test/", ctx);
-  expect(out).toBe(`@font-face{src:url("data:font/woff;base64,${WOFF2.toString("base64")}")}`);
-  expect(new Set(asked)).toEqual(new Set(["http://s.test/ok.woff"]));
+  const ctx: CssContext = { get: async (url) => files[url.slice("http://s.test/".length)] ?? null, warn: () => undefined, fetched: () => true };
+  const { mime, bytes } = files[kept]!;
+  const out = await inlineCss(`@font-face{src:url(${first}),url(${second})}`, "http://s.test/", ctx);
+  expect(out).toBe(`@font-face{src:url("${toDataUri(bytes, mime)}")}`);
+});
+
+it.each(["wOFF", "wOF2", "OTTO", "true", "ttcf", "\0\x01\0\0"])("knows a font file by its first bytes, %j", (start) => {
+  expect(isFontFile(Buffer.from(`${start}....`))).toBe(true);
 });
 
 describe("a face still loading", () => {

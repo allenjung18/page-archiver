@@ -204,7 +204,7 @@ What the serializer freezes from the live page, not the HTML source:
   A looping frame that the browser runs apart from the page is left empty if it loops when the page
   is read, and costs only these copies.
 - **Fonts**: only `@font-face` rules the page actually loaded are kept, each with the one
-  source file the browser fetched.
+  source file it loaded.
 
 Warnings (resources over a size cap, resources that failed, tainted canvases, frames left
 empty, an archive over 50 MB) are summarized in the archive's `page-archiver:warnings` meta.

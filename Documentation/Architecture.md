@@ -97,7 +97,7 @@ page too. A page that does not load in time fails with `STOPPED` too when it als
    snapshot, with the marking of its own frames, takes longer than `SNAPSHOT_DEADLINE_MS` (60 s), gives none and is left empty.
    A child frame whose own HTML broke off is kept as far as it came, with a warning: `documentBreaks` (`recorder.ts`) looks up
    the response its document came from, by the address the snapshot read with it, and is asked as step 7 ends, so a break
-   while the archive is made counts too. One the page stopped (`ERR_ABORTED`) or the browser refused to show (`ERR_BLOCKED…`) does not. An answer that leaves the document in place (204, 205, or one the browser aborted, as it does a download) is passed over.
+   while the archive is made counts too. One the page stopped (`ERR_ABORTED`) or the browser refused to show (`ERR_BLOCKED…`) does not. An answer that leaves the document in place (204, 205, or one the browser aborted before showing it, as it does a download) is passed over.
    A warning names a frame by `frameName` (`frames.ts`): a `data:` address, which can hold what somebody typed, is cut at its comma. So is the
    address of a `data:` stylesheet or video in a warning.
 6. **Resolve.** `createResolver` (`resources.ts`) answers each resource from the recorder first;
@@ -371,7 +371,7 @@ element that was not in that place as the clone was made, or one tree ends befor
   replaces, which names an element or a view of it (`filter: url(fx.svg#blur)` in CSS, `<img src="map.svg#north">`);
   no other file's is kept (`fileUri`, `listFileUri`). In CSS, a `<use>` and an `<feImage>`, and in what an
   animation writes to one, a URL of the page itself with a fragment is a reference to the page's own
-  element, as in Chromium: it becomes `#id` (`pageElementId`) and nothing is fetched. The page is known by
+  element, as in Chromium: it becomes `#id` (`pageFragment`) and nothing is fetched. The page is known by
   its own URL, `pageUrl`, not by its `<base>`, and another query is another page.
 - **`<object>` and `<embed>`** (`inlineEmbedded`): an image in one (`object data`, `embed src`,
   by its declared `type` or the response's) becomes an `<img>` of it as a `data:` URI in the
@@ -434,9 +434,10 @@ with a cycle guard; every `url()`, and every string argument of an `image-set()`
 never a `type()` string), resolves against the sheet's own URL, never the page's
 (`resolveCssUrl`). Only an `@import` Chromium applies is inlined
 (`honouredImports`): one at the top level, with no block, and with nothing ahead of it but comments, `@charset`, other
-`@import`s, `@layer` statements and at-rules or prefixed selectors Chromium does not know. Any other is
+`@import`s, `@layer` statements (only before the first `@import`), at-rules Chromium does not know, and rules it drops for a
+`-moz-`, `-ms-` or `-o-` selector (one in a string, an escape, `:is()` or `:where()` does not make it drop the rule). Any other is
 removed, with no warning, since the page did not have its rules, and its file is not fetched. A rule ahead of it that Chromium
-drops for any other reason (`:nope {}`) is taken for a valid one, so that `@import` is lost. A stylesheet written as a `data:text/css` URL, linked or imported, is decoded
+drops for any other reason (`:nope {}`, `@keyframes none {}`) is taken for a valid one, so that `@import` is lost. A stylesheet written as a `data:text/css` URL, linked or imported, is decoded
 (`dataCssText`, base64 or percent-encoded) and made self-contained the same way; a relative URL in
 it names nothing, live or in the archive, and becomes `url("data:,")`. A `data:` sheet of any
 other type is left as it is in a standards-mode page, where a browser does not apply it; a
@@ -456,8 +457,8 @@ not parse.
 
 Fonts (`inline/fonts.ts`): `createFontFilter` keeps an `@font-face` rule only when the page's
 `FontFaceSet` loaded that face (a rule the set does not know is kept); `pruneFontSrc` inlines
-only the `src` entry that loaded: of those the browser fetched, in order, until one worked, the last whose
-file can be had.
+only the `src` entry that loaded: of those the page fetched, the first whose file is a font by its first bytes
+(`isFontFile`). A later one may have been fetched for another face, by a preload or as a picture.
 
 `toDataUri` (`inline/datauri.ts`) takes the response's MIME type, or sniffs the bytes for the
 common image and font signatures when it is missing or generic (`sniffMime`, `effectiveMime`).

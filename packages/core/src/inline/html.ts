@@ -5,7 +5,7 @@ import { hasCssRefs } from "./css-scan.ts";
 import { dataCssText, decodeCss, inlineCss, inlineCustomPropertyStrings, inlineUrls, trimUrl, UNFETCHED_URL } from "./css.ts";
 import { effectiveMime, isHtmlPage, normalizeMime } from "./datauri.ts";
 import { getAnswer, getFile, getSheet } from "./file.ts";
-import { fileUri, pageElementId } from "./fragment.ts";
+import { fileUri, pageFragment } from "./fragment.ts";
 import { absoluteLink, fetchable, makeLinksAbsolute, setUnfetchedAside, UNFETCHED_ATTRIBUTE_PREFIX, type HtmlContext } from "./links.ts";
 import { freezeMedia } from "./media.ts";
 import { animatedKind, inlineSvgRef, inlineUse, SVG_IMAGE_ATTRIBUTES, SVG_REF_ATTRIBUTES, svgHref, type SpriteState } from "./sprites.ts";
@@ -89,7 +89,7 @@ async function inlineSvgImage(el: Element, ctx: HtmlContext): Promise<void> {
   if (raw === null || raw.trim().startsWith("#")) return;
   const url = fetchable(raw, ctx.baseUrl);
   if (!url) return;
-  const own = el.tagName === "feImage" ? pageElementId(url, ctx.page) : null;
+  const own = el.tagName === "feImage" ? pageFragment(url, ctx.page) : null;
   const res = own === null ? await getFile(url, ctx) : null;
   if (own === null && !res) return setUnfetchedAside(el, "href", url);
   const href = res ? fileUri(res, url) : `#${own}`;

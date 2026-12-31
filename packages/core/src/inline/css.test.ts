@@ -472,6 +472,15 @@ describe("a custom property's string, which var() can bring into an image-set()"
     expect(asked.sort()).toEqual(["http://s.test/img/a.png", "http://s.test/img/b.png"]);
   });
 
+  it("keeps the fragment of an SVG file's address", async () => {
+    const ctx: CssContext = {
+      get: async (url) => ({ url, mime: "image/svg+xml", bytes: Buffer.from("<svg/>") }),
+      warn: () => undefined,
+      fetched: () => true,
+    };
+    expect(await inlineCss(`.a{--v:"a.svg#v";background:image-set(var(--v) 1x)}`, "http://s.test/", ctx)).toContain(`${Buffer.from("<svg/>").toString("base64")}#v"`);
+  });
+
   it("inlines one in a style attribute's declaration list, and in a sheet that does not parse", async () => {
     const { ctx } = site({ "http://s.test/a.png": PNG });
     ctx.fetched = FETCHED(["http://s.test/a.png"]);
