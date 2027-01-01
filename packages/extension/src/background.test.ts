@@ -229,6 +229,7 @@ describe("the service worker", () => {
 
   it.each<[string, string | undefined, string]>([
     ["shows another page by then", TWO, `the tab moved on to ${TWO} before the page was read; reopen this popup to save that page`],
+    ["shows by then a page with a login in an address inside its URL", `${TWO}/https://reader:s3cret@blog.example/`, `the tab moved on to ${TWO}/https://blog.example/ before the page was read; reopen this popup to save that page`],
     ["is closed by then", undefined, "the tab was closed before the page was read"],
   ])("refuses, on the badge too, a page whose tab %s", async (_, url, error) => {
     const f = fakeChrome({ 1: ONE, 2: TWO });

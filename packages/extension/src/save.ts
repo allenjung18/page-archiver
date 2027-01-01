@@ -137,7 +137,7 @@ export async function saveTab(env: Env, tab: Tab & { id: number }, tags: () => s
     const capturedAt = (env.now ?? (() => new Date()))();
     const { tree, loaded, warnings } = await snapshotTab(env, tab.id);
     refuseEnd(tree.url, server);
-    if (!samePage(tree.url, url)) return { kind: "failed", url, error: `the tab moved on to ${tree.url} before the page was read; save it again` };
+    if (!samePage(tree.url, url)) return { kind: "failed", url, error: `the tab moved on to ${listedUrl(tree.url)} before the page was read; save it again` };
     const resolver = createResolver({
       recorder: { get: async (u: string) => ({ kind: "miss" as const, url: u }) },
       fallback: (u) => fetchResource(env.fetch, u, { pageUrl: url, server }),

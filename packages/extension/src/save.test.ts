@@ -261,6 +261,11 @@ describe("saveTab", () => {
     expect(t.posted).toHaveLength(same ? 1 : 0);
   });
 
+  it("names the page a tab moved on to without a login in an address inside its URL", async () => {
+    const t = env({ serverUp: true, movedTo: "https://site.test/https://reader:s3cret@blog.example/" });
+    expect(await saveTab(t.env, t.tab, () => [])).toMatchObject({ kind: "failed", error: "the tab moved on to https://site.test/https://blog.example/ before the page was read; save it again" });
+  });
+
   it("neither posts nor downloads a save that was given up", async () => {
     for (const serverUp of [true, false]) {
       const t = env({ serverUp });

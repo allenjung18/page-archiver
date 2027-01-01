@@ -28,6 +28,25 @@ async function closedPort(): Promise<number> {
   });
 }
 
+test("the popup names a page without a title by its URL, without a login in an address inside it", async () => {
+  const server = createHttpServer((_, res) => res.setHeader("content-type", "text/html").end("<p>kelp</p>"));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const ext = await launchWithExtension();
+  try {
+    const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/a%20%20b/`;
+    const page = await ext.context.newPage();
+    for (const end of ["", "%2F".repeat(2000)]) {
+      await page.goto(`${at}https://r\u00e9ader:s3cret@blog.example/${end}`);
+      const popup = await ext.openPopup(await ext.tabId(page));
+      await expect(popup.locator("#page")).toHaveText(`${at}https://blog.example/${end}`);
+      await popup.close();
+    }
+  } finally {
+    await ext.close();
+    server.close();
+  }
+});
+
 test("the popup saves a fixture page into the library through the server, with its tags, and it opens offline", async ({ browser }, testInfo) => {
   test.setTimeout(120_000);
   const server = await startServer({ library: testInfo.outputPath("library"), port: 0 });

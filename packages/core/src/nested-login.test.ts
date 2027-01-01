@@ -46,6 +46,9 @@ describe("a login inside another address", () => {
     ["after a site and one slash", `${OLD}?t=https://b.example%20https:/reader:s3cret@c.example`, `${OLD}?t=https://b.example%20https:/c.example`],
     ["after a site, encoded with one slash", `${OLD}?t=https://b.example%20https%3A%2Freader%3As3cret%40c.example`, `${OLD}?t=https://b.example%20https%3A%2Fc.example`],
     ["twice", `${OLD}https://a:s3cret@b.example/https://c:s3cret@d.example/`, `${OLD}https://b.example/https://d.example/`],
+    ["after a site, a separator and one slash", `${OLD}?t=https://b.example;https:/reader:s3cret@c.example`, `${OLD}?t=https://b.example;https:/c.example`],
+    ["after a bracket in a later field", `${OLD}?u=https://b.example&q=(https:reader:s3cret@c.example`, `${OLD}?u=https://b.example&q=(https:c.example`],
+    ["after an encoded bracket in a later field", `${OLD}?u=https://b.example&q=%28https:reader:s3cret@c.example`, `${OLD}?u=https://b.example&q=%28https:c.example`],
   ])("is taken out: %s", (_, url, listed) => {
     expect(listedUrl(url)).toBe(listed);
   });
@@ -102,11 +105,12 @@ describe("a login inside another address", () => {
     "https://site.example/?text=https%3A%2F%2Fb.example%20or%20http%3A%2F%2Fc.example%20by%20%40name",
     "https://site.example/?text=https://b.example+(https%3A%2F%2Fc.example+by+@name)",
     "https://site.example/?a=https://b.example&b=http:&to=me@c.example",
+    "https://site.example/?text=https://b.example+https%3A+by+@name",
   ])("leaves any other address with an @ as it is: %s", (url) => {
     expect(listedUrl(url)).toBe(url);
   });
 
-  it.each(["%20", "+", ",", "|", "'", "&", "=", "%2C", "%7C", "%27", "%22", "%26", "%3D", "%3C", "%3E"])("leaves an address as it is when https: stands after %s, and then a name", (mark) => {
+  it.each(["%20", "+", ",", "|", "'", "&", "=", "%2C", "%7C", "%27", "%22", "%26", "%3D", "%3C", "%3E", "(", "%28"])("leaves an address as it is when https: stands after %s, and then a name", (mark) => {
     const url = `https://site.example/?text=https://b.example${mark}https:+by+@name`;
     expect(listedUrl(url)).toBe(url);
   });

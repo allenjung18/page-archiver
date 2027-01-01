@@ -30,6 +30,7 @@ describe("the popup", () => {
     ["failed", failed, "Not saved: boom"],
     ["unsure", { ...failed, look: "the download folder" }, "Perhaps not saved: boom. Look in the download folder before you save it again"],
     ["another page", { ...saved, url: "https://t.test/two" }, "https://t.test/two: Saved ✓"],
+    ["another page, with a login in an address inside its URL", { ...saved, url: "https://t.test/https://reader:s3cret@blog.example/" }, "https://t.test/https://blog.example/: Saved ✓"],
     ["a mark left on the disk", { ...saved, warnings: ["a", LEFT_MARK] }, `Saved ✓ (2 warnings). ${LEFT_MARK}`],
     ["a folder left on the disk, and tags too late", { ...saved, warnings: [LEFT_FOLDER], lostTags: ["t"] }, `Saved ✓ (1 warning). Tags not saved: t. Add them in the library. ${LEFT_FOLDER}`],
     ["control characters in what is left", { ...saved, warnings: [LEFT_FOLDER.replace("/lib/", "/l\u0000i\nb\u202e<b>\u2028\u2029/")] }, `Saved ✓ (1 warning). ${LEFT_FOLDER.replace("/lib/", "/l i b <b> /")}`],
@@ -66,13 +67,17 @@ describe("the popup's page", () => {
   const HREF = new URL(NESTED).href;
   const LISTED = HREF.replace("r%C3%A9ader:s3cret@", "");
   const LONG = `/${"b".repeat(5000)}`;
+  const SLASHES = "%2F".repeat(2000);
 
   it.each([
     ["the browser's short form of the URL", HREF, NESTED.replace("https://", "").replace("%20", " "), LISTED],
     ["the whole URL", HREF, HREF, LISTED],
     ["a long URL with its middle cut out", HREF + LONG, `${HREF}${LONG.slice(0, 2000)}…${LONG.slice(0, 1900)}`, LISTED + LONG],
+    ["a long encoded URL with its middle cut out", HREF + SLASHES, `${HREF}${SLASHES.slice(0, 1950)}…${SLASHES.slice(0, 1900)}`, LISTED + SLASHES],
+    ["the source of a page", `view-source:${HREF}`, `view-source:${HREF.replace("https://", "")}`, `view-source:${LISTED}`],
     ["no title", HREF, "", LISTED],
     ["the page's own title", HREF, "Kelp", "Kelp"],
+    ["the page's own title that starts as its URL does", HREF, HREF.replace("a%20b", "kelp"), HREF.replace("a%20b", "kelp")],
     ["the page's own title with such an address in it", HREF, `Copy of ${HREF}`, `Copy of ${HREF}`],
     ["the browser's short form of a URL with no login", "https://t.test/a", "t.test/a", "t.test/a"],
   ])("names the page without a login in an address inside its URL, for %s", async (_, url, title, shown) => {

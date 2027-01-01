@@ -20,7 +20,7 @@ test("a build that fails leaves the last built extension as it was", () => {
   const ext = extensionCopy(test.info().outputPath("copy"));
   ext.build();
   const before = contents(ext.out);
-  expect(Object.keys(before)).toContain("popup.js");
+  expect(before["popup.js"]!.length, "the popup carries no parser").toBeLessThan(40_000);
   appendFileSync(join(ext.at, "src/popup.ts"), "\nconst = ;\n");
   expect(ext.build).toThrow();
   expect(contents(ext.out)).toEqual(before);

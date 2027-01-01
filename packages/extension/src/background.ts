@@ -1,3 +1,4 @@
+import { listedUrl } from "@page-archiver/core/portable";
 import type { Browser, Chrome, MessageSender, Port, Tab } from "./chrome.ts";
 import { isSaveMessage, isSeenMessage, isStatusMessage, resultKey, samePage, withoutLogin, type Doubt, type SaveResult } from "./protocol.ts";
 import { cutOff, markSeen, prune, putRecord, recover, refreshBadge, statusOf, tabNow, type Shell } from "./records.ts";
@@ -121,7 +122,7 @@ export function install(c: Browser, env: Env): (tabId: number, url: string, tags
     let job = running.get(key);
     if (job) await join(c, job, tags);
     else if (!tab) return refuse(c, tabId, url, "the tab was closed before the page was read", incognito);
-    else if (!samePage(tab.url ?? "", url)) return refuse(c, tabId, url, `the tab moved on to ${withoutLogin(tab.url ?? "")} before the page was read; reopen this popup to save that page`, incognito);
+    else if (!samePage(tab.url ?? "", url)) return refuse(c, tabId, url, `the tab moved on to ${listedUrl(withoutLogin(tab.url ?? ""))} before the page was read; reopen this popup to save that page`, incognito);
     else {
       const started = (job = start(c, env, running, key, { ...tab, id: tabId }, tags));
       ending.add(started);

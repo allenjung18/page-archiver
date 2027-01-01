@@ -17,7 +17,7 @@ function printed(warnings: readonly string[]): string {
 
 export function describe(result: SaveResult, shownUrl = result.url): string {
   const notes = result.kind !== "failed" && result.warnings.length ? ` (${result.warnings.length} warning${result.warnings.length === 1 ? "" : "s"})` : "";
-  const page = result.url && !samePage(result.url, shownUrl) ? `${result.url}: ` : "";
+  const page = result.url && !samePage(result.url, shownUrl) ? `${listedUrl(result.url)}: ` : "";
   const lost = result.kind !== "failed" && result.lostTags?.length ? result.lostTags.join(", ") : "";
   const left = result.kind !== "failed" ? printed(leftOnDisk(result.warnings)) : "";
   switch (result.kind) {
@@ -30,10 +30,10 @@ export function describe(result: SaveResult, shownUrl = result.url): string {
   }
 }
 
-const MOST_COMPARED = 1000;
+const MOST_COMPARED = 500;
 
 function afterHost(address: string): string {
-  const path = address.replace(/^(?:https?:\/\/)?[^/?#]*/i, "");
+  const path = address.replace(/^(?:view-source:)?(?:https?:\/\/)?[^/?#]*/i, "");
   const bytes = Array.from(new TextEncoder().encode(path), (byte) => String.fromCharCode(byte)).join("");
   return bytes.replace(/%([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))).slice(0, MOST_COMPARED);
 }
