@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { startServer } from "@page-archiver/server";
 import type { PageRecord } from "@page-archiver/library";
+import { fixtureUrl } from "./env.ts";
 
 const run = promisify(execFile);
 const PA = fileURLToPath(new URL("../../packages/cli/dist/index.js", import.meta.url));
@@ -60,6 +61,24 @@ test("text from a page sends no control sequence to the terminal, and --json kee
     expect(failed.stderr, args[0]).not.toMatch(CONTROL);
   }
   expect((await pa("import", "Kelp\nimported Moss.html")).stderr.trimEnd().split("\n")).toHaveLength(1);
+});
+
+test("a path and the words of a search send no control sequence to the terminal", async () => {
+  const library = test.info().outputPath("\u001b[31mlib");
+  const url = fixtureUrl("plain-article");
+  for (const [code, said, args] of [
+    [0, "saved ", ["save", url, "--no-mhtml", "--no-shot", "--library", library]],
+    [0, "saved ", ["save", url, "-o", `${library}.html`]],
+    [0, "saved ", ["save", url, "--no-mhtml", "--no-shot", "-d", `${library}-page`]],
+    [0, "no pages match in ", ["list", "--tag", "nothere", "--library", library]],
+    [1, "no matches for ", ["search", "\u001b[31mnothere", "--library", library]],
+    [0, "indexed 1 page in ", ["reindex", "--library", library]],
+  ] as const) {
+    const shown = await pa(...args);
+    const printed = shown.stdout + shown.stderr;
+    expect({ code: shown.code, printed }, said).toEqual({ code, printed: expect.stringContaining(said) });
+    expect(printed, said).not.toMatch(CONTROL);
+  }
 });
 
 test("a list with no match says so, and only an empty library is said to have no pages", async () => {

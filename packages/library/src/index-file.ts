@@ -1,4 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync } from "node:fs";
+import { printable } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
 import { IndexVersionError } from "./shape.ts";
@@ -127,7 +128,7 @@ function renameJudged(path: string, judged: bigint, knownOurs: boolean): boolean
   if (kept === undefined || inodeOf(path) !== judged) return false;
   const id = headerId(path);
   if (id !== APPLICATION_ID && !(knownOurs && id === 0)) throw notOurs(path);
-  console.warn(`${path} could not be read as an index: keeping it as ${kept}, and building a new one from the folders`);
+  console.warn(printable(`${path} could not be read as an index: keeping it as ${kept}, and building a new one from the folders`));
   for (const suffix of [...SIDE_FILES, ""]) keep(path + suffix, kept + suffix);
   return true;
 }

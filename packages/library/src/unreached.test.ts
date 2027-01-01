@@ -1,11 +1,10 @@
-import fs, { chmodSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdirSync, renameSync, rmSync, symlinkSync, truncateSync, unlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
-import { removeLibrary, reopened, seededLibrary } from "./library.testkit.ts";
+import { removeLibrary, reopened, seededLibrary, whenTheFoldersAreRead } from "./library.testkit.ts";
 
 let tmp: string;
 let lib: Library;
@@ -31,14 +30,6 @@ function onADisk(part: string) {
   renameSync(link, disk);
   symlinkSync(disk, link);
   return { link, unmount: () => renameSync(disk, `${disk}-away`), mount: () => renameSync(`${disk}-away`, disk) };
-}
-
-function whenTheFoldersAreRead(run: () => void): void {
-  const exec = Database.prototype.exec;
-  vi.spyOn(Database.prototype, "exec").mockImplementation(function (this: Database.Database, sql: string) {
-    if (sql === "ATTACH '' AS beside") run();
-    return exec.call(this, sql);
-  });
 }
 
 const REASON =
@@ -106,16 +97,16 @@ describe("an index built while a linked folder leads to a disk that is away", ()
     expect(warned()[0]).not.toContain("\u001b");
   });
 
-  it("is told of with no control character of the library's own path", () => {
+  it("is told of, and so is an index set aside, with no control character of the library's own path", () => {
     onADisk("2026/05").unmount();
     lib.close();
     const root = join(tmp, "odd\u001b[2Jroot");
     renameSync(lib.root, root);
     mkdirSync(join(root, "2026/03/left-out-aaaaaaaaaaaa"));
-    rmSync(join(root, DB_FILE));
+    truncateSync(join(root, DB_FILE), 8192);
     lib = openLibrary(root);
     const named = expect.stringContaining("odd [2Jroot");
-    expect(warned()).toEqual([named, named]);
+    expect(warned()).toEqual([expect.stringMatching(/odd \[2Jroot.* could not be read as an index: keeping it as .*odd \[2Jroot/), named, named]);
   });
 
   it.each([

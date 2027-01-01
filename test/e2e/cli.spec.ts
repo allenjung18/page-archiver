@@ -11,6 +11,7 @@ import { fixtureUrl } from "./env.ts";
 
 const run = promisify(execFile);
 const PA = fileURLToPath(new URL("../../packages/cli/dist/index.js", import.meta.url));
+const CONTROL = /[^\P{Cc}\n]/u;
 
 test("pa save <url> -o <file> writes a stamped, script-free archive", async () => {
   const out = test.info().outputPath("nested", "article.html");
@@ -41,7 +42,7 @@ function noOpener(): NodeJS.ProcessEnv {
 }
 
 test("pa serve with no browser opener installed says so and keeps serving", async () => {
-  const library = test.info().outputPath("lib");
+  const library = test.info().outputPath("\u001b[31mlib");
   const child = spawn(process.execPath, [PA, "serve", "--port", "0", "--library", library], { env: noOpener(), stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
@@ -53,6 +54,8 @@ test("pa serve with no browser opener installed says so and keeps serving", asyn
     await new Promise((r) => setTimeout(r, 2_000));
     expect(child.exitCode, `pa serve exited; stderr: ${stderr}`).toBeNull();
     expect(stderr).toMatch(/^pa: could not open a browser \(.*\); open http:\/\/127\.0\.0\.1:\d+\/$/m);
+    expect(stdout).toMatch(/^page-archiver: serving .*31mlib \(0 pages\) at /);
+    expect(stdout + stderr).not.toMatch(CONTROL);
   } finally {
     child.kill("SIGTERM");
   }
@@ -181,7 +184,7 @@ test("pa reindex lists a page once when a second copy of it was not listed yet a
 });
 
 test("pa open with no browser opener installed fails without saying it opened the page", async () => {
-  const library = test.info().outputPath("lib");
+  const library = test.info().outputPath("\u001b[31mlib");
   const file = fileURLToPath(new URL("../../fixtures/import/moss-garden.html", import.meta.url));
   const imported = await run(process.execPath, [PA, "import", file, "--library", library]);
   const id = /as ([0-9a-z]{12}) /.exec(imported.stdout)?.[1];
@@ -191,6 +194,12 @@ test("pa open with no browser opener installed fails without saying it opened th
   expect((err as { stdout: string }).stdout).not.toMatch(/^opened /m);
   expect((err as { stderr: string }).stderr).toMatch(/^pa: could not open a browser \(.*\); open .*archive\.html$/m);
   expect((err as { stderr: string }).stderr, "no stack trace").not.toMatch(/\n\s+at /);
+  expect((err as { stderr: string }).stderr).not.toMatch(CONTROL);
+  const env = noOpener();
+  for (const name of ["open", "xdg-open"]) writeFileSync(`${env["PATH"]}/${name}`, "#!/bin/sh\n", { mode: 0o755 });
+  const opened = await run(process.execPath, [PA, "open", id!, "--library", library], { env });
+  expect(opened.stdout).toMatch(/^opened .*archive\.html$/m);
+  expect(opened.stdout).not.toMatch(CONTROL);
 });
 
 async function pa(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {

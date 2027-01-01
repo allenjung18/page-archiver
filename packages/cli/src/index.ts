@@ -84,10 +84,10 @@ async function save(argv: string[]): Promise<number> {
     extras: args.dir ? extrasOf(args) : undefined,
   });
   if (archive.files) {
-    console.log(`saved ${args.dir!.split(sep).includes("..") ? dirname(archive.file!) : args.dir}`);
+    console.log(printable(`saved ${args.dir!.split(sep).includes("..") ? dirname(archive.file!) : args.dir}`));
     for (const f of listFiles(archive)) console.log(`  ${basename(f.path)} (${size(f.bytes)})`);
   } else {
-    console.log(`saved ${archive.file} (${size(Buffer.byteLength(archive.html))})`);
+    console.log(printable(`saved ${archive.file} (${size(Buffer.byteLength(archive.html))})`));
   }
   printWarnings(archive);
   return 0;
@@ -105,7 +105,7 @@ async function saveToLibrary(args: SaveArgs, options: Parameters<Library["save"]
   const lib = openLibrary(resolveLibraryDir(args.library));
   try {
     const { archive, page } = await lib.save(args.url, { ...options, extras: extrasOf(args) });
-    console.log(`saved ${page.id} (version ${page.version} of ${page.versions}) ${lib.pathOf(page, "")}`);
+    console.log(printable(`saved ${page.id} (version ${page.version} of ${page.versions}) ${lib.pathOf(page, "")}`));
     for (const f of listFiles(archive)) console.log(`  ${basename(f.path)} (${size(f.bytes)})`);
     printWarnings(archive);
     return 0;
@@ -140,7 +140,7 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
       case "list": {
         const pages = lib.list(args);
         if (args.json) console.log(JSON.stringify(pages, null, 2));
-        else if (!pages.length) console.error(`${isFiltered(args) ? "no pages match" : "no pages"} in ${lib.root}`);
+        else if (!pages.length) console.error(printable(`${isFiltered(args) ? "no pages match" : "no pages"} in ${lib.root}`));
         else for (const p of pages) console.log(pageLine(p));
         return 0;
       }
@@ -148,7 +148,7 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
         const hits: SearchHit[] = lib.search(args.query, args);
         if (args.json) console.log(JSON.stringify(hits, null, 2));
         else for (const h of hits) console.log(`${pageLine(h)}\n    ${printable(h.snippet)}`);
-        if (!hits.length && !args.json) console.error(`no matches for ${args.query}`);
+        if (!hits.length && !args.json) console.error(printable(`no matches for ${args.query}`));
         return hits.length ? 0 : 1;
       }
       case "tag": {
@@ -164,16 +164,16 @@ async function libraryCommand(args: LibraryArgs): Promise<number> {
         else {
           const failed = await openInBrowser(path);
           if (failed) {
-            console.error(`pa: could not open a browser (${failed}); open ${path}`);
+            console.error(printable(`pa: could not open a browser (${failed}); open ${path}`));
             return 1;
           }
-          console.log(`opened ${path}`);
+          console.log(printable(`opened ${path}`));
         }
         return 0;
       }
       case "reindex": {
         const report = lib.reindex();
-        console.log(`indexed ${report.indexed} ${report.indexed === 1 ? "page" : "pages"} in ${lib.root}`);
+        console.log(printable(`indexed ${report.indexed} ${report.indexed === 1 ? "page" : "pages"} in ${lib.root}`));
         for (const s of report.skipped) console.error(printable(`skipped ${s.dir}: ${s.reason}`));
         return report.skipped.length ? 1 : 0;
       }
@@ -215,11 +215,11 @@ async function serve(args: ServeArgs): Promise<number> {
     await server.close();
     throw err;
   }
-  console.log(`page-archiver: serving ${root} (${count} ${count === 1 ? "page" : "pages"}) at ${server.url}`);
+  console.log(printable(`page-archiver: serving ${root} (${count} ${count === 1 ? "page" : "pages"}) at ${server.url}`));
   console.log(`write token: ${server.token}`);
   if (args.open && !process.env["PA_NO_OPEN"]) {
     const failed = await openInBrowser(server.url);
-    if (failed) console.error(`pa: could not open a browser (${failed}); open ${server.url}`);
+    if (failed) console.error(printable(`pa: could not open a browser (${failed}); open ${server.url}`));
   }
   let stoppedAt = 0;
   await new Promise<void>((resolve) => {

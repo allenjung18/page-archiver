@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import { META_FILE, type PageMeta } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
@@ -62,4 +62,12 @@ export function holdWriteLockOn(lib: Library): Database.Database {
   const other = new Database(join(lib.root, DB_FILE));
   other.exec("BEGIN IMMEDIATE");
   return other;
+}
+
+export function whenTheFoldersAreRead(run: () => void): void {
+  const exec = Database.prototype.exec;
+  vi.spyOn(Database.prototype, "exec").mockImplementation(function (this: Database.Database, sql: string) {
+    if (sql === "ATTACH '' AS beside") run();
+    return exec.call(this, sql);
+  });
 }
