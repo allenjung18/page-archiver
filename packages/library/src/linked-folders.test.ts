@@ -323,6 +323,20 @@ describe("what was cut off in a library with linked folders", () => {
     expect(lib.get(page.id).tags).toEqual(expect.arrayContaining([...page.tags, "later"]));
     expect(existsSync(join(lib.root, name))).toBe(false);
   });
+
+  it("a new version keeps the tags it took from the one before while the link to that one's month leads nowhere", async () => {
+    const { page: newer } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2026-08-01T08:30:00Z" }), { tags: ["later"] });
+    const name = `.saving-${newer.id}-999999999`;
+    writeFileSync(join(lib.root, name), newer.dir);
+    writeFileSync(join(lib.root, `${name}.json`), JSON.stringify({ had: page.tags, own: ["later"], lost: [], from: page.id }));
+    linkTo(join(tmp, "disk/linked"), "2026/05");
+    lost.away.lose();
+    expect(lib.reindex()).toMatchObject({ indexed: 3, skipped: [{ dir: "2026/05" }] });
+    expect(lib.get(newer.id).tags).toEqual([...page.tags, "later"]);
+    lost.away.find();
+    expect(lib.reindex()).toEqual({ indexed: 4, skipped: [] });
+    expect(lib.get(newer.id).tags).toEqual([...page.tags, "later"]);
+  });
 });
 
 describe("a move that is undone while the disk of the year goes away", () => {

@@ -7,6 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { causeOf, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readMeta, withMeta, type Skipped } from "./layout.ts";
+import { unreachedFolders } from "./left-out.ts";
 import { isAcrossDisks, moveBack, isReached } from "./linked-folders.ts";
 import { carriedName, markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
@@ -47,7 +48,7 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   if (!carried) return;
   const { from, fromLatest } = carried;
   const began = db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from) as Omit<VersionRef, "version"> | undefined;
-  if (from && !began && folderEnding(root, from)) return;
+  if (from && !began && (folderEnding(root, from) || unreachedFolders(root).length > 0)) return;
   const meta = readMeta(root, dir);
   const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, { isWhole: isWhole(meta), id: meta.id });
   const near = began?.capturedAt === meta.capturedAt ? began : saver === "here" ? previousVersion(db, meta.url, meta.capturedAt, meta.id) : prev;
