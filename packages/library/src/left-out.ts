@@ -51,6 +51,12 @@ export function unreachedFolders(root: string, dir = "", [names, ...below] = FOL
     });
 }
 
+export function whyNoLibrary(root: string): string {
+  const unreached = isDir(root) ? unreachedFolders(root) : [];
+  if (!unreached.length) return `no library in ${root}: check the path, or save or import a page to start one there`;
+  return `${root} has no index and no page that can be read, and ${unreached.join(", ")} in it cannot be reached, as when a disk is not connected: connect the disk and run this again. If no disk is missing, check the path and where the link leads`;
+}
+
 const isUnder = (link: string, dir: string) => dir === link || dir.startsWith(`${link}/`);
 
 export function stillUnreached(root: string, before: readonly string[], listed: ReadonlySet<string>): string[] {

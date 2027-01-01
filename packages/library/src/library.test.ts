@@ -1,4 +1,4 @@
-import fs, { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARCHIVE_FILE, META_FILE, type PageMeta } from "@page-archiver/core";
@@ -92,6 +92,14 @@ describe("a library that must be there already", () => {
     lib.close();
     lib = openLibrary(root, { mustExist: true });
     expect(lib.list()).toHaveLength(pages);
+  });
+
+  it("says that a disk is away, and makes nothing, when every year is a link to one that is not there", () => {
+    const dir = join(tmp, "linked");
+    mkdirSync(dir);
+    for (const year of ["2025", "2026"]) symlinkSync(join(tmp, "away", year), join(dir, year));
+    expect(() => openLibrary(dir, { mustExist: true })).toThrow(`${dir} has no index and no page that can be read, and 2025, 2026 in it cannot be reached, as when a disk is not connected: `);
+    expect(readdirSync(dir)).toEqual(["2025", "2026"]);
   });
 
   it("names the file an index left behind, when that is all there is", () => {

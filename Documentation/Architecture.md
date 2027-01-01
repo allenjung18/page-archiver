@@ -798,6 +798,7 @@ less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the re
   with a status and a fixed text for the `kind` (`TO_DO`, `api.ts`): 409 when the library refused and
   changed nothing, 500 when something was left half done. A page saved already stays a 409, with the
   text for its tags when they could not be changed or listed.
+- **No library**: `openLibrary` with `mustExist` refuses a folder with no index, no mark and no `meta.json` in a capture folder (`isLibrary`, `layout.ts`) and makes nothing in it; the message names the links in it that cannot be reached, if it has any (`whyNoLibrary`, `left-out.ts`).
 - **Writes** (`openLibrary`, `library.ts`; listing and settling saves in `saves.ts`, deletes in `deletes.ts`, tag changes in `tags.ts`,
   the names of the `.saving-*`, `.tagging-*`, `.deleting-*` and `.deleted-*` files, built and parsed, in `mark-names.ts`,
   finding and erasing those files in `marks.ts`): `add` writes the folder first (`writeCapture`), then

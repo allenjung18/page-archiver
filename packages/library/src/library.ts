@@ -8,7 +8,7 @@ import { emptyLog, withoutWaiting } from "./erase.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
-import { markTold, tellLeftOut, UNREACHED } from "./left-out.ts";
+import { markTold, tellLeftOut, UNREACHED, whyNoLibrary } from "./left-out.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
@@ -137,7 +137,7 @@ function readSource(file: string): { html: string; savedAt: Date; source: string
 }
 
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
-  if (options.mustExist && !isLibrary(root)) throw new Error(`no library in ${root}: check the path, or save or import a page to start one there`);
+  if (options.mustExist && !isLibrary(root)) throw new Error(whyNoLibrary(root));
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
