@@ -73,6 +73,7 @@ test("a path and the words of a search send no control sequence to the terminal"
     [0, "no pages match in ", ["list", "--tag", "nothere", "--library", library]],
     [1, "no matches for ", ["search", "\u001b[31mnothere", "--library", library]],
     [0, "indexed 1 page in ", ["reindex", "--library", library]],
+    [2, "unknown command ", ["\u001b[31m./page.html"]],
   ] as const) {
     const shown = await pa(...args);
     const printed = shown.stdout + shown.stderr;

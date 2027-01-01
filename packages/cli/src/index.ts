@@ -249,7 +249,7 @@ async function main(argv: string[]): Promise<number> {
     console.error(printableLines(`pa: ${(err as Error).message}`));
     return err instanceof UsageError || err instanceof QueryError ? 2 : 1;
   }
-  console.error(looksLikeUrl(command) ? "pa: a URL is not a command: pa save <url> captures a page" : `pa: unknown command '${command}' (pa help lists them)`);
+  console.error(looksLikeUrl(command) ? "pa: a URL is not a command: pa save <url> captures a page" : printable(`pa: unknown command '${command}' (pa help lists them)`));
   return 2;
 }
 
