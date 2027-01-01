@@ -44,12 +44,13 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     expect(shown()).not.toContain("s3cret");
   });
 
-  const setTitle = (dir: string, title: string): string => {
+  const setMeta = (dir: string, fields: { title?: string; url?: string }): string => {
     const path = join(lib.root, dir, META_FILE);
-    const text = JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), title });
+    const text = JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ...fields });
     writeFileSync(path, text);
     return text;
   };
+  const setTitle = (dir: string, title: string): string => setMeta(dir, { title });
 
   it.each([
     ["its URL", NESTED, LISTED, ARTICLE, false],
@@ -108,5 +109,13 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     whenLookingForACopyIn(lib, () => setTitle(page.dir, NESTED));
     expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
     expect(lib.get(page.id).title).toBe(LISTED);
+  });
+
+  it("is not listed by a URL with a login that it was given while its save waited to be listed", async () => {
+    const page = await importPage("<title>Kelp in Winter</title>", ARTICLE);
+    unlistIn(lib, lib.root, page);
+    whenLookingForACopyIn(lib, () => setMeta(page.dir, { url: "https://reader:s3cret@blog.example/kelp" }));
+    expect(lib.reindex()).toMatchObject({ skipped: [{ reason: expect.stringContaining("has a url that no save takes") }] });
+    expect(shown()).not.toContain("s3cret");
   });
 });

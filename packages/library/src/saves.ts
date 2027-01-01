@@ -6,7 +6,7 @@ import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { causeOf, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
-import { pathIn, readCaptureFolder, readMeta, withMeta, type Skipped } from "./layout.ts";
+import { pathIn, readCaptureFolder, readListableMeta, readMeta, withMeta, type Skipped } from "./layout.ts";
 import { mayBeAway } from "./left-out.ts";
 import { isAcrossDisks, moveBack, isReached } from "./linked-folders.ts";
 import { carriedName, markName, type Mark } from "./mark-names.ts";
@@ -142,7 +142,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     const twin = isKept ? null : listedTwin(db, root, meta, dir);
     if (!twin) {
       carryOver(db, root, dir, mark, saver);
-      const listed = entry ? withMeta(root, entry, readMeta(root, dir)) : readCaptureFolder(root, dir);
+      const listed = entry ? withMeta(root, entry, readListableMeta(root, dir)) : readCaptureFolder(root, dir);
       indexEntry(db, listed);
       meta.tags = listed.meta.tags;
       if (listed.meta.versionOf) meta.versionOf = listed.meta.versionOf;
