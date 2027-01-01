@@ -13,6 +13,7 @@ import { markName } from "./mark-names.ts";
 
 const { meta } = importHtml("<!doctype html><title>Kelp</title><p>Kelp.</p>", { url: "https://blog.example/kelp", reader: false });
 const listed = captureFolder(meta);
+const year = listed.slice(0, 4);
 let root: string;
 
 beforeEach(() => {
@@ -131,9 +132,9 @@ describe("a library whose index is gone", () => {
   it.each<[string, () => void]>([
     ["a page whose meta.json is damaged", damageMeta],
     ["a page whose folder was renamed", () => renameSync(join(root, listed), join(root, dirname(listed), `other-${meta.id}`))],
-    ["a year that cannot be listed", () => (rmSync(join(root, "2026"), { recursive: true }), hideYear())],
-    ["the mark of a save", () => (rmSync(join(root, "2026"), { recursive: true }), writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""))],
-    ["the index's own journal", () => (rmSync(join(root, "2026"), { recursive: true }), writeFileSync(join(root, `${DB_FILE}-wal`), ""))],
+    ["a year that cannot be listed", () => (rmSync(join(root, year), { recursive: true }), hideYear())],
+    ["the mark of a save", () => (rmSync(join(root, year), { recursive: true }), writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""))],
+    ["the index's own journal", () => (rmSync(join(root, year), { recursive: true }), writeFileSync(join(root, `${DB_FILE}-wal`), ""))],
   ])("is still known by %s", (_, make) => {
     put(join(root, listed));
     make();
@@ -201,7 +202,7 @@ describe("libraryKeeping", () => {
     ["a link to a file that is not in the page's folder yet", () => (symlinkSync(join(listed, "new.html"), join(root, "out.html")), join(root, "out.html"))],
     ["a link that leaves a linked folder by its parent", () => (mkdirSync(join(page(), "sub")), symlinkSync(join(page(), "sub"), join(root, "into")), symlinkSync("into/../archive.html", join(root, "out.html")), join(root, "out.html"))],
     ["a page being saved, its folder in other letters", () => (writeFileSync(join(root, markName("saving", "0a1b2c3d4e5f", 1)), ""), join(root, "2026/01/Wrack-0A1B2C3D4E5F/new.html"))],
-    ["a link to the year of a page", () => (symlinkSync("2026", join(root, "year")), join(root, "year", listed.slice(5), "new.html"))],
+    ["a link to the year of a page", () => (symlinkSync(year, join(root, "year")), join(root, "year", listed.slice(5), "new.html"))],
     ["a page's folder that is a link, through a link to it", () => (mkdirSync(join(root, "away")), rmSync(page(), { recursive: true }), symlinkSync(join(root, "away"), page()), put(page()), symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["a link to a page's folder", () => (symlinkSync(page(), join(root, "link")), join(root, "link", "new.html"))],
     ["an index that is a link", () => (rmSync(join(root, DB_FILE)), symlinkSync(join(root, "elsewhere.db"), join(root, DB_FILE)), join(root, DB_FILE))],
