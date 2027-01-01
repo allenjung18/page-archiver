@@ -12,7 +12,8 @@ const MARKUP = `${PERCENT}(?:22|3C|3E)`;
 const FIELD = String.raw`${PERCENT}26[^&=\s]+(?:=|${PERCENT}3D)`;
 const NO_PASSWORD = `(?:(?!${COLON})[^]|${COLON}(?:${BLANK}|$))*$`;
 const NAME = String.raw`[a-z][a-z\d+.-]{0,30}`;
-const NEXT_ADDRESS = String.raw`https?${COLON}|${NAME}:[\\/]{2}`;
+const BREAK = String.raw`(?:${BLANK}|[,|&=']|${PERCENT}(?:2C|7C|26|3D|27|22|3C|3E))`;
+const NEXT_ADDRESS = String.raw`https?${COLON}${SLASH}|(?<=${BREAK})https?${COLON}|${NAME}:[\\/]{2}`;
 
 const WRITTEN = new RegExp(String.raw`(?<start>https?:[\\/]*(?!${PERCENT}(?:2F|5C)|${BLANK})|${NAME}${COLON}[\\/]{2,})(?<rest>(?:(?!${NEXT_ADDRESS})[^\\/?#"<>])+)`, "giu");
 const ENCODED = new RegExp(String.raw`(?<start>${NAME}${COLON}%(?<depth>(?:25)*)(?:2F|5C)${SLASH}*)(?<rest>(?:(?!${NEXT_ADDRESS}|%\k<depth>(?:2F|5C|3F|23))[^\\/?#"<>])+)`, "giu");

@@ -35,6 +35,16 @@ describe("a login inside another address", () => {
     ["with a blank in a dotted user name", `${OLD}https://first.last%20jr:s3+cret@blog.example/`, `${OLD}https://blog.example/`],
     ["with an encoded blank in a dotted user name", `${OLD}?u=https%3A%2F%2FJ.R.%20Smith%3As3cret%40blog.example`, `${OLD}?u=https%3A%2F%2Fblog.example`],
     ["with an encoded quote in a user name", `${OLD}https://first%22x:s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with https and an encoded colon in the password", `${OLD}https://reader:s3cretHTTPS%3A123@blog.example/`, `${OLD}https://blog.example/`],
+    ["with https and a colon in the password", `${OLD}https://reader:s3crethttps:123@blog.example/`, `${OLD}https://blog.example/`],
+    ["with a password that starts with http and a colon", `${OLD}https://reader:http:s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with a user name that ends in http", `${OLD}https://myhttp%3As3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with the user name http", `${OLD}https://http:s3cret@blog.example/`, `${OLD}https://blog.example/`],
+    ["with https and a colon in an encoded password", `${OLD}?u=https%3A%2F%2Freader%3As3cretHTTPS%3A123%40blog.example%2F`, `${OLD}?u=https%3A%2F%2Fblog.example%2F`],
+    ["with https and a twice encoded colon in an encoded password", `${OLD}?u=https%3A%2F%2Freader%3As3cretHTTPS%253A123%40blog.example%2F`, `${OLD}?u=https%3A%2F%2Fblog.example%2F`],
+    ["with a user name that ends in http, after a site in a text", `${OLD}?t=https://b.example%20https://myhttp:s3cret@c.example`, `${OLD}?t=https://b.example%20https://c.example`],
+    ["after a site and one slash", `${OLD}?t=https://b.example%20https:/reader:s3cret@c.example`, `${OLD}?t=https://b.example%20https:/c.example`],
+    ["after a site, encoded with one slash", `${OLD}?t=https://b.example%20https%3A%2Freader%3As3cret%40c.example`, `${OLD}?t=https://b.example%20https%3A%2Fc.example`],
     ["twice", `${OLD}https://a:s3cret@b.example/https://c:s3cret@d.example/`, `${OLD}https://b.example/https://d.example/`],
   ])("is taken out: %s", (_, url, listed) => {
     expect(listedUrl(url)).toBe(listed);
@@ -87,7 +97,17 @@ describe("a login inside another address", () => {
     "https://site.example/?state=%7B%22next%22%3A%22https%3A%2F%2Fwiki%22%2C%22email%22%3A%22me%40c.example%22%7D",
     "https://site.example/?html=%3Ca%20href%3D%22https%3A%2F%2Fb.example%22%3E%40name",
     "https://site.example/?q=why+https:+by+@name",
+    "https://site.example/?text=https://b.example%20not%20http:%20by%20@name",
+    "https://site.example/?text=https://b.example+or+https://c.example+by+@name",
+    "https://site.example/?text=https%3A%2F%2Fb.example%20or%20http%3A%2F%2Fc.example%20by%20%40name",
+    "https://site.example/?text=https://b.example+(https%3A%2F%2Fc.example+by+@name)",
+    "https://site.example/?a=https://b.example&b=http:&to=me@c.example",
   ])("leaves any other address with an @ as it is: %s", (url) => {
+    expect(listedUrl(url)).toBe(url);
+  });
+
+  it.each(["%20", "+", ",", "|", "'", "&", "=", "%2C", "%7C", "%27", "%22", "%26", "%3D", "%3C", "%3E"])("leaves an address as it is when https: stands after %s, and then a name", (mark) => {
+    const url = `https://site.example/?text=https://b.example${mark}https:+by+@name`;
     expect(listedUrl(url)).toBe(url);
   });
 });
