@@ -401,7 +401,7 @@ Environment: `PA_LIBRARY` (the library folder; set but empty it means `~/Archive
 `--library ""` is refused), `PA_NO_OPEN=1` (no browser), and `PAGES_PORT` / `ASSETS_PORT` for the
 tests' fixture server. `pa save`, `pa import` and `pa serve` create the
 library's folder and `library.db`; the other commands fail when the folder holds no library. When it has no
-`library.db`, no page that can be read and a link to a disk that is away, they fail too, and name the link.
+`library.db`, no `meta.json` in a page folder that is there and a link to a disk that is away, they fail too, and name the link.
 
 ## Reading the library in the browser
 
