@@ -70,6 +70,8 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     ["title", `<title>\n ${NESTED}</title>`],
     ["title for sharing", `<meta property="og:title" content=" ${NESTED}">`],
     ["title for sharing, by name", `<meta name="twitter:title" content="${NESTED}">`],
+    ["title field", `<meta name="title" content="${NESTED}">`],
+    ["title for a reader count", `<meta name="parsely-title" content="${NESTED}">`],
     ["title in a catalogue's words", `<meta name="DC.Title" content="${NESTED}">`],
   ])("keeps an address that the page itself wrote as its %s", async (_, head) => {
     const page = await importPage(head, ARTICLE);
