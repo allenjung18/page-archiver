@@ -2,9 +2,10 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { META_FILE } from "@page-archiver/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLibrary, type Library } from "./library.ts";
-import { fileIn, removeLibrary } from "./library.testkit.ts";
+import { fileIn, removeLibrary, whenTheFoldersAreRead } from "./library.testkit.ts";
+import { unlistIn, whenLookingForACopyIn } from "./saving.testkit.ts";
 
 const OLD = "https://archive.example/2026/";
 const NESTED = `${OLD}https://reader:s3cret@blog.example/kelp`;
@@ -20,7 +21,10 @@ beforeEach(() => {
   lib = openLibrary(join(tmp, "lib"));
 });
 
-afterEach(() => removeLibrary(lib, tmp));
+afterEach(() => {
+  vi.restoreAllMocks();
+  removeLibrary(lib, tmp);
+});
 
 const importPage = (head: string, body: string) => lib.importFile(fileIn(tmp, "page.html", `<!doctype html><html><head>${head}</head><body>${body}</body></html>`), { url: NESTED });
 const filesOf = (root: string) => readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => !name.startsWith("library.db")).sort();
@@ -85,5 +89,24 @@ describe("a page without a title, saved from a URL with a login inside it", () =
     setTitle(page.dir, title);
     lib.reindex();
     expect(lib.get(page.id).title).toBe(title);
+  });
+
+  it.each([
+    ["to its URL", "Kelp in Winter", NESTED, LISTED],
+    ["from its URL to one that is more than an address", NESTED, `Copy of ${NESTED}`, `Copy of ${NESTED}`],
+  ])("is listed by the title it was given while the index was built, %s", async (_, before, after, listed) => {
+    const page = await importPage("", ARTICLE);
+    setTitle(page.dir, before);
+    whenTheFoldersAreRead(() => setTitle(page.dir, after));
+    lib.reindex();
+    expect(lib.get(page.id).title).toBe(listed);
+  });
+
+  it("is listed by the title it was given while its save waited to be listed", async () => {
+    const page = await importPage("<title>Kelp in Winter</title>", ARTICLE);
+    unlistIn(lib, lib.root, page);
+    whenLookingForACopyIn(lib, () => setTitle(page.dir, NESTED));
+    expect(lib.reindex()).toEqual({ indexed: 1, skipped: [] });
+    expect(lib.get(page.id).title).toBe(LISTED);
   });
 });

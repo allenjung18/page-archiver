@@ -5,7 +5,7 @@ import { META_FILE } from "@page-archiver/core";
 import type Database from "better-sqlite3";
 import { clearOnce, warnNotCleared, withBigCache, writesElsewhere } from "./erase.ts";
 import { assertOurs } from "./index-file.ts";
-import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, type FolderEntry, type Skipped } from "./layout.ts";
+import { isCaptureDir, readCaptureFolder, readListableMeta, scanLibrary, withMeta, type FolderEntry, type Skipped } from "./layout.ts";
 import { stillUnreached, unreachedFolders } from "./left-out.ts";
 import { copyIndex, createTables, indexEntry, mergeText, removeIndexed } from "./schema.ts";
 import { assertNotNewer, isOutdated } from "./shape.ts";
@@ -97,7 +97,7 @@ function lookAgain(db: Database.Database, root: string, scan: Scan): Scan {
     if (!has(e.dir)) continue;
     try {
       const meta = readListableMeta(root, e.dir);
-      entries.push(isDeepStrictEqual(meta, e.meta) ? e : { ...e, meta });
+      entries.push(isDeepStrictEqual(meta, e.meta) ? e : withMeta(root, e, meta));
     } catch (err) {
       skipped.push({ dir: e.dir, reason: (err as Error).message });
     }

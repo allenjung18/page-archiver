@@ -180,6 +180,9 @@ export function readCaptureFolder(root: string, dir: string): FolderEntry {
   return { dir, meta, text, hasReader: false, hasUrlAsTitle };
 }
 
+export const withMeta = (root: string, entry: FolderEntry, meta: PageMeta): FolderEntry =>
+  ({ ...entry, meta, hasUrlAsTitle: isUrlWithLogin(meta.title, join(root, entry.dir, ARCHIVE_FILE)) });
+
 export function scanLibrary(root: string): { entries: FolderEntry[]; skipped: Skipped[] } {
   const entries: FolderEntry[] = [];
   const skipped: Skipped[] = [];
