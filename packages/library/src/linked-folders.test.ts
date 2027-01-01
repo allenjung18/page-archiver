@@ -378,7 +378,7 @@ describe("a copy of a listed page in a year on another disk", () => {
     writeFileSync(join(lib.root, `.saving-${id}-999999999.json`), JSON.stringify({ had: ["sea"], own: ["own"], lost: [], from: page.id }));
     disk.isApart = true;
     expect(lib.reindex()).toEqual({ indexed: 4, skipped: [] });
-    expect(lib.get(id).tags).toEqual(["sea", "own"]);
+    expect([id, page.id].map((p) => lib.get(p).tags)).toEqual([["sea", "own"], expect.arrayContaining(["own"])]);
     expect(listCaptureFolders(lib.root)).toContain(dir);
     expect(marks()).toEqual([]);
   });

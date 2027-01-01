@@ -27,11 +27,13 @@ interface Count {
 
 const FOLDER_LEVELS = [/^\d{4}$/, /^\d{2}$/, /^[^.]/];
 
+const NO_PLACE = ["ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE"];
+
 function isNamed(path: string): boolean {
   try {
     return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-  } catch {
-    return true;
+  } catch (err) {
+    return !NO_PLACE.includes((err as NodeJS.ErrnoException).code ?? "");
   }
 }
 

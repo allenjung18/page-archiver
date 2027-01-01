@@ -7,7 +7,7 @@ import { listedTwin, refuseIfAnother } from "./deletes.ts";
 import { causeOf, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readMeta, type Skipped } from "./layout.ts";
-import { isAcrossDisks, moveBack, waitForFolder } from "./linked-folders.ts";
+import { isAcrossDisks, moveBack, isReached } from "./linked-folders.ts";
 import { carriedName, markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -149,7 +149,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       page = findPage(db, meta.id);
       return null;
     }
-    const isHere = existsSync(join(root, dir, META_FILE));
+    const isHere = isReached(root, `${dir}/${META_FILE}`, `, ${REINDEX_AGAIN}`);
     const gift = !untaggable && isHere ? giftTo(db, root, dir, mark, twin) : null;
     if (gift?.isDue) {
       passedOn = twin;
@@ -202,8 +202,7 @@ function settleSave(db: Database.Database, root: string, name: string, id: strin
   const dir = markedFolder(root, name, id);
   const running = isRunning(pid);
   let isListed = false;
-  if (dir) waitForFolder(root, `${dir}/${META_FILE}`, `, ${REINDEX_AGAIN}`);
-  if (dir && existsSync(join(root, dir, META_FILE))) {
+  if (dir && isReached(root, `${dir}/${META_FILE}`, `, ${REINDEX_AGAIN}`)) {
     const meta = readToSettle(dir, () => readMeta(root, dir));
     refuseIfAnother(db, root, dir, id, meta);
     readToSettle(dir, () => readCaptureFolder(root, dir));

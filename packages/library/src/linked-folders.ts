@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readlinkSync, realpathSync, renameSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { causeOf, DELETE_AGAIN, LibraryError, MOVE_OUT } from "./errors.ts";
 import { mayBeIndex } from "./index-file.ts";
@@ -52,14 +52,20 @@ export function whileLooking<T>(root: string, look: () => T): T {
   }
 }
 
-export function refuseIfAnyUnreached(root: string): void {
-  const [dir] = whileLooking(root, () => unreachedFolders(root));
+export function refuseIfAnyUnreached(root: string, before: readonly string[]): void {
+  const [dir] = [...before, ...whileLooking(root, () => unreachedFolders(root))];
   if (dir !== undefined) throw mayHold(barrierAt(root, dir));
 }
 
-export function waitForFolder(root: string, path: string, next: string): void {
+function waitForFolder(root: string, path: string, next: string): void {
   const barrier = barrierTo(root, path);
   if (barrier) throw new Error(`${barrier.why}; ${barrier.remedy}${next}`);
+}
+
+export function isReached(root: string, path: string, next: string): boolean {
+  if (existsSync(join(root, path))) return true;
+  waitForFolder(root, path, next);
+  return existsSync(join(root, path));
 }
 
 export function moveBack(root: string, name: string, dir: string, next = ""): void {

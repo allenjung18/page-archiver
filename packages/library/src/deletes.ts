@@ -7,6 +7,7 @@ import { clearOnce, emptyLog, warnNotCleared } from "./erase.ts";
 import { causeOf, DELETE_AGAIN, firstLine, isBusy, LibraryError, MOVE_OUT, readToSettle, REINDEX_AGAIN, REPAIR, uncheckable } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
+import { unreachedFolders } from "./left-out.ts";
 import { moveAside, moveBack, refuseIfAnyUnreached, refuseIfUnreached, whileLooking } from "./linked-folders.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
@@ -14,7 +15,7 @@ import { findPage, type PageRecord } from "./search.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { urlKey } from "./versions.ts";
 
-function foldersOf(root: string, page: { id: string; dir: string }): string[] {
+function foldersOf(root: string, page: { id: string; dir: string }): { found: string[]; unreached: string[] } {
   const unreadable: Array<{ dir: string; err: unknown }> = [];
   const holdsPage = (dir: string): boolean => {
     try {
@@ -24,17 +25,18 @@ function foldersOf(root: string, page: { id: string; dir: string }): string[] {
       return false;
     }
   };
-  refuseIfUnreached(root, page.dir);
+  if (isCaptureDir(page.dir)) refuseIfUnreached(root, page.dir);
   const inPlace = isCaptureDir(page.dir) && existsSync(join(root, page.dir));
-  if (inPlace && holdsPage(page.dir)) return [page.dir];
+  if (inPlace && holdsPage(page.dir)) return { found: [page.dir], unreached: [] };
   const writing = beingWritten(root);
+  const unreached = whileLooking(root, () => unreachedFolders(root));
   const found = whileLooking(root, () => listCaptureFolders(root)).filter(holdsPage);
   const suspect = unreadable.find(({ dir }) => !found.length || dir === page.dir || dir.endsWith(`-${page.id}`));
   if (suspect && [writing, beingWritten(root)].some((dirs) => dirs.has(suspect.dir))) {
     throw new LibraryError("delete-saving", `${suspect.dir} is still being saved: not deleted; delete the page again when that save ends; if no save is running, ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
   }
   if (suspect) throw new LibraryError("delete-unreadable", `${uncheckable(suspect.dir, suspect.err)}: not deleted; ${REPAIR}, ${DELETE_AGAIN}`, { cause: suspect.err });
-  return found;
+  return { found, unreached };
 }
 
 const listedDir = (db: Database.Database, id: string): string | null => {
@@ -254,13 +256,14 @@ function unlistPage(db: Database.Database, root: string, id: string, onUndo: (di
   db.exec("BEGIN IMMEDIATE");
   try {
     const page = findPage(db, id);
-    const holders = [...foldersOf(root, page), ...leftBehind(db, root, id)];
+    const { found, unreached } = foldersOf(root, page);
+    const holders = [...found, ...leftBehind(db, root, id)];
     if (holders.length > 1) throw new LibraryError("delete-many", `more than one folder holds page ${id} (${holders.join(", ")}): not deleted; move all but one out of the library, ${DELETE_AGAIN}`);
     const [holder] = holders;
     if (holder) {
       moveAside(root, holder, trash);
       movedFrom = holder;
-    } else refuseIfAnyUnreached(root);
+    } else refuseIfAnyUnreached(root, unreached);
     removeIndexed(db, id);
     db.exec("COMMIT");
     return { page, trash: movedFrom && trash };

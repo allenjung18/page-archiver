@@ -265,8 +265,8 @@ month folder can leave an empty folder there, and an index built then drops its 
 If a delete or a save was cut off, and the disk of its year or month is away when the next command settles it, nothing is
 lost: `pa reindex` names the link and what to do, and settles it once the disk is back. A page that a cut-off delete left in
 the library's own folder (`.deleting-...`) cannot be moved to another disk by itself: `pa reindex` says where to move it.
-A page saved again unchanged is not saved twice, except when its folder is on another disk than the library: there the new
-copy stays, as a version of its own.
+A page saved again unchanged is not saved twice. When that is found only after the new copy is written, and the folder of the new
+copy is on another disk than the library, the copy stays as a version of its own, and the page that was there gets its new tags too.
 
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by

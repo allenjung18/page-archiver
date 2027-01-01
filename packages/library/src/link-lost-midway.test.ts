@@ -1,0 +1,134 @@
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { failure, removeLibrary, seededLibrary } from "./library.testkit.ts";
+import { type Library } from "./library.ts";
+import { settleSaves } from "./saves.ts";
+import { type PageRecord } from "./search.ts";
+
+const once = vi.hoisted(() => ({ asked: "", run: null as (() => void) | null }));
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  const runOnce = (path: unknown) => {
+    const then = typeof path === "string" && once.asked && path.endsWith(once.asked) ? once.run : null;
+    if (then) once.run = null;
+    then?.();
+  };
+  const readFile = (...args: Parameters<typeof fs.readFileSync>) => {
+    runOnce(args[0]);
+    return fs.readFileSync(...args);
+  };
+  const readDir = (...args: Parameters<typeof fs.readdirSync>) => {
+    runOnce(args[0]);
+    return fs.readdirSync(...args);
+  };
+  return { ...fs, readFileSync: readFile, readdirSync: readDir };
+});
+
+const AWAY = "is a link to a folder that is not there; connect its disk, or repair or remove the link";
+const ID = "0twin0twin00";
+const MARK = `.saving-${ID}-999999999`;
+
+let tmp: string;
+let lib: Library;
+let page: PageRecord;
+let other: PageRecord;
+
+beforeEach(async () => {
+  ({ tmp, lib } = await seededLibrary());
+  page = lib.get(lib.search("zanzibarite")[0]!.id);
+  other = lib.list().find((p) => p.id !== page.id)!;
+});
+
+afterEach(() => {
+  once.run = null;
+  removeLibrary(lib, tmp);
+});
+
+const lose = () => renameSync(join(tmp, "disk"), join(tmp, "away"));
+const find = () => renameSync(join(tmp, "away"), join(tmp, "disk"));
+const isListed = (id = page.id) => lib.list({ allVersions: true }).some((p) => p.id === id);
+const marks = () => readdirSync(lib.root).filter((n) => n.startsWith("."));
+
+function onReadOf(asked: string, run: () => void): void {
+  Object.assign(once, { asked, run });
+}
+
+function onADisk(year: string): void {
+  mkdirSync(join(tmp, "disk", year, "05"), { recursive: true });
+  symlinkSync(join(tmp, "disk", year), join(lib.root, year));
+}
+
+describe("a save that was cut off, while the disk of its year goes away", () => {
+  const dir = `2027/05/kelp-in-winter-${ID}`;
+
+  it("keeps its mark, though the same page is listed in another year, and passes its tags on after", () => {
+    onADisk("2027");
+    cpSync(join(lib.root, page.dir), join(lib.root, dir), { recursive: true });
+    const meta = JSON.parse(readFileSync(join(lib.root, dir, "meta.json"), "utf8")) as object;
+    writeFileSync(join(lib.root, dir, "meta.json"), JSON.stringify({ ...meta, id: ID, tags: ["sea", "own"] }));
+    writeFileSync(join(lib.root, MARK), dir);
+    writeFileSync(join(lib.root, `${MARK}.json`), JSON.stringify({ had: ["sea"], own: ["own"], lost: [], from: page.id }));
+    onReadOf(`${dir}/meta.json`, () => onReadOf(`${page.dir}/meta.json`, lose));
+    expect(settleSaves(lib.db, lib.root)).toEqual([{ dir: MARK, reason: `a save that did not finish: 2027 ${AWAY}, then run pa reindex again` }]);
+    expect(marks()).toEqual([MARK, `${MARK}.json`]);
+    find();
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(lib.get(page.id).tags).toContain("own");
+    expect(marks()).toEqual([]);
+  });
+});
+
+describe("a save that was cut off, whose mark leads to no folder", () => {
+  it.each([
+    ["holds a NUL", "2026/05/a\0b"],
+    ["names a folder whose name is too long", `2026/05/${"x".repeat(300)}`],
+    ["names a folder below a file", "2026/05/note.txt"],
+  ])("is over when the mark %s", (_, dir) => {
+    writeFileSync(join(lib.root, "2026/05/note.txt"), "a note");
+    writeFileSync(join(lib.root, MARK), dir);
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(marks()).toEqual([]);
+  });
+});
+
+describe("a delete while another folder cannot be reached", () => {
+  it("is refused when the disk that holds the page comes back during the search", () => {
+    onADisk("2027");
+    renameSync(join(lib.root, page.dir), join(lib.root, "2027/05/moved"));
+    lose();
+    onReadOf(`${other.dir}/meta.json`, find);
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-unreadable", "2027 is a link to a folder that is not there, and may hold the page: not deleted"));
+    expect(isListed()).toBe(true);
+    lib.remove(page.id);
+    expect(isListed()).toBe(false);
+    expect(existsSync(join(tmp, "disk/2027/05/moved"))).toBe(false);
+  });
+
+  it("is refused when the disk that holds the page goes away as the search begins", () => {
+    onADisk("2025");
+    renameSync(join(lib.root, page.dir), join(lib.root, "2025/05/moved"));
+    onReadOf("/2026", lose);
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-unreadable", "2025 is a link to a folder that is not there, and may hold the page: not deleted"));
+    expect(isListed()).toBe(true);
+  });
+
+  it("works for a page in its place while another year may not be read", () => {
+    onADisk("2027");
+    chmodSync(join(tmp, "disk/2027"), 0o000);
+    try {
+      lib.remove(page.id);
+    } finally {
+      chmodSync(join(tmp, "disk/2027"), 0o700);
+    }
+    expect(isListed()).toBe(false);
+  });
+
+  it("does not ask for a broken link outside the library that the index names", () => {
+    symlinkSync(join(tmp, "nowhere"), join(tmp, "dangling"));
+    lib.db.prepare("UPDATE pages SET dir = '../dangling/05/x' WHERE id = ?").run(page.id);
+    lib.remove(page.id);
+    expect(existsSync(lib.pathOf(page))).toBe(false);
+  });
+});
