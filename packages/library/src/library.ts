@@ -89,7 +89,7 @@ type Began = Pick<Carried, "had" | "from" | "fromDir">;
 function beginFrom(db: Database.Database, url: string, at: string): Began {
   const read = db.transaction(() => {
     const prev = previousVersion(db, url, at);
-    if (!prev) return { from: null, had: [] };
+    if (!prev) return { from: null, fromDir: undefined, had: [] };
     const { dir, tags } = findPage(db, prev.id);
     return { from: prev.id, fromDir: dir, had: tags };
   });
@@ -243,7 +243,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
-    const { had, from, fromDir }: Began = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
+    const { had, from, fromDir }: Began = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null, fromDir: undefined };
     const own = normalizeTags(opts.tags ?? []);
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
     if (twinOf(archive.meta)) {

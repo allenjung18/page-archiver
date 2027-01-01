@@ -24,7 +24,7 @@ export interface Carried extends TagChange {
   next?: NextChange | undefined;
   given?: Given | undefined;
   from: string | null;
-  fromDir?: string | undefined;
+  fromDir: string | undefined;
   fromLatest: boolean;
 }
 

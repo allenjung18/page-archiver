@@ -1,6 +1,7 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { removeIndexed } from "./db.ts";
 import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { type Library } from "./library.ts";
 import { settleSaves } from "./saves.ts";
@@ -113,7 +114,7 @@ describe("a save that was cut off, whose mark leads to no folder", () => {
   });
 });
 
-describe("a new version whose save was cut off, while a folder leads nowhere", () => {
+describe("a new version whose save was cut off", () => {
   async function cutOff(): Promise<PageRecord> {
     const noted: [string, string][] = [];
     whenLookingForACopyIn(lib, () => {
@@ -133,14 +134,33 @@ describe("a new version whose save was cut off, while a folder leads nowhere", (
     lose();
   };
 
-  it("keeps the tags it began with when that folder held the version before it", async () => {
+  it("keeps the tags it began with when the folder of the version before it leads nowhere", async () => {
     const newer = await cutOff();
     loseTheMonthBefore();
     expect(lib.reindex()).toMatchObject({ skipped: [{ dir: "2026/05" }] });
     expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "sea"]);
   });
 
-  it("has the tags given since to the version before it, which is in that folder and still in the index", async () => {
+  it.each([
+    ["comes back", () => loseTheMonthBefore(), find],
+    ["goes away", () => (loseTheMonthBefore(), find()), lose],
+  ])("keeps the tags it began with when the disk of the version before it %s during the search", async (_, before, during) => {
+    const newer = await cutOff();
+    removeIndexed(lib.db, page.id);
+    before();
+    onReadOf("2026/08", during);
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "sea"]);
+  });
+
+  it("keeps the tags it began with when the version before it is in its place and only the index lacks it", async () => {
+    const newer = await cutOff();
+    removeIndexed(lib.db, page.id);
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "sea"]);
+  });
+
+  it("has the tags given since to the version before it, whose folder leads nowhere and which is still in the index", async () => {
     const newer = await cutOff();
     lib.tag(page.id, ["noted"]);
     loseTheMonthBefore();
@@ -151,7 +171,7 @@ describe("a new version whose save was cut off, while a folder leads nowhere", (
   it.each<[string, () => void, string[], () => string | undefined]>([
     ["has the tags given since to the version before it", () => lib.tag(page.id, ["noted"]), ["sea", "noted", "later"], () => page.id],
     ["has no tags of a deleted version before it, and does not name it", () => lib.remove(page.id), ["later"], () => undefined],
-  ])("%s, when that folder never held it", async (_, change, tags, before) => {
+  ])("%s, when only a folder that never held it leads nowhere", async (_, change, tags, before) => {
     const newer = await cutOff();
     loseAnotherYear();
     change();

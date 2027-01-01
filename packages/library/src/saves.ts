@@ -48,7 +48,7 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   if (!carried) return;
   const { from, fromDir, fromLatest } = carried;
   const began = db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from) as Omit<VersionRef, "version"> | undefined;
-  if (from && !began && (folderEnding(root, from) || mayBeAway(root, fromDir))) return;
+  if (from && !began && (mayBeAway(root, fromDir) || folderEnding(root, from) || mayBeAway(root, fromDir))) return;
   const meta = readMeta(root, dir);
   const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, { isWhole: isWhole(meta), id: meta.id });
   const near = began?.capturedAt === meta.capturedAt ? began : saver === "here" ? previousVersion(db, meta.url, meta.capturedAt, meta.id) : prev;
