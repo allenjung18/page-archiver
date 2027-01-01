@@ -43,14 +43,14 @@ describe("the popup's page", () => {
 
   type Asked = { type: string; wait?: boolean; seen?: Seen[] };
 
-  async function open(answer: (message: Asked) => Promise<unknown>, url = URL_, opts: { incognito?: boolean; store?: ReturnType<typeof memoryStore> } = {}) {
+  async function open(answer: (message: Asked) => Promise<unknown>, url = URL_, opts: { incognito?: boolean; title?: string; store?: ReturnType<typeof memoryStore> } = {}) {
     const store = opts.store ?? memoryStore();
     const seen: Seen[] = [];
     vi.resetModules();
     document.body.innerHTML = /<main>.*<\/main>/s.exec(readFileSync(join(import.meta.dirname, "../static/popup.html"), "utf8"))![0];
     vi.stubGlobal("chrome", {
       runtime: { id: "extid", sendMessage: async (m: Asked) => (m.type === "page-archiver:seen" ? void seen.push(...m.seen!) : answer(m)) },
-      tabs: { query: async () => [{ id: 1, url, title: "One", incognito: opts.incognito }] },
+      tabs: { query: async () => [{ id: 1, url, title: opts.title ?? "One", incognito: opts.incognito }] },
       storage: { local: store },
     });
     await import("./popup.ts");
@@ -61,6 +61,26 @@ describe("the popup's page", () => {
   }
 
   const none: Status = { page: null, others: [] };
+
+  const NESTED = "https://b\u00fccher.example/2026/https://r\u00e9ader:s3cret@blog.example/a%20b%26";
+  const HREF = new URL(NESTED).href;
+  const LISTED = HREF.replace("r%C3%A9ader:s3cret@", "");
+  const LONG = `/${"b".repeat(5000)}`;
+
+  it.each([
+    ["the browser's short form of the URL", HREF, NESTED.replace("https://", "").replace("%20", " "), LISTED],
+    ["the whole URL", HREF, HREF, LISTED],
+    ["a long URL with its middle cut out", HREF + LONG, `${HREF}${LONG.slice(0, 2000)}…${LONG.slice(0, 1900)}`, LISTED + LONG],
+    ["no title", HREF, "", LISTED],
+    ["the page's own title", HREF, "Kelp", "Kelp"],
+    ["the page's own title with such an address in it", HREF, `Copy of ${HREF}`, `Copy of ${HREF}`],
+    ["the browser's short form of a URL with no login", "https://t.test/a", "t.test/a", "t.test/a"],
+  ])("names the page without a login in an address inside its URL, for %s", async (_, url, title, shown) => {
+    await open(async () => none, url, { title });
+    const page = document.querySelector<HTMLElement>("#page")!;
+    expect(page.textContent).toBe(shown);
+    expect(page.title).not.toContain("s3cret");
+  });
 
   it("shows a save still running, then its end, with an earlier page's failure", async () => {
     let end: (s: Status) => void = () => undefined;

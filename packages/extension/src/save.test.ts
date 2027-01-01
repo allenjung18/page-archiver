@@ -22,7 +22,7 @@ const snap: Snapshot = {
   warnings: [],
 };
 
-function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Partial<DownloadItem>>; loseAnswer?: boolean; url?: string; movedTo?: string; html?: string; loaded?: string[]; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
+function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Partial<DownloadItem>>; loseAnswer?: boolean; url?: string; movedTo?: string; html?: string; title?: string; tabTitle?: string; loaded?: string[]; refuse?: { status: number; error: string }; responses?: Record<string, (init?: RequestInit) => Response> }) {
   const api: ContentApi = {
     mark: (nonce) => {
       marked.push(nonce);
@@ -30,7 +30,7 @@ function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Parti
       return [];
     },
     frameId: () => null,
-    snapshot: async (): Promise<FrameReport> => ({ snap: { ...snap, html: opts.html ?? snap.html, url: opts.movedTo ?? snap.url }, id: null, loaded: opts.loaded ?? [] }),
+    snapshot: async (): Promise<FrameReport> => ({ snap: { ...snap, html: opts.html ?? snap.html, title: opts.title ?? snap.title, url: opts.movedTo ?? snap.url }, id: null, loaded: opts.loaded ?? [] }),
     unmark: (nonce) => void unmarked.push(nonce),
   };
   const marked: string[] = [];
@@ -81,7 +81,7 @@ function env(opts: { serverUp: boolean; markFails?: boolean; items?: Array<Parti
     now: () => new Date("2026-10-20T08:00:00.123Z"),
     frameWaitMs: 0,
   };
-  const tab = { id: 4, url: opts.url ?? PAGE, title: "Tab title" };
+  const tab = { id: 4, url: opts.url ?? PAGE, title: opts.tabTitle ?? "Tab title" };
   return { env: e, tab, marked, unmarked, fetched, credentials, calls, posted, downloads };
 }
 
@@ -314,6 +314,29 @@ describe("saveTab", () => {
     const t = env({ serverUp: true, url: "chrome://settings/" });
     expect(await saveTab(t.env, t.tab, () => [])).toEqual({ kind: "failed", url: "chrome://settings/", error: "only http and https pages can be saved" });
     expect(t.fetched).toEqual([]);
+  });
+});
+
+describe("the title of a download", () => {
+  const OLD = "https://archive.example/2026/";
+  const NESTED = `${OLD}https://reader:s3cret@blog.example/kelp`;
+  const LISTED = `${OLD}https://blog.example/kelp`;
+  const FILE = "page-archiver/archive-example-https-archive-example-2026-https-blog-example-kelp-2026-10-20T08-00-00Z.html";
+
+  it.each([
+    ["the URL", NESTED],
+    ["the URL without its scheme", NESTED.replace("https://", "")],
+    ["the URL cut short inside the login", `archive.example/2026/https://reader:s3cr…`],
+  ])("holds no login when the page has no title and the browser shows %s", async (_, tabTitle) => {
+    const t = env({ serverUp: false, url: NESTED, movedTo: NESTED, title: " ", tabTitle });
+    expect(await saveTab(t.env, t.tab, () => [])).toMatchObject({ kind: "downloaded", title: LISTED });
+    expect(t.downloads[0]!.filename).toBe(FILE);
+  });
+
+  it("is the page's own when it wrote one, even such an address", async () => {
+    const t = env({ serverUp: false, url: NESTED, movedTo: NESTED, title: NESTED, tabTitle: NESTED });
+    expect(await saveTab(t.env, t.tab, () => [])).toMatchObject({ kind: "downloaded", title: NESTED });
+    expect(t.downloads[0]!.filename).toContain("s3cret");
   });
 });
 

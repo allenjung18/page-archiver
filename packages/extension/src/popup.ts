@@ -1,3 +1,4 @@
+import { listedUrl } from "@page-archiver/core/portable";
 import type { Chrome, Tab } from "./chrome.ts";
 import { leftOnDisk, samePage, SERVER_KEY, type SaveMessage, type SaveResult, type Seen, type SeenMessage, type Status, type StatusMessage } from "./protocol.ts";
 import { DEFAULT_SERVER, normalizeServer } from "./server.ts";
@@ -27,6 +28,20 @@ export function describe(result: SaveResult, shownUrl = result.url): string {
     case "failed":
       return `${page}${result.look ? "Perhaps not saved" : "Not saved"}: ${result.error}${result.look ? `. Look in ${result.look} before you save it again` : ""}`;
   }
+}
+
+const MOST_COMPARED = 1000;
+
+function afterHost(address: string): string {
+  const path = address.replace(/^(?:https?:\/\/)?[^/?#]*/i, "");
+  const bytes = Array.from(new TextEncoder().encode(path), (byte) => String.fromCharCode(byte)).join("");
+  return bytes.replace(/%([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))).slice(0, MOST_COMPARED);
+}
+
+function shownTitle({ title = "", url = "" }: Tab): string {
+  const listed = listedUrl(url);
+  const isUrl = listed !== url && afterHost(title) === afterHost(url);
+  return isUrl ? listed : title || listed;
 }
 
 const askStatus = (tabId: number, wait: boolean) => chrome.runtime.sendMessage({ type: "page-archiver:status", tabId, wait } satisfies StatusMessage) as Promise<Status>;
@@ -103,8 +118,8 @@ async function main(): Promise<void> {
 
   const tab = await targetTab();
   const savable = tab?.id !== undefined && /^https?:\/\//i.test(tab.url ?? "");
-  page.textContent = tab?.title || tab?.url || "";
-  page.title = tab?.url ?? "";
+  page.textContent = tab ? shownTitle(tab) : "";
+  page.title = listedUrl(tab?.url ?? "");
   let clicked = false;
   let current = "";
   const earlier = new Set<string>();

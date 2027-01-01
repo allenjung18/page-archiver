@@ -3,6 +3,7 @@ export { assemble, buildFrame, type AssembleOptions, type Assembled, type BuildC
 export { base64, utf8, utf8Length } from "./bytes.ts";
 export { FRAME_ATTRIBUTE, frameName, MAX_FRAME_DEPTH, type FrameCapture } from "./frames.ts";
 export { credentialsFor, hostClass, refusal, type HostClass } from "./hosts.ts";
+export { listedUrl } from "./nested-login.ts";
 export { pageUrl, refuseEnd } from "./page-url.ts";
 export { createResolver, type FallbackFetch, type Resolver, type Resource } from "./resources.ts";
 export { DEFAULT_RESOURCE_CAP, DEFAULT_TOTAL_CAP, resourceKey } from "./recorder.ts";

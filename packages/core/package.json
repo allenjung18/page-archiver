@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Drives Chromium and assembles the self-contained archive.",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
