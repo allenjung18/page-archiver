@@ -163,7 +163,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
       if (saver !== "here") throw err;
     }
     removeIndexed(db, meta.id);
-    if (existsSync(join(root, dir))) renameSync(join(root, dir), join(root, dropped));
+    if (isReached(root, dir, `, ${REINDEX_AGAIN}`)) renameSync(join(root, dir), join(root, dropped));
     return twin;
   });
   const run = (): string | null => {

@@ -6,12 +6,12 @@ import { type Library } from "./library.ts";
 import { settleSaves } from "./saves.ts";
 import { type PageRecord } from "./search.ts";
 
-const once = vi.hoisted(() => ({ asked: "", run: null as (() => void) | null }));
+const once = vi.hoisted(() => ({ by: "read", asked: "", run: null as (() => void) | null }));
 
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
-  const runOnce = (path: unknown) => {
-    const then = typeof path === "string" && once.asked && path.endsWith(once.asked) ? once.run : null;
+  const runOnce = (path: unknown, by = "read") => {
+    const then = typeof path === "string" && by === once.by && once.asked && path.endsWith(once.asked) ? once.run : null;
     if (then) once.run = null;
     then?.();
   };
@@ -23,7 +23,11 @@ vi.mock("node:fs", async (original) => {
     runOnce(args[0]);
     return fs.readdirSync(...args);
   };
-  return { ...fs, readFileSync: readFile, readdirSync: readDir };
+  const exists = (path: Parameters<typeof fs.existsSync>[0]) => {
+    runOnce(path, "look");
+    return fs.existsSync(path);
+  };
+  return { ...fs, readFileSync: readFile, readdirSync: readDir, existsSync: exists };
 });
 
 const AWAY = "is a link to a folder that is not there; connect its disk, or repair or remove the link";
@@ -52,7 +56,11 @@ const isListed = (id = page.id) => lib.list({ allVersions: true }).some((p) => p
 const marks = () => readdirSync(lib.root).filter((n) => n.startsWith("."));
 
 function onReadOf(asked: string, run: () => void): void {
-  Object.assign(once, { asked, run });
+  Object.assign(once, { by: "read", asked, run });
+}
+
+function onLookAt(asked: string, run: () => void): void {
+  Object.assign(once, { by: "look", asked, run });
 }
 
 function onADisk(year: string): void {
@@ -63,19 +71,29 @@ function onADisk(year: string): void {
 describe("a save that was cut off, while the disk of its year goes away", () => {
   const dir = `2027/05/kelp-in-winter-${ID}`;
 
-  it("keeps its mark, though the same page is listed in another year, and passes its tags on after", () => {
+  const kept = [{ dir: MARK, reason: `a save that did not finish: 2027 ${AWAY}, then run pa reindex again` }];
+
+  const cutOff = (own: string[]) => {
     onADisk("2027");
     cpSync(join(lib.root, page.dir), join(lib.root, dir), { recursive: true });
     const meta = JSON.parse(readFileSync(join(lib.root, dir, "meta.json"), "utf8")) as object;
-    writeFileSync(join(lib.root, dir, "meta.json"), JSON.stringify({ ...meta, id: ID, tags: ["sea", "own"] }));
+    writeFileSync(join(lib.root, dir, "meta.json"), JSON.stringify({ ...meta, id: ID, tags: ["sea", ...own] }));
     writeFileSync(join(lib.root, MARK), dir);
-    writeFileSync(join(lib.root, `${MARK}.json`), JSON.stringify({ had: ["sea"], own: ["own"], lost: [], from: page.id }));
-    onReadOf(`${dir}/meta.json`, () => onReadOf(`${page.dir}/meta.json`, lose));
-    expect(settleSaves(lib.db, lib.root)).toEqual([{ dir: MARK, reason: `a save that did not finish: 2027 ${AWAY}, then run pa reindex again` }]);
+    writeFileSync(join(lib.root, `${MARK}.json`), JSON.stringify({ had: ["sea"], own, lost: [], from: page.id }));
+  };
+
+  it.each([
+    ["as its folder is looked for", ["own"], () => onLookAt(`${dir}/meta.json`, () => onLookAt(`${dir}/meta.json`, lose))],
+    ["once the same page is found in another year", ["own"], () => onReadOf(`${dir}/meta.json`, () => onReadOf(`${page.dir}/meta.json`, lose))],
+    ["as it is dropped for that page, which has its tags", [], () => onReadOf(`${dir}/meta.json`, () => onReadOf(`${page.dir}/meta.json`, () => onReadOf(`${dir}/meta.json`, () => onReadOf(`${page.dir}/meta.json`, lose))))],
+  ])("keeps its mark when it goes %s, and is settled after", (_, own, arrange) => {
+    cutOff(own);
+    arrange();
+    expect(settleSaves(lib.db, lib.root)).toEqual(kept);
     expect(marks()).toEqual([MARK, `${MARK}.json`]);
     find();
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
-    expect(lib.get(page.id).tags).toContain("own");
+    expect(lib.get(page.id).tags).toEqual(expect.arrayContaining(own));
     expect(marks()).toEqual([]);
   });
 });
