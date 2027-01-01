@@ -59,6 +59,8 @@ export function whyNoLibrary(root: string): string {
 
 const isUnder = (link: string, dir: string) => dir === link || dir.startsWith(`${link}/`);
 
+export const mayBeAway = (root: string, dir: string | undefined): boolean => unreachedFolders(root).some((link) => dir === undefined || isUnder(link, dir));
+
 export function stillUnreached(root: string, before: readonly string[], listed: ReadonlySet<string>): string[] {
   const now = unreachedFolders(root);
   if (!before.length) return now;

@@ -84,10 +84,14 @@ function settleAll(db: Database.Database, root: string): void {
   emptyLog(db);
 }
 
-function beginFrom(db: Database.Database, url: string, at: string): Pick<Carried, "had" | "from"> {
+type Began = Pick<Carried, "had" | "from" | "fromDir">;
+
+function beginFrom(db: Database.Database, url: string, at: string): Began {
   const read = db.transaction(() => {
     const prev = previousVersion(db, url, at);
-    return prev ? { from: prev.id, had: findPage(db, prev.id).tags } : { from: null, had: [] };
+    if (!prev) return { from: null, had: [] };
+    const { dir, tags } = findPage(db, prev.id);
+    return { from: prev.id, fromDir: dir, had: tags };
   });
   return read();
 }
@@ -239,14 +243,14 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
-    const { had, from } = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
+    const { had, from, fromDir }: Began = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null };
     const own = normalizeTags(opts.tags ?? []);
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
     if (twinOf(archive.meta)) {
       await refuseIfStillListed(archive.meta, own);
       return importText(html, opts, tell);
     }
-    return { archive, page: await store(archive, { had, own, from, fromLatest: false }, tell) };
+    return { archive, page: await store(archive, { had, own, from, fromDir, fromLatest: false }, tell) };
   }
 
   return {
@@ -257,11 +261,11 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     add,
     async save(url, opts = {}) {
       settlePending();
-      const { had, from } = run((db) => beginFrom(db, url, LATEST));
+      const { had, from, fromDir } = run((db) => beginFrom(db, url, LATEST));
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
       const own = normalizeTags(opts.tags ?? []);
       const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(from ? { versionOf: from } : {}) });
-      return { archive, page: await store(archive, { had, own, from, fromLatest: true }) };
+      return { archive, page: await store(archive, { had, own, from, fromDir, fromLatest: true }) };
     },
     async importFile(file, opts = {}) {
       const { html, ...source } = readSource(file);

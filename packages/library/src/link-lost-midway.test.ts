@@ -1,9 +1,10 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { failure, removeLibrary, seededLibrary } from "./library.testkit.ts";
+import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { type Library } from "./library.ts";
 import { settleSaves } from "./saves.ts";
+import { unlistIn, whenLookingForACopyIn } from "./saving.testkit.ts";
 import { type PageRecord } from "./search.ts";
 
 const once = vi.hoisted(() => ({ by: "read", asked: "", run: null as (() => void) | null }));
@@ -47,6 +48,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   once.run = null;
+  vi.restoreAllMocks();
   removeLibrary(lib, tmp);
 });
 
@@ -107,6 +109,55 @@ describe("a save that was cut off, whose mark leads to no folder", () => {
     writeFileSync(join(lib.root, "2026/05/note.txt"), "a note");
     writeFileSync(join(lib.root, MARK), dir);
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(marks()).toEqual([]);
+  });
+});
+
+describe("a new version whose save was cut off, while a folder leads nowhere", () => {
+  async function cutOff(): Promise<PageRecord> {
+    const noted: [string, string][] = [];
+    whenLookingForACopyIn(lib, () => {
+      for (const name of marks()) noted.push([name.replace(/-\d+(?=\.json$|$)/, "-999999999"), readFileSync(join(lib.root, name), "utf8")]);
+    });
+    const { page: newer } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2026-08-01T08:30:00Z" }), { tags: ["later"] });
+    unlistIn(lib, lib.root, newer);
+    for (const [name, text] of noted) writeFileSync(join(lib.root, name), text);
+    return newer;
+  }
+
+  const loseAnotherYear = () => symlinkSync(join(tmp, "nowhere"), join(lib.root, "2019"));
+  const loseTheMonthBefore = () => {
+    mkdirSync(join(tmp, "disk"));
+    renameSync(join(lib.root, "2026/05"), join(tmp, "disk/05"));
+    symlinkSync(join(tmp, "disk/05"), join(lib.root, "2026/05"));
+    lose();
+  };
+
+  it("keeps the tags it began with when that folder held the version before it", async () => {
+    const newer = await cutOff();
+    loseTheMonthBefore();
+    expect(lib.reindex()).toMatchObject({ skipped: [{ dir: "2026/05" }] });
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "sea"]);
+  });
+
+  it("has the tags given since to the version before it, which is in that folder and still in the index", async () => {
+    const newer = await cutOff();
+    lib.tag(page.id, ["noted"]);
+    loseTheMonthBefore();
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "noted", "sea"]);
+  });
+
+  it.each<[string, () => void, string[], () => string | undefined]>([
+    ["has the tags given since to the version before it", () => lib.tag(page.id, ["noted"]), ["sea", "noted", "later"], () => page.id],
+    ["has no tags of a deleted version before it, and does not name it", () => lib.remove(page.id), ["later"], () => undefined],
+  ])("%s, when that folder never held it", async (_, change, tags, before) => {
+    const newer = await cutOff();
+    loseAnotherYear();
+    change();
+    expect(lib.reindex()).toMatchObject({ skipped: [{ dir: "2019" }] });
+    expect([...lib.get(newer.id).tags].sort()).toEqual([...tags].sort());
+    expect((JSON.parse(readFileSync(join(lib.root, newer.dir, "meta.json"), "utf8")) as { versionOf?: string }).versionOf).toBe(before());
     expect(marks()).toEqual([]);
   });
 });
