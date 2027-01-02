@@ -102,6 +102,12 @@ describe("a library that must be there already", () => {
     expect(readdirSync(dir)).toEqual(["2025", "2026"]);
   });
 
+  it.each(["", "/"])("names the link and what to do when the library is itself a link to a disk that is away: lib%s", (end) => {
+    const link = join(tmp, "linked");
+    symlinkSync(join(tmp, "away"), link);
+    expect(() => openLibrary(`${link}${end}`, { mustExist: true })).toThrow(`no library in ${link}${end}: linked is a link to a folder that is not there; connect its disk or repair the link, then run this again`);
+  });
+
   it("names the file an index left behind, when that is all there is", () => {
     const dir = join(tmp, "left");
     mkdirSync(dir);

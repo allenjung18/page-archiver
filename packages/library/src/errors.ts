@@ -10,6 +10,8 @@ export type LibraryErrorKind =
   | "saved-unlisted"
   | "save-gone"
   | "save-unerased"
+  | "save-unreached"
+  | "save-untagged"
   | "tags-unlisted"
   | "tag-refused"
   | "tag-unreadable"
@@ -19,16 +21,36 @@ export type LibraryErrorKind =
   | "delete-many"
   | "delete-elsewhere"
   | "delete-mislabelled"
+  | "delete-unmoved"
   | "delete-undone"
   | "delete-unfinished"
   | "delete-unerased";
 
 export class LibraryError extends Error {
   readonly kind: LibraryErrorKind;
-  constructor(kind: LibraryErrorKind, message: string, options?: ErrorOptions) {
+  readonly isAway: boolean;
+  constructor(kind: LibraryErrorKind, message: string, options?: ErrorOptions & { isAway?: boolean }) {
     super(message, options);
     this.kind = kind;
+    this.isAway = options?.isAway ?? false;
   }
+}
+
+export class CopyLeftError extends LibraryError {
+  readonly twin: string;
+  readonly isTagged: boolean;
+  constructor(twin: string, isTagged: boolean, message: string, options: ErrorOptions) {
+    super("save-gone", message, options);
+    this.twin = twin;
+    this.isTagged = isTagged;
+  }
+}
+
+export function withTagsOf(copy: CopyLeftError, { cause }: AlreadySavedError): LibraryError {
+  if (cause === undefined) return copy;
+  const isSaved = cause instanceof LibraryError && cause.kind === "tags-unlisted";
+  const note = isSaved ? firstLine(cause) : `its tags were not added to page ${copy.twin} (${firstLine(cause)}): once that is put right, add them there`;
+  return new LibraryError(isSaved ? "save-gone" : "save-untagged", `${copy.message}; ${note}`, { cause: copy });
 }
 
 const tagsNote = (untagged: unknown): string => (untagged instanceof LibraryError && untagged.kind === "tags-unlisted" ? "" : "tagging it failed: ") + firstLine(untagged);

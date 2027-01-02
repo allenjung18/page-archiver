@@ -373,6 +373,51 @@ describe("a move that is undone while the disk of the year goes away", () => {
     expect(existsSync(lib.pathOf(page))).toBe(true);
   });
 
+  it.each<[string, string, string[]]>([
+    ["gives the tags of a copy that is not back in its place to the listed page", "", ["sea", "own"]],
+    ["says that those tags are saved when only the index refuses them", "; tags saved, but not indexed (no room): pa reindex lists them", ["sea"]],
+  ])("%s", async (_, said, tags) => {
+    const month = join(lib.root, "2026/05");
+    if (said) lib.db.exec("CREATE TRIGGER no_tags BEFORE UPDATE OF tags ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    disk.onceAside = () => {
+      forbid(month, 0o555);
+      throw new Error("no room");
+    };
+    const refused = await lib.add(importHtml(save(ARTICLES[1]!), { tags: ["own"] })).catch((err: unknown) => err as Error);
+    allow();
+    expect(refused).toEqual(failure("save-gone", /^no room; .* is not back in its place: /));
+    expect((refused as Error).message.replace(/^.*erases the copy, \.deleted-[\w-]+/, "")).toBe(said);
+    expect(lib.get(page.id).tags).toEqual(tags);
+    expect((JSON.parse(readFileSync(lib.pathOf(page, "meta.json"), "utf8")) as { tags: string[] }).tags).toEqual(["sea", "own"]);
+  });
+
+  it("says nothing of tags that the listed page was given before its disk went away", async () => {
+    linkTo(join(tmp, "disk/2026"), "2026");
+    lib.close();
+    lib = openLibrary(lib.root, { capture: async (url, opts) => importHtml(save(ARTICLES[1]!), { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    disk.onceAside = () => {
+      lose();
+      throw new Error("no room");
+    };
+    await expect(lib.save(ARTICLES[1]!.url, { tags: ["own"] })).rejects.toThrow(failure("save-gone", /erases the copy, \.deleted-[\w-]+$/));
+    find();
+    expect(lib.get(page.id).tags).toEqual(["sea", "own"]);
+  });
+
+  it("says that the tags of a copy were not added when the listed page cannot be reached either", async () => {
+    linkTo(join(tmp, "disk/2026"), "2026");
+    disk.onceAside = () => {
+      lose();
+      throw new Error("no room");
+    };
+    await expect(lib.add(importHtml(save(ARTICLES[1]!), { tags: ["own"] }))).rejects.toThrow(
+      failure("save-untagged", new RegExp(`the next command erases the copy, \\.deleted-[\\w-]+; its tags were not added to page ${page.id} \\(.+\\): once that is put right, add them there$`)),
+    );
+    find();
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(lib.get(page.id).tags).toEqual(page.tags);
+  });
+
   it("asks for the disk when the copy is of a save that was cut off, and erases it after", () => {
     linkTo(join(tmp, "disk/2026"), "2026");
     const copy = twinIn(lib.root, page);

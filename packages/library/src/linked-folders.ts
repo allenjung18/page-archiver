@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, renameSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { causeOf, DELETE_AGAIN, LibraryError, MOVE_OUT } from "./errors.ts";
 import { mayBeIndex } from "./index-file.ts";
 import { DB_FILE, isCaptureDir } from "./layout.ts";
@@ -69,6 +69,11 @@ export function whyAway(root: string, path: string): string | null {
   return barrier && `${barrier.why}; ${barrier.toKeep ?? barrier.remedy}`;
 }
 
+export function whyNoRoot(root: string): string | null {
+  const path = resolve(root);
+  return isUnreached(path) ? `no library in ${root}: ${whyAway(dirname(path), basename(path))}, then run this again` : null;
+}
+
 function waitForFolder(root: string, path: string, next: string): void {
   const why = whyUnreached(root, path);
   if (why) throw new Error(`${why}${next}`);
@@ -126,7 +131,7 @@ export function moveAside(root: string, dir: string, trash: string): void {
     if (err instanceof LibraryError) throw err;
     if (!isAcrossDisks(err)) {
       refuseIfUnreached(root, dir);
-      throw new Error(`${dir} cannot be moved to the top folder of the library (${causeOf(err)}): not deleted; put that right, ${DELETE_AGAIN}`, { cause: err });
+      throw new LibraryError("delete-unmoved", `${dir} cannot be moved to the top folder of the library (${causeOf(err)}): not deleted; put that right, ${DELETE_AGAIN}`, { cause: err });
     }
     throw new LibraryError("delete-elsewhere", `${dir} is on another disk than the library: not deleted; ${MOVE_OUT}, ${DELETE_AGAIN}`, { cause: err });
   }

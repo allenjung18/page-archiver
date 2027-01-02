@@ -4,7 +4,7 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
-import { causeOf, firstLine, isBusy, LibraryError, readToSettle, REINDEX_AGAIN } from "./errors.ts";
+import { causeOf, CopyLeftError, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readListableMeta, readMeta, withMeta, type Skipped } from "./layout.ts";
 import { mayBeAway } from "./left-out.ts";
@@ -47,26 +47,30 @@ function changesSince(meta: PageMeta, { had, own, lost }: TagChange): Pick<TagCh
 function carryOver(db: Database.Database, root: string, dir: string, mark: string, saver: Saver): void {
   const carried = readCarried(root, mark);
   if (!carried) return;
-  const { from, fromDir, fromLatest } = carried;
+  const { from, fromDir, fromAt, fromLatest } = carried;
   const began = reading(db, () => db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from)) as Omit<VersionRef, "version"> | undefined;
-  if (from && !began && (mayBeAway(root, fromDir) || folderEnding(root, from) || mayBeAway(root, fromDir))) return;
+  const isAway = from !== null && !began && (mayBeAway(root, fromDir) || folderEnding(root, from) || mayBeAway(root, fromDir));
   const meta = readMeta(root, dir);
   const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, { isWhole: isWhole(meta), id: meta.id });
   const near = began?.capturedAt === meta.capturedAt ? began : saver === "here" ? previousVersion(db, meta.url, meta.capturedAt, meta.id) : prev;
   const latest = fromLatest && saver !== "gone" ? previousVersion(db, meta.url, LATEST, meta.id) : null;
   const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
+  const isAfter = (version: { capturedAt: string } | null | undefined) => !isAway || (version?.capturedAt ?? "") > (fromAt ?? LATEST);
+  if (!isAfter(source)) return;
   const now = source ? tagsNow(db, root, source.id) : [];
   const base = reached(root, dir, meta, carried);
   const { own, lost } = changesSince(meta, base);
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
-  if (prev) meta.versionOf = prev.id;
-  else delete meta.versionOf;
+  if (isAfter(prev)) {
+    if (prev) meta.versionOf = prev.id;
+    else delete meta.versionOf;
+  }
   const next = { had: tags, own, lost };
   writeStaged(join(root, dir, META_FILE), serializeMeta({ ...meta, tags }), (staged) => {
     writeCarried(root, mark, { ...base, next: { ...next, staged } });
     if (carried.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
   });
-  writeCarried(root, mark, { ...next, given: carried.given, from, fromDir, fromLatest });
+  writeCarried(root, mark, { ...next, given: carried.given, from, fromDir, fromAt, fromLatest });
 }
 
 function eraseDue(db: Database.Database, root: string, given: Given | undefined): void {
@@ -129,13 +133,13 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
   };
 }
 
-function returnCopy(root: string, dropped: string, dir: string, saver: Saver, err: unknown): void {
+function returnCopy(root: string, dropped: string, dir: string, saver: Saver, { twin, isTagged }: { twin: string; isTagged: boolean }, err: unknown): void {
   try {
     moveBack(root, dropped, dir, `, ${REINDEX_AGAIN}`);
   } catch (left) {
     const reason = firstLine(left);
     const why = saver === "here" ? `${reason.split("; ")[0]}. There is nothing to put right: the next command erases the copy, ${dropped}` : reason;
-    throw new LibraryError("save-gone", `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${why}`, { cause: left });
+    throw new CopyLeftError(twin, isTagged, `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${why}`, { cause: left });
   }
 }
 
@@ -149,6 +153,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
   let tagged = false;
   let untaggable = false;
   let isKept = false;
+  let copied = "";
   const list = db.transaction(() => {
     const twin = isKept ? null : listedTwin(db, root, meta, dir);
     if (!twin) {
@@ -174,6 +179,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
     } catch (err) {
       if (saver !== "here") throw err;
     }
+    copied = twin;
     removeIndexed(db, meta.id);
     if (isReached(root, dir, `, ${REINDEX_AGAIN}`)) renameSync(join(root, dir), join(root, dropped));
     return twin;
@@ -187,7 +193,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
         isKept = true;
         return list.immediate();
       }
-      if (existsSync(join(root, dropped))) returnCopy(root, dropped, dir, saver, err);
+      if (existsSync(join(root, dropped))) returnCopy(root, dropped, dir, saver, { twin: copied, isTagged: tagged }, err);
       if (saver !== "here" || !passedOn || isBusy(err)) throw err;
       untaggable = true;
       return null;

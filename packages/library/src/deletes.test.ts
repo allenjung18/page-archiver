@@ -5,7 +5,7 @@ import { ARCHIVE_FILE, META_FILE, type PageMeta } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { removeIndexed } from "./db.ts";
 import { DB_FILE } from "./layout.ts";
-import { openLibrary, type Library } from "./library.ts";
+import { openLibrary, type Library, type LibraryErrorKind } from "./library.ts";
 import { type PageRecord } from "./search.ts";
 import { save, failure, ARTICLES, idIn, fileIn, seededLibrary, removeLibrary, reopened, leftoversIn } from "./library.testkit.ts";
 
@@ -369,15 +369,15 @@ describe("remove", () => {
     expect(lib.reindex()).toMatchObject({ indexed: 3, skipped: [] });
   });
 
-  it.each([
-    ["moved", 0o555, /^2026\/05\/kelp-in-winter-\w+ cannot be moved to the top folder of the library \(EACCES: permission denied\): not deleted; put that right, then delete the page again$/],
-    ["looked into", 0o444, /^2026\/05\/kelp-in-winter-\w+ cannot be read \(EACCES: permission denied\), and may hold the page: not deleted; put that right/],
-  ])("fails and keeps the page listed when its folder cannot be %s", (_, mode, said) => {
+  it.each<[string, LibraryErrorKind, number, RegExp]>([
+    ["moved", "delete-unmoved", 0o555, /^2026\/05\/kelp-in-winter-\w+ cannot be moved to the top folder of the library \(EACCES: permission denied\): not deleted; put that right, then delete the page again$/],
+    ["looked into", "delete-unreadable", 0o444, /^2026\/05\/kelp-in-winter-\w+ cannot be read \(EACCES: permission denied\), and may hold the page: not deleted; put that right/],
+  ])("fails and keeps the page listed when its folder cannot be %s", (_, kind, mode, said) => {
     const page = lib.search("zanzibarite")[0]!;
     const month = join(lib.root, "2026/05");
     chmodSync(month, mode);
     try {
-      expect(() => lib.remove(page.id)).toThrow(said);
+      expect(() => lib.remove(page.id)).toThrow(failure(kind, said));
     } finally {
       chmodSync(month, 0o755);
     }

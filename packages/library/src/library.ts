@@ -6,10 +6,10 @@ import type Database from "better-sqlite3";
 import { openIndex, rebuildIndex, type Index, type RebuildReport } from "./db.ts";
 import { emptyLog, withoutWaiting } from "./erase.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
-import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
+import { AlreadySavedError, CopyLeftError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR, withTagsOf } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { isNamed, markTold, tellLeftOut, UNREACHED, whyNoLibrary } from "./left-out.ts";
-import { whyAway, whyUnreached } from "./linked-folders.ts";
+import { whyAway, whyNoRoot, whyUnreached } from "./linked-folders.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
@@ -86,14 +86,14 @@ function settleAll(db: Database.Database, root: string): void {
   emptyLog(db);
 }
 
-type Began = Pick<Carried, "had" | "from" | "fromDir">;
+type Began = Pick<Carried, "had" | "from" | "fromDir" | "fromAt">;
 
 function beginFrom(db: Database.Database, url: string, at: string): Began {
   const read = db.transaction(() => {
     const prev = previousVersion(db, url, at);
-    if (!prev) return { from: null, fromDir: undefined, had: [] };
+    if (!prev) return { from: null, fromDir: undefined, fromAt: undefined, had: [] };
     const { dir, tags } = findPage(db, prev.id);
-    return { from: prev.id, fromDir: dir, had: tags };
+    return { from: prev.id, fromDir: dir, fromAt: prev.capturedAt, had: tags };
   });
   return read();
 }
@@ -150,24 +150,25 @@ function undoWrite(root: string, dir: string, mark: string, isOurs: boolean, err
   try {
     if (isOurs) eraseMarked(root, dir);
   } catch (left) {
-    return new LibraryError("save-unerased", `${unsaved() ?? firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
+    const away = unsaved();
+    return new LibraryError("save-unerased", `${away ?? firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err, isAway: away !== null });
   } finally {
     eraseMarkQuietly(root, mark);
   }
   const why = unsaved();
   if (!why) return err;
-  return isOurs ? new LibraryError("save-unerased", `${why}; ${dir} may still hold part of it: delete that folder once it can be reached`, { cause: err }) : new Error(why, { cause: err });
+  return isOurs ? new LibraryError("save-unerased", `${why}; ${dir} may still hold part of it: delete that folder once it can be reached`, { cause: err, isAway: true }) : new LibraryError("save-unreached", why, { cause: err });
 }
 
 function whyUnlisted(root: string, dir: string, mark: string, err: unknown): LibraryError {
-  const isCopy = err instanceof LibraryError && err.kind === "save-gone";
+  const isCopy = err instanceof CopyLeftError || (err instanceof LibraryError && err.cause instanceof CopyLeftError);
   const isThere = existsSync(join(root, dir));
   const away = isCopy ? null : whyAway(root, dir);
   if (away && existsSync(root) && !isNamed(join(root, mark))) {
-    return new LibraryError("save-gone", `${dir} was settled by another process, which listed the page, deleted it, or found it in the library already; ${away}, then look in the list`, { cause: err });
+    return new LibraryError("save-gone", `${dir} was settled by another process, which listed the page, deleted it, or found it in the library already; ${away}, then look in the list`, { cause: err, isAway: true });
   }
   const next = err instanceof IndexVersionError ? `; ${err.message}` : ", then run pa reindex, which adds it unless it is a copy that is not needed";
-  if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}${next}`, { cause: err });
+  if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}${next}`, { cause: err, isAway: true });
   if (isThere || existsSync(join(root, dir))) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
   eraseMarkQuietly(root, mark);
   if (isCopy) return err;
@@ -175,7 +176,7 @@ function whyUnlisted(root: string, dir: string, mark: string, err: unknown): Lib
 }
 
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
-  if (options.mustExist && !isLibrary(root)) throw new Error(whyNoLibrary(root));
+  if (options.mustExist && !isLibrary(root)) throw new Error(whyNoRoot(root) ?? whyNoLibrary(root));
   mkdirSync(root, { recursive: true });
   if (!statSync(root).isDirectory()) throw new Error(`not a directory: ${root}`);
   const index = openIndex(root, options.busyTimeoutMs);
@@ -244,8 +245,12 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     let listed: PageRecord | AlreadySavedError;
     try {
       listed = await index.inTurn(() => {
-        const found = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
-        return found.twin === null ? found.page : refusal(found.twin, found.tagged ? [] : own);
+        try {
+          const found = run((db) => listSaved(db, root, dir, archive.meta, mark, "here"));
+          return found.twin === null ? found.page : refusal(found.twin, found.tagged ? [] : own);
+        } catch (err) {
+          throw err instanceof CopyLeftError && !err.isTagged ? withTagsOf(err, refusal(err.twin, own)) : err;
+        }
       });
     } catch (err) {
       throw whyUnlisted(root, dir, mark, err);
@@ -266,14 +271,15 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     const header = readSavedHeader(html);
     const url = opts.url ?? header?.url ?? undefined;
     const savedAt = header?.savedAt ?? opts.savedAt ?? new Date();
-    const { had, from, fromDir }: Began = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null, fromDir: undefined };
+    const began: Began = url ? run((db) => beginFrom(db, url, savedAt.toISOString())) : { had: [], from: null, fromDir: undefined, fromAt: undefined };
+    const { had, from } = began;
     const own = normalizeTags(opts.tags ?? []);
     const archive = importHtml(html, { url: opts.url, savedAt, tags: [...had, ...own], source: opts.source, sourceSha256: opts.sourceSha256, ...(from ? { versionOf: from } : {}) });
     if (twinOf(archive.meta)) {
       await refuseIfStillListed(archive.meta, own);
       return importText(html, opts, tell);
     }
-    return { archive, page: await store(archive, { had, own, from, fromDir, fromLatest: false }, tell) };
+    return { archive, page: await store(archive, { ...began, own, fromLatest: false }, tell) };
   }
 
   return {
@@ -284,11 +290,12 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
     add,
     async save(url, opts = {}) {
       settlePending();
-      const { had, from, fromDir } = run((db) => beginFrom(db, url, LATEST));
+      const began = run((db) => beginFrom(db, url, LATEST));
+      const { had, from } = began;
       const extras = { reader: true, mhtml: true, png: true, pdf: true, ...opts.extras };
       const own = normalizeTags(opts.tags ?? []);
       const archive = await (options.capture ?? capture)(url, { ...opts, extras, tags: [...had, ...own], ...(from ? { versionOf: from } : {}) });
-      return { archive, page: await store(archive, { had, own, from, fromDir, fromLatest: true }) };
+      return { archive, page: await store(archive, { ...began, own, fromLatest: true }) };
     },
     async importFile(file, opts = {}) {
       const { html, ...source } = readSource(file);

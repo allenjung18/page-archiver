@@ -10,6 +10,8 @@ const GONE = "is a link to a folder that is not there; connect its disk, or repa
 const RECONNECT = "is a link to a folder that is not there; connect its disk or repair the link, then run pa reindex, which adds it unless it is a copy that is not needed";
 const CLOSED = "cannot be read (EACCES: permission denied); put that right";
 
+const away = (...expected: Parameters<typeof failure>): unknown => expect.objectContaining({ ...(failure(...expected) as { sample: object }).sample, isAway: true });
+
 let tmp: string;
 let lib: Library;
 let page: PageRecord;
@@ -56,7 +58,7 @@ describe("a new save in a year on another disk", () => {
     link("2027");
     const archive = newPage();
     const { id } = archive.meta;
-    await expect(lib.add(onceWritten(archive, lose))).rejects.toThrow(failure("saved-unlisted", `, but not indexed: 2027 ${RECONNECT}`));
+    await expect(lib.add(onceWritten(archive, lose))).rejects.toThrow(away("saved-unlisted", `, but not indexed: 2027 ${RECONNECT}`));
     expect(marks()).toEqual([`.saving-${id}-${process.pid}`]);
     expect(isListed(id)).toBe(false);
     find();
@@ -101,7 +103,7 @@ describe("a new save in a year on another disk", () => {
       other.close();
       lose();
     };
-    await expect(lib.add(onceWritten(newPage(), settle))).rejects.toThrow(failure("save-gone", "was settled by another process, which listed the page, deleted it, or found it in the library already; 2027 is a link"));
+    await expect(lib.add(onceWritten(newPage(), settle))).rejects.toThrow(away("save-gone", "was settled by another process, which listed the page, deleted it, or found it in the library already; 2027 is a link"));
   });
 
   it.each<[string, () => void, string]>([
@@ -109,7 +111,7 @@ describe("a new save in a year on another disk", () => {
     ["may not be read any more", () => forbid(join(tmp, "disk"), 0o000), "cannot be read \\(EACCES: permission denied\\); put that right, then save the page again; 2027/05/\\S+ still holds part of the page: EACCES"],
   ])("is not saved when the disk %s while it is written, and says where part of it can be", async (_, during, why) => {
     link("2027");
-    await expect(lib.add(duringTheWrite(newPage(), during))).rejects.toThrow(failure("save-unerased", new RegExp(`^not saved: 2027 ${why}`)));
+    await expect(lib.add(duringTheWrite(newPage(), during))).rejects.toThrow(away("save-unerased", new RegExp(`^not saved: 2027 ${why}`)));
     expect(marks()).toEqual([]);
   });
 
@@ -119,7 +121,7 @@ describe("a new save in a year on another disk", () => {
   ])("is refused when the link %s, and leaves nothing", async (_, before, why) => {
     link("2027");
     before();
-    await expect(lib.add(newPage())).rejects.toThrow(new Error(`not saved: 2027 ${why}, then save the page again`));
+    await expect(lib.add(newPage())).rejects.toThrow(failure("save-unreached", `not saved: 2027 ${why}, then save the page again`));
     expect(marks()).toEqual([]);
   });
 });

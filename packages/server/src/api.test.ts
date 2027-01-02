@@ -381,6 +381,8 @@ describe("an error that leaves something to do", () => {
     "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet: run pa reindex to add it" },
     "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
     "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMED})` },
+    "save-unreached": { status: 409, answer: "the page was not saved: the folder for it cannot be reached; connect its disk, or put right what the output of pa serve says, then save the page again" },
+    "save-untagged": { status: 409, answer: "the page was not saved, as it is in the library already, and its tags were not added to the page there: do what the output of pa serve says, then add them to that page" },
     "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
     "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
     "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder it cannot read, for you to repair, and drops the page from the list if its folder is gone" },
@@ -390,6 +392,7 @@ describe("an error that leaves something to do", () => {
     "delete-many": { status: 409, answer: "the page was not deleted: more than one folder holds it; move all but one out of the library, then delete the page again (the output of pa serve names the folders)" },
     "delete-elsewhere": { status: 409, answer: "the page was not deleted: its folder is on another disk or in another library; do what the output of pa serve says, then delete the page again" },
     "delete-mislabelled": { status: 409, answer: "the page was not deleted: a folder left by an earlier delete holds a different page than its name says; move it as the output of pa serve says, delete the page again, then run pa reindex" },
+    "delete-unmoved": { status: 409, answer: "the page was not deleted: its folder cannot be moved; put right what the output of pa serve says, then delete the page again" },
     "delete-undone": { status: 500, answer: "the page was not deleted, but the delete stopped partway: run pa reindex to put the page back, then delete it again" },
     "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },
     "delete-unerased": { status: 500, answer: "the page is deleted, but some of its files are not erased: run pa reindex to erase them" },
@@ -404,6 +407,20 @@ describe("an error that leaves something to do", () => {
     expect(res.status).toBe(status);
     expect(await res.json()).toEqual({ error: answer });
     expect(printed.mock.calls).toEqual([[inspect(err)]]);
+  });
+
+  const UNLISTED = "the page is saved, but not in the list yet, as its folder cannot be reached; connect its disk, or put right what the output of pa serve says";
+
+  it.each<[LibraryErrorKind, number, string, Error?]>([
+    ["saved-unlisted", 500, `${UNLISTED}: run pa reindex after that to add it`],
+    ["saved-unlisted", 500, `${UNLISTED}: the index is newer: update pa`, new IndexVersionError("the index is newer: update pa")],
+    ["save-gone", 409, "another process settled the save, so the page is in the list, or was deleted, or was in the library already, and its folder cannot be reached now; connect its disk, or put right what the output of pa serve says, then look in the list"],
+    ["save-unerased", 500, `the page was not saved, as its folder cannot be reached, and part of it may be left there: connect its disk, or put right what the output of pa serve says, move that folder out of the library, then save the page again (${NAMED})`],
+  ])("asks for the disk when a save failed over one that is away: %s", async (kind, status, answer, cause) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(lib, "save").mockRejectedValue(new LibraryError(kind, SECRET, { cause, isAway: true }));
+    const res = await write("POST", "/api/save", { url: "https://new.example/" });
+    expect([res.status, await res.json()]).toEqual([status, { error: answer }]);
   });
 
   it("says that the tags given with a page saved already are saved", async () => {

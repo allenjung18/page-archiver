@@ -137,17 +137,20 @@ describe("a save that was cut off, whose mark leads to no folder", () => {
 });
 
 describe("a new version whose save was cut off", () => {
-  async function cutOff(): Promise<PageRecord> {
+  async function cutOff(meanwhile?: () => Promise<void>): Promise<PageRecord> {
     const noted: [string, string][] = [];
     whenLookingForACopyIn(lib, () => {
       for (const name of marks()) noted.push([name.replace(/-\d+(?=\.json$|$)/, "-999999999"), readFileSync(join(lib.root, name), "utf8")]);
     });
     const { page: newer } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2026-08-01T08:30:00Z" }), { tags: ["later"] });
+    vi.restoreAllMocks();
     unlistIn(lib, lib.root, newer);
+    await meanwhile?.();
     for (const [name, text] of noted) writeFileSync(join(lib.root, name), text);
     return newer;
   }
 
+  const versionOf = ({ dir }: PageRecord) => (JSON.parse(readFileSync(join(lib.root, dir, "meta.json"), "utf8")) as { versionOf?: string }).versionOf;
   const loseAnotherYear = () => symlinkSync(join(tmp, "nowhere"), join(lib.root, "2019"));
   const loseTheMonthBefore = () => {
     mkdirSync(join(tmp, "disk"));
@@ -166,13 +169,53 @@ describe("a new version whose save was cut off", () => {
   it.each([
     ["comes back", () => loseTheMonthBefore(), find],
     ["goes away", () => (loseTheMonthBefore(), find()), lose],
-  ])("keeps the tags it began with when the disk of the version before it %s during the search", async (_, before, during) => {
+  ])("keeps the tags it began with when the disk of the version before it %s during the first look", async (_, before, during) => {
     const newer = await cutOff();
     removeIndexed(lib.db, page.id);
     before();
     onReadOf("2026/08", during);
     expect(settleSaves(lib.db, lib.root)).toEqual([]);
     expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "sea"]);
+  });
+
+  const AFTER = "2026-07-01T08:30:00.000Z";
+  const LATER = "2026-09-01T08:30:00.000Z";
+  type Notes = Record<string, unknown>;
+
+  it.each<[string, { at?: string; edit?: (notes: Notes) => Notes; pid?: number; tags: string[]; isNamed: boolean }]>([
+    ["takes the tags of one listed since that is dated after it", { at: AFTER, tags: ["between", "later"], isNamed: true }],
+    ["keeps its tags when the one listed since is dated before it", { at: "2026-04-01T08:30:00.000Z", tags: ["later", "sea"], isNamed: false }],
+    ["keeps its tags when the one listed since is of the same millisecond", { tags: ["later", "sea"], isNamed: false }],
+    ["keeps its tags when the notes of an older release do not say how it is dated", { at: AFTER, edit: (notes) => ({ ...notes, fromAt: undefined }), tags: ["later", "sea"], isNamed: false }],
+    ["keeps its tags when it is dated after the cut-off save", { at: AFTER, edit: (notes) => ({ ...notes, fromAt: LATER }), tags: ["later", "sea"], isNamed: false }],
+    ["takes the tags of the latest one while its process runs, and does not name it", { at: LATER, edit: (notes) => ({ ...notes, fromLatest: true }), pid: 1, tags: ["between", "later"], isNamed: false }],
+  ])("whose version before it is away %s", async (_, { at = page.capturedAt, edit = (notes) => notes, pid = 999999999, tags, isNamed }) => {
+    let between = page;
+    const newer = await cutOff(async () => {
+      ({ page: between } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Listed since.</p>", savedAt: at })));
+      lib.tag(between.id, ["between"], ["sea"]);
+    });
+    const [mark, notes] = ["", ".json"].map((end) => join(lib.root, `.saving-${newer.id}-999999999${end}`)) as [string, string];
+    writeFileSync(notes, JSON.stringify(edit(JSON.parse(readFileSync(notes, "utf8")) as Notes)));
+    for (const path of [mark, notes]) renameSync(path, path.replace("999999999", String(pid)));
+    removeIndexed(lib.db, page.id);
+    loseTheMonthBefore();
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(tags);
+    expect(versionOf(newer)).toBe(isNamed ? between.id : page.id);
+  });
+
+  it("takes the tags given to the one listed since between two tries, when the first could not list it", async () => {
+    let between = page;
+    const newer = await cutOff(async () => void ({ page: between } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Listed since.</p>", savedAt: AFTER }))));
+    removeIndexed(lib.db, page.id);
+    loseTheMonthBefore();
+    lib.db.exec("CREATE TRIGGER no_insert BEFORE INSERT ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    expect(settleSaves(lib.db, lib.root)).toMatchObject([{ reason: "a save that did not finish: no room" }]);
+    lib.db.exec("DROP TRIGGER no_insert");
+    lib.tag(between.id, ["noted"]);
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "noted", "sea"]);
   });
 
   it("keeps the tags it began with when the version before it is in its place and only the index lacks it", async () => {
@@ -199,7 +242,7 @@ describe("a new version whose save was cut off", () => {
     change();
     expect(lib.reindex()).toMatchObject({ skipped: [{ dir: "2019" }] });
     expect([...lib.get(newer.id).tags].sort()).toEqual([...tags].sort());
-    expect((JSON.parse(readFileSync(join(lib.root, newer.dir, "meta.json"), "utf8")) as { versionOf?: string }).versionOf).toBe(before());
+    expect(versionOf(newer)).toBe(before());
     expect(marks()).toEqual([]);
   });
 });

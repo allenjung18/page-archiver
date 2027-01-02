@@ -264,9 +264,11 @@ of folders left out is kept until the disk is back. Only a link shows that a dis
 month folder can leave an empty folder there, and an index built then drops its pages with no message.
 
 If a delete or a save was cut off, and the disk of its year or month is away when the next command settles it, nothing is
-lost: `pa reindex` names the link and what to do, and settles it once the disk is back. A cut-off save that is not on the disk is listed
-at once. When the version before it is on that disk and no longer in the index, it has the tags it began with. A page that a cut-off delete left in
-the library's own folder (`.deleting-...`) cannot be moved to another disk by itself: `pa reindex` says where to move it.
+lost: `pa reindex` names the link and what to do, and settles it once the disk is back. A cut-off save
+that is not on the disk is listed at once. When the version before it is on that disk and no longer in
+the index, it has the tags it began with, or those of a newer version listed since. A page that a
+cut-off delete left in the library's own folder (`.deleting-...`) cannot be moved to another disk by
+itself: `pa reindex` says where to move it.
 A page saved again unchanged is not saved twice, unless the copy already saved is damaged or its disk is away: then the new
 one is kept as well. When that is found only after the new copy is written, and the folder of the new
 copy is on another disk than the library, the copy stays as a version of its own, and the page that was there gets its new tags too.
@@ -394,7 +396,8 @@ folder, a `search` with no hit, an `open --reader` of a page with no reader copy
 error (an unknown command, a flag that does not fit or has an empty value, an unknown or ambiguous
 page id, a search query FTS5 refuses). A `list` with no page to show says so and exits 0. A second
 Ctrl-C ends `pa serve` with 130. `pa help`, `--help` and `-h` print the usage text.
-`pa` prints text from a page with a space in place of each control character. `--json` keeps it as
+`pa` prints text from a page with a space in place of each control character and
+each character that overrides or isolates the direction of text. `--json` keeps it as
 it is stored, and the errors `pa serve` logs for a request are printed without control characters.
 `pa save` takes at most one of `-o`, `-d` and `--library`; `--tag` and the `--no-*` extras are
 refused with `-o`. A page that answers HTTP 404 or 500 is still saved, with a `warning:` line
@@ -405,7 +408,7 @@ Environment: `PA_LIBRARY` (the library folder; set but empty it means `~/Archive
 `--library ""` is refused), `PA_NO_OPEN=1` (no browser), and `PAGES_PORT` / `ASSETS_PORT` for the
 tests' fixture server. `pa save`, `pa import` and `pa serve` create the
 library's folder and `library.db`; the other commands fail when the folder holds no library. When it has no
-`library.db`, no `meta.json` in a page folder that is there and a link to a disk that is away, they fail too, and name the link.
+`library.db`, no `meta.json` in a page folder that is there and a link to a disk that is away, they fail too, and name the link; so they do when the library folder is itself such a link.
 
 ## Reading the library in the browser
 
@@ -478,7 +481,7 @@ An unexpected error answers 500 with a fixed message (and the browser's short re
 `ERR_…` code, when a page could not be loaded): the error itself is printed by `pa serve`. Most
 saves, tag changes and deletes that the library refuses with nothing changed (409), or that leave
 something half done (500), answer with what happened and what to do next instead, usually
-`pa reindex`; so does a page whose folder in the list is not one of the library's, or holds another page (409): the reader shows that answer in place of the copy. An
+`pa reindex`, or to connect the disk when the folder of a save cannot be reached; so does a page whose folder in the list is not one of the library's, or holds another page (409): the reader shows that answer in place of the copy. An
 answer names no folder, the output of `pa serve` does when there is one to repair or move.
 Requests that name any host other than `127.0.0.1:<port>` are refused, `localhost:<port>` included: open
 the reader at `http://127.0.0.1:<port>/`.

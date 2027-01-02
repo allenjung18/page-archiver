@@ -25,6 +25,7 @@ export interface Carried extends TagChange {
   given?: Given | undefined;
   from: string | null;
   fromDir: string | undefined;
+  fromAt?: string | undefined;
   fromLatest: boolean;
 }
 
@@ -117,8 +118,8 @@ export function readCarried(root: string, mark: string): Carried | null {
   try {
     const held = JSON.parse(readFileSync(join(root, carriedName(mark)), "utf8")) as Record<string, unknown>;
     const change = readChange(held);
-    const { from, fromDir, fromLatest } = held;
-    return change && { ...change, next: readNext(held.next), given: readGiven(held.given), from: typeof from === "string" ? from : null, fromDir: typeof fromDir === "string" ? fromDir : undefined, fromLatest: fromLatest === true };
+    const { from, fromDir, fromAt, fromLatest } = held;
+    return change && { ...change, next: readNext(held.next), given: readGiven(held.given), from: typeof from === "string" ? from : null, fromDir: typeof fromDir === "string" ? fromDir : undefined, fromAt: typeof fromAt === "string" ? fromAt : undefined, fromLatest: fromLatest === true };
   } catch {
     return null;
   }
