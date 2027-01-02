@@ -15,7 +15,7 @@ import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarrie
 import { endSave, listSaved, settleSaves } from "./saves.ts";
 import { openPathIn } from "./open-path.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
-import { reading, whyAndWhat } from "./shape.ts";
+import { IndexVersionError, reading, whyAndWhat } from "./shape.ts";
 import { changeTags, settleTags, whyUntagged } from "./tags.ts";
 import { LATEST, previousVersion, versionsOf, type VersionRef } from "./versions.ts";
 
@@ -166,7 +166,8 @@ function whyUnlisted(root: string, dir: string, mark: string, err: unknown): Lib
   if (away && existsSync(root) && !isNamed(join(root, mark))) {
     return new LibraryError("save-gone", `${dir} was settled by another process, which listed the page, deleted it, or found it in the library already; ${away}, then look in the list`, { cause: err });
   }
-  if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}, then run pa reindex, which adds it unless the page is in the library already`, { cause: err });
+  const next = err instanceof IndexVersionError ? `; ${err.message}` : ", then run pa reindex, which adds it unless it is a copy that is not needed";
+  if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}${next}`, { cause: err });
   if (isThere || existsSync(join(root, dir))) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
   eraseMarkQuietly(root, mark);
   if (isCopy) return err;

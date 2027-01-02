@@ -7,7 +7,7 @@ import { openLibrary, type Library } from "./library.ts";
 import { type PageRecord } from "./search.ts";
 
 const GONE = "is a link to a folder that is not there; connect its disk, or repair or remove the link";
-const RECONNECT = "is a link to a folder that is not there; connect its disk or repair the link, then run pa reindex, which adds it unless the page is in the library already";
+const RECONNECT = "is a link to a folder that is not there; connect its disk or repair the link, then run pa reindex, which adds it unless it is a copy that is not needed";
 const CLOSED = "cannot be read (EACCES: permission denied); put that right";
 
 let tmp: string;
@@ -72,6 +72,17 @@ describe("a new save in a year on another disk", () => {
     renameSync(away, lib.root);
     expect(lib.reindex()).toEqual({ indexed: 4, skipped: [] });
     expect(isListed(archive.meta.id)).toBe(true);
+  });
+
+  it("is kept, and the message asks for an update first, when the index is of a newer version too", async () => {
+    link("2027");
+    const archive = newPage();
+    const spoil = () => {
+      lib.db.pragma("user_version = 99");
+      lose();
+    };
+    await expect(lib.add(onceWritten(archive, spoil))).rejects.toThrow(failure("saved-unlisted", "connect its disk or repair the link; library.db was made by a newer version of pa: update this one"));
+    expect(marks()).toEqual([`.saving-${archive.meta.id}-${process.pid}`]);
   });
 
   it("is kept when the folder of the library may not be opened before it is listed", async () => {
