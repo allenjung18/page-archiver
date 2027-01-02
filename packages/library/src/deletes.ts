@@ -40,6 +40,8 @@ function foldersOf(root: string, page: { id: string; dir: string }): { found: st
   return { found, unreached };
 }
 
+const IF_BACK = "; if the page is in the list again after that, delete it again";
+
 const listedDir = (db: Database.Database, id: string): string | null => {
   const row = reading(db, () => db.prepare("SELECT dir FROM pages WHERE id = ?").get(id)) as { dir: string } | undefined;
   return row && isCaptureDir(row.dir) ? row.dir : null;
@@ -62,7 +64,7 @@ function markDeleted(run: Index["run"], root: string, name: string, id: string):
     return run((db) => markUnlessListed(db, root, name, id));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new LibraryError("delete-unfinished", `the page left the list, but its files are still in ${name}${whyAndWhat(err, "pa reindex puts them back, or erases them if the page is saved again already")}`, { cause: err });
+    throw new LibraryError("delete-unfinished", `the page left the list, but its files are still in ${name}${whyAndWhat(err, "pa reindex puts them back, or erases them if the page is saved again already", IF_BACK)}`, { cause: err });
   }
 }
 
@@ -70,7 +72,7 @@ function isListedAgain(run: Index["run"], id: string): boolean {
   try {
     return run((db) => listedDir(db, id)) !== null;
   } catch (err) {
-    throw new LibraryError("delete-unfinished", `the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back${whyAndWhat(err, "run pa reindex, and if the page is in the list again, delete it again")}`, { cause: err });
+    throw new LibraryError("delete-unfinished", `the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back${whyAndWhat(err, "run pa reindex, and if the page is in the list again, delete it again", IF_BACK)}`, { cause: err });
   }
 }
 

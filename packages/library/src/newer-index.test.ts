@@ -41,6 +41,7 @@ vi.mock("node:fs", async (original) => {
 
 const NEWER = `DROP VIEW page_versions; ALTER TABLE pages RENAME COLUMN dir TO folder; ALTER TABLE pages RENAME COLUMN captured_at TO at; ALTER TABLE pages RENAME COLUMN url_key TO address; PRAGMA user_version = ${SCHEMA_VERSION + 1}`;
 const REFUSED = "library.db was made by a newer version of pa: update this one, and start pa serve again if it runs; to stay with this version, move library.db out of the library and run pa reindex";
+const BACK = "; if the page is in the list again after that, delete it again";
 const KELP = ARTICLES[1]!;
 
 let tmp: string;
@@ -169,7 +170,7 @@ describe("what is left to do when a newer version's index cannot take a change",
 
   it("gives the reason for files of a deleted page that are not erased", () => {
     after("pragma", "wal_checkpoint(TRUNCATE)", replaceIndex);
-    expect(() => lib.remove(page.id)).toThrow(failure("delete-unfinished", new RegExp(`^the page left the list, but its files are still in \\.deleting-${page.id}-\\d+: ${REFUSED}$`)));
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-unfinished", new RegExp(`^the page left the list, but its files are still in \\.deleting-${page.id}-\\d+: ${REFUSED}${BACK}$`)));
     expect(leftoversIn(lib)).toHaveLength(1);
   });
 
@@ -177,7 +178,7 @@ describe("what is left to do when a newer version's index cannot take a change",
     after("pragma", "wal_checkpoint(TRUNCATE)", () => leftoversIn(lib).forEach((name) => rmSync(join(lib.root, name), { recursive: true })));
     after("exec", "ROLLBACK", replaceIndex);
     expect(() => lib.remove(page.id)).toThrow(
-      failure("delete-unfinished", new RegExp(`^the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back: ${REFUSED}$`)),
+      failure("delete-unfinished", new RegExp(`^the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back: ${REFUSED}${BACK}$`)),
     );
   });
 

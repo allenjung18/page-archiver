@@ -414,16 +414,16 @@ describe("an error that leaves something to do", () => {
     expect(await res.json()).toEqual({ error: `already in the library as abc123def456; ${CASES["tags-unlisted"].answer}` });
   });
 
-  it.each<[LibraryErrorKind, string]>([
+  it.each<[LibraryErrorKind, string, string?]>([
     ["saved-unlisted", "the page is saved, but not in the list yet"],
     ["tags-unlisted", "the tag change is saved, but not in the list yet"],
     ["delete-undone", "the page was not deleted, but the delete stopped partway"],
-    ["delete-unfinished", "the page left the list, but its files are not erased"],
-  ])("gives the reason, not a reindex that is refused too, when the index is of another version: %s", async (kind, happened) => {
+    ["delete-unfinished", "the page left the list, but its files are not erased", "; if the page is in the list again after that, delete it again"],
+  ])("gives the reason, not a reindex that is refused too, when the index is of another version: %s", async (kind, happened, after = "") => {
     const printed = vi.spyOn(console, "error").mockImplementation(() => {});
     const err = new LibraryError(kind, SECRET, { cause: new IndexVersionError("the index is newer: update pa") });
     const save = vi.spyOn(lib, "save").mockRejectedValue(err);
-    const answer = `${happened}: the index is newer: update pa`;
+    const answer = `${happened}: the index is newer: update pa${after}`;
     const res = await write("POST", "/api/save", { url: "https://new.example/" });
     expect([res.status, await res.json()]).toEqual([500, { error: answer }]);
     expect(printed.mock.calls).toEqual([[inspect(err)]]);

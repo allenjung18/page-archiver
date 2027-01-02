@@ -12,7 +12,7 @@ export class OutdatedIndexError extends IndexVersionError {
   }
 }
 
-export const whyAndWhat = (err: unknown, remedy: string): string => (err instanceof IndexVersionError ? `: ${err.message}` : ` (${firstLine(err)}): ${remedy}`);
+export const whyAndWhat = (err: unknown, remedy: string, after = ""): string => (err instanceof IndexVersionError ? `: ${err.message}${after}` : ` (${firstLine(err)}): ${remedy}`);
 
 const versionOf = (db: Database.Database) => db.pragma("user_version", { simple: true }) as number;
 

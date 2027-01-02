@@ -29,7 +29,7 @@ const BUSY = "the library is busy, as another process is using it: try again in 
 
 const NAMES_FOLDER = "the output of pa serve names the folder";
 const NOT_DELETED = "the page was not deleted";
-const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string; remedy?: string }> = {
+const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string; remedy?: string; after?: string }> = {
   "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet", remedy: "run pa reindex to add it" },
   "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
   "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMES_FOLDER})` },
@@ -43,7 +43,7 @@ const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string; remed
   "delete-elsewhere": { status: 409, answer: `${NOT_DELETED}: its folder is on another disk or in another library; do what the output of pa serve says, then delete the page again` },
   "delete-mislabelled": { status: 409, answer: `${NOT_DELETED}: a folder left by an earlier delete holds a different page than its name says; move it as the output of pa serve says, delete the page again, then run pa reindex` },
   "delete-undone": { status: 500, answer: `${NOT_DELETED}, but the delete stopped partway`, remedy: "run pa reindex to put the page back, then delete it again" },
-  "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased", remedy: "run pa reindex, and if the page is in the list again, delete it again" },
+  "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased", remedy: "run pa reindex, and if the page is in the list again, delete it again", after: "; if the page is in the list again after that, delete it again" },
   "delete-unerased": { status: 500, answer: "the page is deleted, but some of its files are not erased: run pa reindex to erase them" },
 };
 
@@ -151,8 +151,8 @@ function failureAnswer(message: string): string {
 }
 
 function answerTo({ kind, cause }: LibraryError): string {
-  const { answer, remedy } = TO_DO[kind];
-  return remedy ? `${answer}: ${cause instanceof IndexVersionError ? cause.message : remedy}` : answer;
+  const { answer, remedy, after = "" } = TO_DO[kind];
+  return remedy ? `${answer}: ${cause instanceof IndexVersionError ? cause.message + after : remedy}` : answer;
 }
 
 function taggingFailed(cause: unknown): string {
