@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { importHtml, RefusedUrlError, STOPPED } from "@page-archiver/core";
-import { AlreadySavedError, LibraryError, openLibrary, type Library, type LibraryErrorKind, type PageRecord } from "@page-archiver/library";
+import { AlreadySavedError, IndexVersionError, LibraryError, openLibrary, SCHEMA_VERSION, type Library, type LibraryErrorKind, type PageRecord } from "@page-archiver/library";
 import { createApp, segments, UI_CSP, type Hit } from "./api.ts";
 import { startServer, type RunningServer } from "./index.ts";
 
@@ -414,6 +414,24 @@ describe("an error that leaves something to do", () => {
     expect(await res.json()).toEqual({ error: `already in the library as abc123def456; ${CASES["tags-unlisted"].answer}` });
   });
 
+  it.each<[LibraryErrorKind, string]>([
+    ["saved-unlisted", "the page is saved, but not in the list yet"],
+    ["tags-unlisted", "the tag change is saved, but not in the list yet"],
+    ["delete-undone", "the page was not deleted, but the delete stopped partway"],
+    ["delete-unfinished", "the page left the list, but its files are not erased"],
+  ])("gives the reason, not a reindex that is refused too, when the index is of another version: %s", async (kind, happened) => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const err = new LibraryError(kind, SECRET, { cause: new IndexVersionError("the index is newer: update pa") });
+    const save = vi.spyOn(lib, "save").mockRejectedValue(err);
+    const answer = `${happened}: the index is newer: update pa`;
+    const res = await write("POST", "/api/save", { url: "https://new.example/" });
+    expect([res.status, await res.json()]).toEqual([500, { error: answer }]);
+    expect(printed.mock.calls).toEqual([[inspect(err)]]);
+    save.mockRejectedValue(new AlreadySavedError("abc123def456", err));
+    const again = await write("POST", "/api/save", { url: "https://new.example/", tags: ["x"] });
+    expect([again.status, await again.json()]).toEqual([409, { error: `already in the library as abc123def456; ${answer}` }]);
+  });
+
   it.each(["original", "reader"])("answers a page whose folder in the list lies outside the library, and prints the folder: %s", async (view) => {
     const printed = vi.spyOn(console, "error").mockImplementation(() => {});
     const { id } = tides();
@@ -486,6 +504,37 @@ describe("an error that leaves something to do", () => {
 });
 
 const members = () => importHtml(save({ url: "https://members.example/notes", title: "Members' Notes", body: "Only for those signed in.", savedAt: "2026-10-20T07:00:00Z" }), { reader: false });
+
+describe("an index made by a newer version of pa", () => {
+  const REFUSED = "library.db was made by a newer version of pa: update this one, and start pa serve again if it runs; to stay with this version, move library.db out of the library and run pa reindex";
+  const ROUTES: Record<string, (id: string) => Response | Promise<Response>> = {
+    "the list": () => get("/api/pages"),
+    "a search": () => get("/api/search?q=kelp"),
+    "the filters": () => get("/api/facets"),
+    "a page": (id) => get(`/api/pages/${id}`),
+    "an archive": (id) => get(`/archive/${id}/original`),
+    "a tag": (id) => write("POST", `/api/pages/${id}/tags`, { add: ["x"] }),
+    "a delete": (id) => write("DELETE", `/api/pages/${id}`),
+    "a save": () => write("POST", "/api/save", { url: "https://new.example/" }),
+    "a re-capture": (id) => write("POST", `/api/pages/${id}/recapture`),
+  };
+
+  it.each(Object.entries(ROUTES))("is refused with the reason and what to do: %s", async (_, ask) => {
+    const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { id } = tides();
+    lib.db.pragma(`user_version = ${SCHEMA_VERSION + 1}`);
+    const res = await ask(id);
+    expect([res.status, await res.json()]).toEqual([409, { error: REFUSED }]);
+    expect(printed).not.toHaveBeenCalled();
+  });
+
+  it("gives the reason when the tags of a page saved already cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(lib, "save").mockRejectedValue(new AlreadySavedError("abc123def456", new IndexVersionError(REFUSED)));
+    const res = await write("POST", "/api/save", { url: "https://new.example/", tags: ["x"] });
+    expect([res.status, await res.json()]).toEqual([409, { error: `already in the library as abc123def456; tagging it failed: ${REFUSED}` }]);
+  });
+});
 
 describe("a save whose marks cannot be erased", () => {
   it.each([

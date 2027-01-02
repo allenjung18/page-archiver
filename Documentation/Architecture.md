@@ -663,8 +663,8 @@ less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the re
   holds nothing and has `user_version` 0 (`assertOurs`, read in one transaction, on open and
   again inside a rebuild). Another version of `pa` can rebuild the file in place while it is open, so `run` asks the version
   before each use, unless the index is locked then, and what lists, searches or changes pages asks again in the
-  transaction that reads or writes (`reading`, `indexEntry`, `removeIndexed`, `setIndexedTags`). A few small reads
-  rely on the first question alone (Review.md row 103). Rebuilds go upwards only: an index of an earlier version is
+  transaction that reads or writes (`reading`, `indexEntry`, `removeIndexed`, `setIndexedTags`), and so do the smaller reads
+  of a save, a delete, a tag change and a reindex, and the merge that clears removed text (`clear`, `erase.ts`). One read does not (Review.md row 103). Rebuilds go upwards only: an index of an earlier version is
   built anew and the use, or the open, starts again once (`OutdatedIndexError`, `run`, `bringUpToDate`); one that meets
   such an index again after that is refused. One of a later version is refused, on open, while open and by a reindex,
   with what to do in the message. If each built the index as it knows it, two versions
@@ -794,11 +794,12 @@ less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the re
   (`VERSIONS_VIEW`, `versionsOf`, `previousVersion`), so a rebuilt index numbers them the same.
 - **Errors with a next step** (`LibraryError`, `errors.ts`): a save, tag change or delete that
   stopped halfway, or that the library refuses over the state of a folder, and a page opened from a folder that is not one of the library's, mostly throws one with a
-  `kind`; an index that is still busy (`isBusy`) when nothing has been changed gets a 503 that says to try again; any other error, such as a folder it may not write in, gets the fixed 500 (`answerError`). Its
+  `kind`; an index that is still busy (`isBusy`) when nothing has been changed gets a 503 that says to try again; an index of another version of `pa` (`IndexVersionError`) gets a 409 with its own message, which names no folder; any other error, such as a folder it may not write in, gets the fixed 500 (`answerError`). Its
   message is what the command line prints. The server prints the error, folder included, and answers
   with a status and a fixed text for the `kind` (`TO_DO`, `api.ts`): 409 when the library refused and
   changed nothing, 500 when something was left half done. A page saved already stays a 409, with the
-  text for its tags when they could not be changed or listed.
+  text for its tags when they could not be changed or listed. When the index was of another version, the message and the
+  fixed text give that reason in place of the advice to run `pa reindex`, which a newer index refuses too (`whyAndWhat`, `shape.ts`; `answerTo`, `api.ts`).
 - **No library**: `openLibrary` with `mustExist` refuses a folder with no index, no mark and no `meta.json` in a capture folder (`isLibrary`, `layout.ts`) and makes nothing in it; the message names the links in it that cannot be reached, if it has any (`whyNoLibrary`, `left-out.ts`).
 - **Writes** (`openLibrary`, `library.ts`; listing and settling saves in `saves.ts`, deletes in `deletes.ts`, tag changes in `tags.ts`,
   the names of the `.saving-*`, `.tagging-*`, `.deleting-*` and `.deleted-*` files, built and parsed, in `mark-names.ts`,

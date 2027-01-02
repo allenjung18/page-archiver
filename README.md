@@ -464,6 +464,9 @@ Restart `pa serve` after an update, before any other `pa` command: a page saved 
 running the old version may not be found by its text until `pa reindex`. Do not use two versions of
 `pa` on one library: the newer one rebuilds the search index of the older, and the older one
 refuses an index of the newer ("library.db was made by a newer version of pa") until it is updated.
+`pa serve` then answers 409 with that reason and what to do, and the reader shows it. When the index is replaced
+halfway through a save, tag change or delete, the answer (500) says what was done and gives that reason, not the
+advice to run `pa reindex`, which is refused too.
 A version from before this rule does not refuse: it rebuilds the index as it knows it, so stop it
 or update it, then run `pa reindex`. After a restart of `pa serve`, reload a reader tab that was open before it:
 its token is no longer good.

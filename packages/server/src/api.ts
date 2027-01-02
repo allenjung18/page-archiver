@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { pageUrl, printableLines, RefusedUrlError, STOPPED, summarizeWarnings, UnsettledHtmlError } from "@page-archiver/core";
-import { AlreadySavedError, isBusy, LibraryError, QueryError, readCaptureFolder, urlKey, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
+import { AlreadySavedError, IndexVersionError, isBusy, LibraryError, QueryError, readCaptureFolder, urlKey, type Filters, type Library, type LibraryErrorKind, type PageRecord, type SearchHit } from "@page-archiver/library";
 import { archiveResponse, isView, VIEWS } from "./serve-archive.ts";
 
 export const DEFAULT_UI_DIR = fileURLToPath(new URL("../dist/ui/", import.meta.url));
@@ -29,11 +29,11 @@ const BUSY = "the library is busy, as another process is using it: try again in 
 
 const NAMES_FOLDER = "the output of pa serve names the folder";
 const NOT_DELETED = "the page was not deleted";
-const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string }> = {
-  "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet: run pa reindex to add it" },
+const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string; remedy?: string }> = {
+  "saved-unlisted": { status: 500, answer: "the page is saved, but not in the list yet", remedy: "run pa reindex to add it" },
   "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
   "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMES_FOLDER})` },
-  "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
+  "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet", remedy: "run pa reindex to show it" },
   "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
   "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder it cannot read, for you to repair, and drops the page from the list if its folder is gone" },
   "page-misplaced": { status: 409, answer: "the page cannot be opened: the list has the wrong folder for it; run pa reindex, which names a folder it cannot read, for you to repair, then open the page again" },
@@ -42,8 +42,8 @@ const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string }> = {
   "delete-many": { status: 409, answer: `${NOT_DELETED}: more than one folder holds it; move all but one out of the library, then delete the page again (${NAMES_FOLDER}s)` },
   "delete-elsewhere": { status: 409, answer: `${NOT_DELETED}: its folder is on another disk or in another library; do what the output of pa serve says, then delete the page again` },
   "delete-mislabelled": { status: 409, answer: `${NOT_DELETED}: a folder left by an earlier delete holds a different page than its name says; move it as the output of pa serve says, delete the page again, then run pa reindex` },
-  "delete-undone": { status: 500, answer: `${NOT_DELETED}, but the delete stopped partway: run pa reindex to put the page back, then delete it again` },
-  "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased: run pa reindex, and if the page is in the list again, delete it again" },
+  "delete-undone": { status: 500, answer: `${NOT_DELETED}, but the delete stopped partway`, remedy: "run pa reindex to put the page back, then delete it again" },
+  "delete-unfinished": { status: 500, answer: "the page left the list, but its files are not erased", remedy: "run pa reindex, and if the page is in the list again, delete it again" },
   "delete-unerased": { status: 500, answer: "the page is deleted, but some of its files are not erased: run pa reindex to erase them" },
 };
 
@@ -150,8 +150,14 @@ function failureAnswer(message: string): string {
   return notLoaded ? `the page could not be loaded: ${notLoaded}` : `something went wrong in the server: ${SEE_OUTPUT}`;
 }
 
+function answerTo({ kind, cause }: LibraryError): string {
+  const { answer, remedy } = TO_DO[kind];
+  return remedy ? `${answer}: ${cause instanceof IndexVersionError ? cause.message : remedy}` : answer;
+}
+
 function taggingFailed(cause: unknown): string {
-  if (cause instanceof LibraryError) return TO_DO[cause.kind].answer;
+  if (cause instanceof LibraryError) return answerTo(cause);
+  if (cause instanceof IndexVersionError) return `tagging it failed: ${cause.message}`;
   return `tagging it failed: ${isBusy(cause) ? BUSY : SEE_OUTPUT}`;
 }
 
@@ -160,8 +166,9 @@ function answerError(err: Error, c: Context): Response {
   if (err instanceof QueryError || err instanceof RefusedUrlError || err instanceof UnsettledHtmlError) return c.json({ error: err.message }, 400);
   if (err instanceof AlreadySavedError && err.cause === undefined) return c.json({ error: err.message }, 409);
   if (isBusy(err)) return c.json({ error: BUSY }, 503);
+  if (err instanceof IndexVersionError) return c.json({ error: err.message }, 409);
   console.error(printableLines(inspect(err)));
-  if (err instanceof LibraryError) return c.json({ error: TO_DO[err.kind].answer }, TO_DO[err.kind].status);
+  if (err instanceof LibraryError) return c.json({ error: answerTo(err) }, TO_DO[err.kind].status);
   if (err instanceof AlreadySavedError) return c.json({ error: `already in the library as ${err.id}; ${taggingFailed(err.cause)}` }, 409);
   return c.json({ error: failureAnswer(err.message) }, 500);
 }
