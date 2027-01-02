@@ -203,6 +203,15 @@ describe("a delete while another folder cannot be reached", () => {
     expect(isListed()).toBe(true);
   });
 
+  it("is refused when the disk of the page goes away once the page is found", () => {
+    onADisk("2025");
+    renameSync(join(lib.root, page.dir), join(lib.root, "2025/05/moved"));
+    lib.reindex();
+    onReadOf(lib.root, lose);
+    expect(() => lib.remove(page.id)).toThrow(failure("delete-unreadable", "2025 is a link to a folder that is not there, and may hold the page: not deleted"));
+    expect(isListed()).toBe(true);
+  });
+
   it("works for a page in its place while another year may not be read", () => {
     onADisk("2027");
     chmodSync(join(tmp, "disk/2027"), 0o000);

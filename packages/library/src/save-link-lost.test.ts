@@ -1,20 +1,23 @@
-import { chmodSync, mkdirSync, readdirSync, renameSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importHtml, type Archive } from "@page-archiver/core";
 import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { type Library } from "./library.ts";
+import { type PageRecord } from "./search.ts";
 
 const GONE = "is a link to a folder that is not there; connect its disk, or repair or remove the link";
 const CLOSED = "cannot be read (EACCES: permission denied); put that right";
 
 let tmp: string;
 let lib: Library;
+let page: PageRecord;
 let closed: string[];
 
 beforeEach(async () => {
   closed = [];
   ({ tmp, lib } = await seededLibrary());
+  page = lib.get(lib.search("zanzibarite")[0]!.id);
 });
 
 afterEach(() => {
@@ -30,7 +33,8 @@ const isListed = (id: string) => lib.list({ allVersions: true }).some((p) => p.i
 
 function link(dir: string): void {
   mkdirSync(join(tmp, "disk"));
-  mkdirSync(join(tmp, "disk/linked"));
+  if (existsSync(join(lib.root, dir))) renameSync(join(lib.root, dir), join(tmp, "disk/linked"));
+  else mkdirSync(join(tmp, "disk/linked"));
   symlinkSync(join(tmp, "disk/linked"), join(lib.root, dir));
 }
 
@@ -89,6 +93,35 @@ describe("a new save in a year on another disk", () => {
     link("2027");
     before();
     await expect(lib.add(newPage())).rejects.toThrow(`not saved: 2027 ${why}, then save the page again`);
+    expect(marks()).toEqual([]);
+  });
+});
+
+describe("a page whose folder cannot be moved or reached", () => {
+  const leaveADelete = () => {
+    const name = `.deleted-${page.id}-99999`;
+    mkdirSync(join(lib.root, name));
+    writeFileSync(join(lib.root, name, "archive.html"), "left");
+    return name;
+  };
+
+  it("stays in the list while its link leads nowhere and an earlier delete of it is settled", async () => {
+    const name = leaveADelete();
+    link("2026");
+    lose();
+    await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Of 2027.</p>", savedAt: "2027-05-01T08:30:00Z" }));
+    expect(isListed(page.id)).toBe(true);
+    expect(marks()).toEqual([name]);
+    find();
+    expect(lib.reindex()).toEqual({ indexed: 4, skipped: [] });
+    expect(marks()).toEqual([]);
+  });
+
+  it("leaves the list when its folder is gone and an earlier delete of it is settled", async () => {
+    leaveADelete();
+    renameSync(join(lib.root, page.dir), join(tmp, "out"));
+    await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Of 2027.</p>", savedAt: "2027-05-01T08:30:00Z" }));
+    expect(isListed(page.id)).toBe(false);
     expect(marks()).toEqual([]);
   });
 });

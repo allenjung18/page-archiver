@@ -370,7 +370,7 @@ describe("remove", () => {
   });
 
   it.each([
-    ["moved", 0o555, /^EACCES(?!.*still in)/],
+    ["moved", 0o555, /^2026\/05\/kelp-in-winter-\w+ cannot be moved \(EACCES: permission denied\): not deleted; put that right, then delete the page again$/],
     ["looked into", 0o444, /^2026\/05\/kelp-in-winter-\w+ cannot be read \(EACCES: permission denied\), and may hold the page: not deleted; put that right/],
   ])("fails and keeps the page listed when its folder cannot be %s", (_, mode, said) => {
     const page = lib.search("zanzibarite")[0]!;

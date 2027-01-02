@@ -110,13 +110,17 @@ function isInAnotherLibrary(root: string, dir: string): boolean {
 }
 
 export function moveAside(root: string, dir: string, trash: string): void {
-  if (isCaptureDir(dir) && isInAnotherLibrary(root, dir)) {
-    throw new LibraryError("delete-elsewhere", `${dir} is in another library, through a link: not deleted; delete the page there, or remove the link, ${DELETE_AGAIN}`);
-  }
   try {
+    if (isCaptureDir(dir) && isInAnotherLibrary(root, dir)) {
+      throw new LibraryError("delete-elsewhere", `${dir} is in another library, through a link: not deleted; delete the page there, or remove the link, ${DELETE_AGAIN}`);
+    }
     renameSync(join(root, dir), join(root, trash));
   } catch (err) {
-    if (!isAcrossDisks(err)) throw err;
+    if (err instanceof LibraryError) throw err;
+    if (!isAcrossDisks(err)) {
+      refuseIfUnreached(root, dir);
+      throw new LibraryError("delete-unreadable", `${dir} cannot be moved (${causeOf(err)}): not deleted; put that right, ${DELETE_AGAIN}`, { cause: err });
+    }
     throw new LibraryError("delete-elsewhere", `${dir} is on another disk than the library: not deleted; ${MOVE_OUT}, ${DELETE_AGAIN}`, { cause: err });
   }
 }

@@ -8,7 +8,7 @@ import { causeOf, DELETE_AGAIN, firstLine, isBusy, LibraryError, MOVE_OUT, readT
 import { isIndexFault } from "./index-file.ts";
 import { captureFolder, isCaptureDir, listCaptureFolders, readCaptureFolder, readListableMeta, readMeta, type Skipped } from "./layout.ts";
 import { unreachedFolders } from "./left-out.ts";
-import { moveAside, moveBack, refuseIfAnyUnreached, refuseIfUnreached, whileLooking } from "./linked-folders.ts";
+import { isReached, moveAside, moveBack, refuseIfAnyUnreached, refuseIfUnreached, whileLooking } from "./linked-folders.ts";
 import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
@@ -178,19 +178,21 @@ function putBack(db: Database.Database, root: string, name: string, id: string):
 
 function unlistMissing(db: Database.Database, root: string, id: string): void {
   const dir = listedDir(db, id);
-  if (dir && !existsSync(join(root, dir))) removeIndexed(db, id);
+  if (dir && !isReached(root, dir, `, ${REINDEX_AGAIN}`)) removeIndexed(db, id);
 }
 
 export function settleDeletes(db: Database.Database, root: string): Skipped[] {
   if (![...listMarked(root, "deleting"), ...listMarked(root, "deleted")].length) return [];
   const failed: Skipped[] = [];
-  const attempt = (name: string, run: () => void) => {
+  const attempt = (name: string, run: () => void): boolean => {
     const locked = db.inTransaction;
     try {
       run();
+      return true;
     } catch (err) {
       if (isIndexFault(err) || (locked && !db.inTransaction)) throw err;
       failed.push({ dir: name, reason: `a delete that did not finish: ${firstLine(err)}` });
+      return false;
     }
   };
   const list = db.transaction(() => {
@@ -198,9 +200,7 @@ export function settleDeletes(db: Database.Database, root: string): Skipped[] {
   });
   const move = db.transaction(() => {
     for (const { name, id } of listMarked(root, "deleting")) attempt(name, () => putBack(db, root, name, id));
-    const deleted = listMarked(root, "deleted");
-    for (const { id } of deleted) unlistMissing(db, root, id);
-    return deleted;
+    return listMarked(root, "deleted").filter(({ name, id }) => attempt(name, () => unlistMissing(db, root, id)));
   });
   list.immediate();
   for (const { name } of move.immediate()) attempt(name, () => eraseMarked(root, name));

@@ -839,7 +839,7 @@ less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the re
   index names or of one named after the id cannot be read, or if more than one folder holds it, the
   delete is refused; if none holds it and all can be read, only the rows go, unless a year, month or page folder cannot be reached, as a link that leads to no folder or one that may not be read (`refuseIfAnyUnreached`,
   `linked-folders.ts`, with the walk a rebuild uses, `unreachedFolders`): the page may be on a disk that is away. The links are looked at before the search and again after it, and one that led nowhere either time refuses the delete, as its disk can come back or go while the folders are read. If that is so on the way to the folder the index names, the delete is refused before any other folder is looked for (`refuseIfUnreached`), as a copy found elsewhere would not be all of the page. A page behind a linked year or month folder is deleted where it is, and the link stays, but a delete is
-  refused when the link leads into another library, one with its own index (each link on the way is looked at, `isInAnotherLibrary`), or to another disk, where the folder cannot be renamed into this library (`moveAside`). It is refused too if a
+  refused when the link leads into another library, one with its own index (each link on the way is looked at, `isInAnotherLibrary`), or to another disk, where the folder cannot be renamed into this library (`moveAside`), and when the rename fails for another reason, as in a month folder that may not be written to. It is refused too if a
   `.deleting-*` folder named after the page has a `meta.json` that names another page or cannot be
   read, or if one named after another page holds this one. Each of these refusals says what to do next: repair a
   folder that cannot be read or move it out of the library, leave one of several folders that hold the page, or move a
@@ -859,7 +859,7 @@ less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the re
   one, after its folder was put back and listed there. What a killed delete left is settled by the
   next open (unless another process is using the index), by an open library that opens the index
   again, before each save or import, or by reindex: `.deleted-*` is erased, once the row of its page is gone
-  if that page has no folder; `.deleting-*` is indexed if the index has lost it and then, once that is
+  if that page has no folder (both stay while that folder is behind a link that leads nowhere or may not be read); `.deleting-*` is indexed if the index has lost it and then, once that is
   committed, put back, or erased if the same page (URL, and `sha256` or `sourceSha256`) was saved again meanwhile and the kept copy holds all its files, as above. The erased page leaves the index first, if that still has it, as when the process was killed before the commit; then the kept copy takes the tags it lacks (`passTagsOn`, with a `.tagging-` file as for `tag`), and only then is the old folder erased. When the tags cannot be written, the old folder is kept, and the reason names both folders, the cause and what to do (`yieldTo`): put the cause right, or move the old folder out of the library if its tags can go, then reindex. One that cannot be put back,
   or whose `meta.json` can be read and names another page, is kept and each reindex reports it, until
   the cause is fixed.
