@@ -9,6 +9,7 @@ import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
 import { markTold, tellLeftOut, UNREACHED, whyNoLibrary } from "./left-out.ts";
+import { whyUnreached } from "./linked-folders.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
 import { endSave, listSaved, settleSaves } from "./saves.ts";
@@ -141,6 +142,33 @@ function readSource(file: string): { html: string; savedAt: Date; source: string
   return { html: bytes.toString("utf8"), savedAt: statSync(file).mtime, source: basename(file), sourceSha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
+function undoWrite(root: string, dir: string, mark: string, isOurs: boolean, err: unknown): unknown {
+  const unsaved = () => {
+    const away = whyUnreached(root, dir);
+    return away && `not saved: ${away}, then save the page again`;
+  };
+  try {
+    if (isOurs) eraseMarked(root, dir);
+  } catch (left) {
+    return new LibraryError("save-unerased", `${unsaved() ?? firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
+  } finally {
+    eraseMarkQuietly(root, mark);
+  }
+  const why = unsaved();
+  if (!why) return err;
+  return isOurs ? new LibraryError("save-unerased", `${why}; ${dir} may still hold part of it`, { cause: err }) : new Error(why, { cause: err });
+}
+
+function whyUnlisted(root: string, dir: string, mark: string, err: unknown): LibraryError {
+  const isCopy = err instanceof LibraryError && err.kind === "save-gone";
+  const away = isCopy ? null : whyUnreached(root, dir);
+  if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}, then run pa reindex, which adds it`, { cause: err });
+  if (existsSync(join(root, dir))) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
+  eraseMarkQuietly(root, mark);
+  if (isCopy) return err;
+  return new LibraryError("save-gone", `not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
+}
+
 export function openLibrary(root: string, options: LibraryOptions = {}): Library {
   if (options.mustExist && !isLibrary(root)) throw new Error(whyNoLibrary(root));
   mkdirSync(root, { recursive: true });
@@ -204,14 +232,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
       ours = true;
       archive.files = await writeCapture(abs, archive);
     } catch (err) {
-      try {
-        if (ours) eraseMarked(root, dir);
-      } catch (left) {
-        throw new LibraryError("save-unerased", `${firstLine(err)}; ${dir} still holds part of the page: ${firstLine(left)}`, { cause: err });
-      } finally {
-        eraseMarkQuietly(root, mark);
-      }
-      throw err;
+      throw undoWrite(root, dir, mark, ours, err);
     }
     archive.file = archive.files.archive;
     const own = carried ? carried.own : archive.meta.tags;
@@ -222,11 +243,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
         return found.twin === null ? found.page : refusal(found.twin, found.tagged ? [] : own);
       });
     } catch (err) {
-      if (!existsSync(abs)) {
-        eraseMarkQuietly(root, mark);
-        throw new LibraryError("save-gone", `not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
-      }
-      throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
+      throw whyUnlisted(root, dir, mark, err);
     }
     try {
       endSave(index.db, root, dir, mark);

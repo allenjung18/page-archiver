@@ -4,7 +4,7 @@ import { META_FILE, normalizeTags, serializeMeta, type PageMeta } from "@page-ar
 import type Database from "better-sqlite3";
 import { indexEntry, removeIndexed, setIndexedTags } from "./db.ts";
 import { listedTwin, refuseIfAnother } from "./deletes.ts";
-import { causeOf, firstLine, isBusy, readToSettle, REINDEX_AGAIN } from "./errors.ts";
+import { causeOf, firstLine, isBusy, LibraryError, readToSettle, REINDEX_AGAIN } from "./errors.ts";
 import { isIndexFault } from "./index-file.ts";
 import { pathIn, readCaptureFolder, readListableMeta, readMeta, withMeta, type Skipped } from "./layout.ts";
 import { mayBeAway } from "./left-out.ts";
@@ -129,6 +129,14 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
   };
 }
 
+function returnCopy(root: string, dropped: string, dir: string, err: unknown): void {
+  try {
+    moveBack(root, dropped, dir, `, ${REINDEX_AGAIN}`);
+  } catch (left) {
+    throw new LibraryError("save-gone", `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${firstLine(left)}. The next command erases the copy, ${dropped}`, { cause: left });
+  }
+}
+
 type Listing = { twin: string; tagged: boolean } | { twin: null; page: PageRecord };
 
 export function listSaved(db: Database.Database, root: string, dir: string, meta: PageMeta, mark: string, saver: Saver): Listing {
@@ -177,7 +185,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
         isKept = true;
         return list.immediate();
       }
-      if (existsSync(join(root, dropped))) moveBack(root, dropped, dir, `, ${REINDEX_AGAIN}`);
+      if (existsSync(join(root, dropped))) returnCopy(root, dropped, dir, err);
       if (saver !== "here" || !passedOn || isBusy(err)) throw err;
       untaggable = true;
       return null;

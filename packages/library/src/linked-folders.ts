@@ -57,9 +57,14 @@ export function refuseIfAnyUnreached(root: string, before: readonly string[]): v
   if (dir !== undefined) throw mayHold(barrierAt(root, dir));
 }
 
-function waitForFolder(root: string, path: string, next: string): void {
+export function whyUnreached(root: string, path: string): string | null {
   const barrier = barrierTo(root, path);
-  if (barrier) throw new Error(`${barrier.why}; ${barrier.remedy}${next}`);
+  return barrier && `${barrier.why}; ${barrier.remedy}`;
+}
+
+function waitForFolder(root: string, path: string, next: string): void {
+  const why = whyUnreached(root, path);
+  if (why) throw new Error(`${why}${next}`);
 }
 
 export function isReached(root: string, path: string, next: string): boolean {

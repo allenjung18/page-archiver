@@ -361,7 +361,12 @@ describe("a move that is undone while the disk of the year goes away", () => {
       lose();
       throw new Error("no room");
     };
-    await expect(lib.add(importHtml(save(ARTICLES[1]!), {}))).rejects.toThrow(`${GONE}, then run pa reindex again`);
+    await expect(lib.add(importHtml(save(ARTICLES[1]!), {}))).rejects.toThrow(
+      failure("save-gone", new RegExp(`^no room; 2026/05/\\S+ is a copy of a page that is in the library already, and is not back in its place: ${GONE}, then run pa reindex again\\. The next command erases the copy, \\.deleted-`)),
+    );
+    expect(readdirSync(lib.root).filter((n) => n.startsWith("."))).toEqual([expect.stringMatching(/^\.deleted-/)]);
+    openLibrary(lib.root).close();
+    expect(readdirSync(lib.root).filter((n) => n.startsWith("."))).toEqual([]);
     find();
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
     expect(existsSync(lib.pathOf(page))).toBe(true);

@@ -271,6 +271,10 @@ A page saved again unchanged is not saved twice, unless the copy already saved i
 one is kept as well. When that is found only after the new copy is written, and the folder of the new
 copy is on another disk than the library, the copy stays as a version of its own, and the page that was there gets its new tags too.
 
+A new page whose year or month is on a disk that is away is not saved, and the message names the link and what to do. If the
+disk goes away once the page is written and before it is listed, the page is kept: connect the disk and run `pa reindex` to
+list it.
+
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by
 the next command that opens it while nothing else uses it, or by the next delete. While that cannot be done
