@@ -162,13 +162,12 @@ function onExec(part: string, during: (run: () => void) => void): void {
   });
 }
 
-it.each(["'optimize'", "VACUUM"])("what another program deletes right after the %s of a clearing is cleared by the next open", (step) => {
+it.each(["before", "after"])("what another program deletes right %s the VACUUM of a clearing is cleared by the next open", (when) => {
   stopErasing(connect());
-  let deleted = false;
-  onExec(step, (run) => {
-    run();
-    if (!deleted) deleteWithoutErasing(others[0]!);
-    deleted = true;
+  onExec("VACUUM", (run) => {
+    if (when === "after") run();
+    deleteWithoutErasing(others[0]!);
+    if (when === "before") run();
   });
   lib = reopened(lib);
   vi.restoreAllMocks();

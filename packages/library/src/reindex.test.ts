@@ -444,9 +444,15 @@ describe("folders left out when an open builds the index", () => {
     spoil("zanzibarite");
     const later = lib.pathOf(lib.search("ledger")[0]!, META_FILE);
     const original = Database.prototype[method] as (sql: string) => never;
+    const pragma = Database.prototype.pragma;
+    let isDue = false;
     let built = false;
     vi.spyOn(Database.prototype, method).mockImplementation(function (this: Database.Database, sql: string) {
-      if (sql === step && !built) {
+      isDue ||= sql === step;
+      return original.call(this, sql);
+    });
+    vi.spyOn(Database.prototype, "pragma").mockImplementation(function (this: Database.Database, sql, options) {
+      if (isDue && !built && !this.inTransaction) {
         built = true;
         writeFileSync(later, "{");
         const other = new Database(join(lib.root, DB_FILE));
@@ -454,7 +460,7 @@ describe("folders left out when an open builds the index", () => {
         other.close();
         openIndex(lib.root).close();
       }
-      return original.call(this, sql);
+      return pragma.call(this, sql, options);
     });
     expect(lib.reindex().skipped.map(({ dir }) => dir)).toEqual([expect.stringContaining("kelp")]);
     expect(built).toBe(true);

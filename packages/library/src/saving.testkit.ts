@@ -76,8 +76,14 @@ export async function saveCutOffIn(lib: Library, root: string, tags: string[] = 
 
 export const whenLookingForACopyIn = (lib: Library, use: () => void) => {
   const prepare = lib.db.prepare.bind(lib.db);
+  const transaction = lib.db.transaction.bind(lib.db);
+  let isPartOfAChange = false;
+  vi.spyOn(lib.db, "transaction").mockImplementation((fn) => {
+    isPartOfAChange = lib.db.inTransaction;
+    return transaction(fn);
+  });
   vi.spyOn(lib.db, "prepare").mockImplementation((sql: string) => {
-    if (lib.db.inTransaction && sql.includes("sha256 = ?")) use();
+    if (isPartOfAChange && sql.includes("sha256 = ?")) use();
     return prepare(sql) as never;
   });
 };
