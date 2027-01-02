@@ -647,7 +647,8 @@ less a login in an address inside it (`listedUrl`, `nested-login.ts`), in the re
   A stored title that is an address with such a login is listed and searched without it (`hasUrlAsTitle`, `readCaptureFolder`), unless the HTML `<title>` or a title `<meta>` of `archive.html` says the same (`namesPage`, `text.ts`): then the page wrote it. The folder keeps its name. When `meta.json` is read a second time before its page is listed, this is looked at again, as the title may have been changed (`withMeta`, `layout.ts`).
   An `@` after a site and a blank or a slash (`https://site.example by: @name`), after the quote that ends an address, or in the next field of a query, is no login; `first.last:12+34@` can be read both ways, and is taken for one.
   So can a site, a `+` or an encoded slash, and a later `:` before the `@` (`https://site.example+at+10:30+@name`). An address with ten or more logins one behind the other is listed as its site alone.
-  `http` or `https` and a colon start a next address only before a slash, or after a blank, an opening bracket or a mark that parts a text (`NEXT_ADDRESS`); anywhere else they are part of a login (`secretHTTPS%3A123`).
+  `http` or `https` and a colon start a next address only before a slash, or after a blank, a `(` or a mark that parts a text (`NEXT_ADDRESS`); anywhere else they are part of a login (`secretHTTPS%3A123`).
+  A user name can begin with `)`, so a text such as `(https:) by @name` is cut as well, and listed as `(https:name`.
 - **Index** (opened in `db.ts`; the file found, judged and set aside in `index-file.ts`; the schema
   and row writes in `schema.ts`; its version in `shape.ts`; the rebuild in `rebuild.ts`): `library.db` (`DB_FILE`), a pages table and an FTS5 table (`TEXT_INDEX`) over
   title, byline, site and text, and a second one (`UNSPACED_INDEX`) for text without spaces. It is never the record: `rebuildIndex` (`pa reindex`)

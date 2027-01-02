@@ -57,6 +57,10 @@ describe("a login inside another address", () => {
     expect(listedUrl(`${OLD}https://first.last:${password}@blog.example/`)).toBe(`${OLD}https://blog.example/`);
   });
 
+  it.each([")", "%29"])("is taken out when it begins with %s, right after https:", (sign) => {
+    expect(listedUrl(`${OLD}?u=https://b.example&q=(https:${sign}reader:s3cret@c.example`)).toBe(`${OLD}?u=https://b.example&q=(https:c.example`);
+  });
+
   it.each([
     "https://site.example/@name/post",
     "https://site.example/@name/\tpost",
