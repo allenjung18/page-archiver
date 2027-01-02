@@ -131,9 +131,10 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
 
 function returnCopy(root: string, dropped: string, dir: string, err: unknown): void {
   try {
-    moveBack(root, dropped, dir, `, ${REINDEX_AGAIN}`);
+    moveBack(root, dropped, dir);
   } catch (left) {
-    throw new LibraryError("save-gone", `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${firstLine(left)}. The next command erases the copy, ${dropped}`, { cause: left });
+    const [why] = firstLine(left).split("; ");
+    throw new LibraryError("save-gone", `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${why}. There is nothing to put right: the next command erases the copy, ${dropped}`, { cause: left });
   }
 }
 

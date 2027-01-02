@@ -273,7 +273,7 @@ copy is on another disk than the library, the copy stays as a version of its own
 
 A new page whose year or month is on a disk that is away is not saved, and the message names the link and what to do. If the
 disk goes away once the page is written and before it is listed, the page is kept: connect the disk and run `pa reindex` to
-list it.
+list it. If the library already had that page, the new copy is erased then, and the page that was there stays.
 
 What a delete, a tag change or a save takes out of the index is also overwritten in `library.db`, by the
 time the command ends or `pa serve` answers. An index made by an earlier version is cleaned once, by

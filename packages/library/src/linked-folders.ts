@@ -11,6 +11,7 @@ const GONE = ["ENOENT", "ENOTDIR", "ELOOP"];
 interface Barrier {
   why: string;
   remedy: string;
+  toKeep?: string;
 }
 
 const codeOf = (err: unknown) => (err as NodeJS.ErrnoException).code ?? "";
@@ -23,7 +24,7 @@ function barrierAt(root: string, dir: string): Barrier {
   } catch (err) {
     if (!GONE.includes(codeOf(err))) return unreadable(dir, err);
   }
-  return { why: `${dir} is a link to a folder that is not there`, remedy: "connect its disk, or repair or remove the link" };
+  return { why: `${dir} is a link to a folder that is not there`, remedy: "connect its disk, or repair or remove the link", toKeep: "connect its disk or repair the link" };
 }
 
 function barrierTo(root: string, path: string): Barrier | null {
@@ -60,6 +61,12 @@ export function refuseIfAnyUnreached(root: string, before: readonly string[]): v
 export function whyUnreached(root: string, path: string): string | null {
   const barrier = barrierTo(root, path);
   return barrier && `${barrier.why}; ${barrier.remedy}`;
+}
+
+export function whyAway(root: string, path: string): string | null {
+  if (!existsSync(root)) return `${root} is not there; connect its disk`;
+  const barrier = barrierTo(root, path);
+  return barrier && `${barrier.why}; ${barrier.toKeep ?? barrier.remedy}`;
 }
 
 function waitForFolder(root: string, path: string, next: string): void {
@@ -119,7 +126,7 @@ export function moveAside(root: string, dir: string, trash: string): void {
     if (err instanceof LibraryError) throw err;
     if (!isAcrossDisks(err)) {
       refuseIfUnreached(root, dir);
-      throw new LibraryError("delete-unreadable", `${dir} cannot be moved (${causeOf(err)}): not deleted; put that right, ${DELETE_AGAIN}`, { cause: err });
+      throw new Error(`${dir} cannot be moved to the top folder of the library (${causeOf(err)}): not deleted; put that right, ${DELETE_AGAIN}`, { cause: err });
     }
     throw new LibraryError("delete-elsewhere", `${dir} is on another disk than the library: not deleted; ${MOVE_OUT}, ${DELETE_AGAIN}`, { cause: err });
   }

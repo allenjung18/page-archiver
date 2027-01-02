@@ -3,10 +3,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importHtml, type Archive } from "@page-archiver/core";
 import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
-import { type Library } from "./library.ts";
+import { openLibrary, type Library } from "./library.ts";
 import { type PageRecord } from "./search.ts";
 
 const GONE = "is a link to a folder that is not there; connect its disk, or repair or remove the link";
+const RECONNECT = "is a link to a folder that is not there; connect its disk or repair the link, then run pa reindex, which adds it unless the page is in the library already";
 const CLOSED = "cannot be read (EACCES: permission denied); put that right";
 
 let tmp: string;
@@ -68,7 +69,7 @@ describe("a new save in a year on another disk", () => {
     link("2027");
     const archive = newPage();
     const { id } = archive.meta;
-    await expect(lib.add(onceWritten(archive, lose))).rejects.toThrow(failure("saved-unlisted", `, but not indexed: 2027 ${GONE}, then run pa reindex, which adds it`));
+    await expect(lib.add(onceWritten(archive, lose))).rejects.toThrow(failure("saved-unlisted", `, but not indexed: 2027 ${RECONNECT}`));
     expect(marks()).toEqual([`.saving-${id}-${process.pid}`]);
     expect(isListed(id)).toBe(false);
     find();
@@ -77,8 +78,28 @@ describe("a new save in a year on another disk", () => {
     expect(marks()).toEqual([]);
   });
 
+  it("is kept and listed after when the folder of the library goes away before it is listed", async () => {
+    const archive = newPage();
+    const away = join(tmp, "away");
+    await expect(lib.add(onceWritten(archive, () => renameSync(lib.root, away)))).rejects.toThrow(failure("saved-unlisted", `, but not indexed: ${lib.root} is not there; connect its disk, then run pa reindex`));
+    renameSync(away, lib.root);
+    expect(lib.reindex()).toEqual({ indexed: 4, skipped: [] });
+    expect(isListed(archive.meta.id)).toBe(true);
+  });
+
+  it("is not said to be waiting when another process settled it before the disk went away", async () => {
+    link("2027");
+    const settle = () => {
+      const other = openLibrary(lib.root);
+      other.reindex();
+      other.close();
+      lose();
+    };
+    await expect(lib.add(onceWritten(newPage(), settle))).rejects.toThrow(failure("save-gone", "was settled by another process, which listed the page, deleted it, or found it in the library already; 2027 is a link"));
+  });
+
   it.each<[string, () => void, string]>([
-    ["goes away", lose, `${GONE}, then save the page again; 2027/05/\\S+ may still hold part of it$`],
+    ["goes away", lose, `${GONE}, then save the page again; 2027/05/\\S+ may still hold part of it, to be deleted once it can be reached$`],
     ["may not be read any more", () => forbid(join(tmp, "disk"), 0o000), "cannot be read \\(EACCES: permission denied\\); put that right, then save the page again; 2027/05/\\S+ still holds part of the page: EACCES"],
   ])("is not saved when the disk %s while it is written, and says where part of it can be", async (_, during, why) => {
     link("2027");
@@ -97,7 +118,7 @@ describe("a new save in a year on another disk", () => {
   });
 });
 
-describe("a page whose folder cannot be moved or reached", () => {
+describe("an earlier delete of a page that is still listed", () => {
   const leaveADelete = () => {
     const name = `.deleted-${page.id}-99999`;
     mkdirSync(join(lib.root, name));
@@ -105,7 +126,7 @@ describe("a page whose folder cannot be moved or reached", () => {
     return name;
   };
 
-  it("stays in the list while its link leads nowhere and an earlier delete of it is settled", async () => {
+  it("leaves the page in the list while its link leads nowhere", async () => {
     const name = leaveADelete();
     link("2026");
     lose();
@@ -117,7 +138,7 @@ describe("a page whose folder cannot be moved or reached", () => {
     expect(marks()).toEqual([]);
   });
 
-  it("leaves the list when its folder is gone and an earlier delete of it is settled", async () => {
+  it("takes the page out of the list when its folder is gone", async () => {
     leaveADelete();
     renameSync(join(lib.root, page.dir), join(tmp, "out"));
     await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Of 2027.</p>", savedAt: "2027-05-01T08:30:00Z" }));
