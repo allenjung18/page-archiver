@@ -35,6 +35,7 @@ const TO_DO: Record<LibraryErrorKind, { status: 409 | 500; answer: string; remed
   "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMES_FOLDER})` },
   "save-unreached": { status: 409, answer: "the page was not saved: the folder for it cannot be reached; connect its disk, or put right what the output of pa serve says, then save the page again" },
   "save-untagged": { status: 409, answer: "the page was not saved, as it is in the library already, and its tags were not added to the page there: do what the output of pa serve says, then add them to that page" },
+  "save-tags-unlisted": { status: 409, answer: "the page was not saved, as it is in the library already; its tags are saved there, but not in the list yet", remedy: "run pa reindex to show them" },
   "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet", remedy: "run pa reindex to show it" },
   "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
   "tag-unreadable": { status: 409, answer: "the page was not tagged: its folder is gone or cannot be read; run pa reindex, which names a folder it cannot read, for you to repair, and drops the page from the list if its folder is gone" },

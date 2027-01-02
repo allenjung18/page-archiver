@@ -12,6 +12,7 @@ export type LibraryErrorKind =
   | "save-unerased"
   | "save-unreached"
   | "save-untagged"
+  | "save-tags-unlisted"
   | "tags-unlisted"
   | "tag-refused"
   | "tag-unreadable"
@@ -50,7 +51,7 @@ export function withTagsOf(copy: CopyLeftError, { cause }: AlreadySavedError): L
   if (cause === undefined) return copy;
   const isSaved = cause instanceof LibraryError && cause.kind === "tags-unlisted";
   const note = isSaved ? firstLine(cause) : `its tags were not added to page ${copy.twin} (${firstLine(cause)}): once that is put right, add them there`;
-  return new LibraryError(isSaved ? "save-gone" : "save-untagged", `${copy.message}; ${note}`, { cause: copy });
+  return new LibraryError(isSaved ? "save-tags-unlisted" : "save-untagged", `${copy.message}; ${note}`, { cause: copy });
 }
 
 const tagsNote = (untagged: unknown): string => (untagged instanceof LibraryError && untagged.kind === "tags-unlisted" ? "" : "tagging it failed: ") + firstLine(untagged);

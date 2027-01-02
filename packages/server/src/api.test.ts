@@ -382,6 +382,7 @@ describe("an error that leaves something to do", () => {
     "save-gone": { status: 409, answer: "the page was not saved: its folder was removed during the save, as another process deleted it or the page is in the library already; if it is not in the list, save it again" },
     "save-unerased": { status: 500, answer: `the page was not saved, and part of it is left in the library: move that folder out of the library, then save the page again (${NAMED})` },
     "save-unreached": { status: 409, answer: "the page was not saved: the folder for it cannot be reached; connect its disk, or put right what the output of pa serve says, then save the page again" },
+    "save-tags-unlisted": { status: 409, answer: "the page was not saved, as it is in the library already; its tags are saved there, but not in the list yet: run pa reindex to show them" },
     "save-untagged": { status: 409, answer: "the page was not saved, as it is in the library already, and its tags were not added to the page there: do what the output of pa serve says, then add them to that page" },
     "tags-unlisted": { status: 500, answer: "the tag change is saved, but not in the list yet: run pa reindex to show it" },
     "tag-refused": { status: 409, answer: "the page was not tagged: the list has the wrong folder for it; run pa reindex, then tag the page again" },
