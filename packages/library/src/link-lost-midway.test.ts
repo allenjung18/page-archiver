@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { removeIndexed } from "./db.ts";
-import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
+import { ARTICLES, failure, newPage, onceWritten, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { type Library } from "./library.ts";
 import { settleSaves } from "./saves.ts";
 import { unlistIn, whenLookingForACopyIn } from "./saving.testkit.ts";
@@ -98,6 +98,28 @@ describe("a save that was cut off, while the disk of its year goes away", () => 
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
     expect(lib.get(page.id).tags).toEqual(expect.arrayContaining(own));
     expect(marks()).toEqual([]);
+  });
+});
+
+describe("a new save whose disk goes away once it is written", () => {
+  const findAndLose = (id: string) => () => {
+    find();
+    onLookAt(id, lose);
+  };
+
+  it.each<[string, (id: string) => void]>([
+    ["comes back while its link is looked at", () => onLookAt(lib.root, find)],
+    ["comes back and goes away again", (id) => onLookAt(id, findAndLose(id))],
+  ])("keeps its mark when the disk %s", async (_, next) => {
+    onADisk("2027");
+    const archive = newPage();
+    const { id } = archive.meta;
+    const leave = () => {
+      lose();
+      next(id);
+    };
+    await expect(lib.add(onceWritten(archive, leave))).rejects.toThrow(failure("saved-unlisted", "): pa reindex adds it"));
+    expect(marks()).toEqual([`.saving-${id}-${process.pid}`]);
   });
 });
 

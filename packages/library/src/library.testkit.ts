@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, vi } from "vitest";
-import { META_FILE, type PageMeta } from "@page-archiver/core";
+import { importHtml, META_FILE, type Archive, type PageMeta } from "@page-archiver/core";
 import Database from "better-sqlite3";
 import { DB_FILE } from "./layout.ts";
 import { openLibrary, type Library, type LibraryErrorKind } from "./library.ts";
@@ -69,5 +69,18 @@ export function whenTheFoldersAreRead(run: () => void): void {
   vi.spyOn(Database.prototype, "exec").mockImplementation(function (this: Database.Database, sql: string) {
     if (sql === "ATTACH '' AS beside") run();
     return exec.call(this, sql);
+  });
+}
+
+export const newPage = () => importHtml(save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2027-05-01T08:30:00Z" }), { tags: ["own"] });
+
+export function onceWritten(archive: Archive, run: () => void): Archive {
+  let { files } = archive;
+  return Object.defineProperty(archive, "files", {
+    get: () => files,
+    set(written: Archive["files"]) {
+      files = written;
+      run();
+    },
   });
 }

@@ -161,13 +161,13 @@ function undoWrite(root: string, dir: string, mark: string, isOurs: boolean, err
 
 function whyUnlisted(root: string, dir: string, mark: string, err: unknown): LibraryError {
   const isCopy = err instanceof LibraryError && err.kind === "save-gone";
-  const isThere = () => existsSync(join(root, dir));
-  const away = isCopy || isThere() ? null : whyAway(root, dir);
+  const isThere = existsSync(join(root, dir));
+  const away = isCopy ? null : whyAway(root, dir);
   if (away && existsSync(root) && !existsSync(join(root, mark))) {
     return new LibraryError("save-gone", `${dir} was settled by another process, which listed the page, deleted it, or found it in the library already; ${away}, then look in the list`, { cause: err });
   }
   if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}, then run pa reindex, which adds it unless the page is in the library already`, { cause: err });
-  if (isThere()) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
+  if (isThere || existsSync(join(root, dir))) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
   eraseMarkQuietly(root, mark);
   if (isCopy) return err;
   return new LibraryError("save-gone", `not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });

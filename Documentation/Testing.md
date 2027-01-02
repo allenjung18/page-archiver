@@ -51,7 +51,7 @@ a save refused as a copy says and leaves), `damaged-while-settling.test.ts` (an 
 moved while a cut-off change is settled), `open-path.test.ts` (a listed folder that holds another page),
 `canonical-url.test.ts` (a login in `canonicalUrl`), `nested-login.test.ts` (a page whose `url` has a login in an address inside it; the rule itself is tested in core),
 `untitled.test.ts` (such a page without a title),
-`linked-folders.test.ts` (a delete, and the settling of a cut-off delete or save, in a library whose folders are links; another disk is played by a rename that fails), `link-lost-midway.test.ts` (a disk that goes away or comes back in the middle of a settle or a delete, and marks that lead to no folder), `save-link-lost.test.ts` (a new save whose linked year leads nowhere, before, during and after it is written, and an earlier delete settled while its page is away or gone),
+`linked-folders.test.ts` (a delete, and the settling of a cut-off delete or save, in a library whose folders are links; another disk is played by a rename that fails), `link-lost-midway.test.ts` (a disk that goes away or comes back in the middle of a save, a settle or a delete, and marks that lead to no folder), `save-link-lost.test.ts` (a new save whose linked year leads nowhere, before, during and after it is written, and an earlier delete settled while its page is away or gone),
 `unreached.test.ts` (an index built while a linked folder leads to a disk that is away)
 and `db.test.ts`. What
 they share is in `library.testkit.ts` and `saving.testkit.ts`, which the package build leaves out.

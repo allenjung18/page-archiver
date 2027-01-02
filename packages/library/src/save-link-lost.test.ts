@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { importHtml, type Archive } from "@page-archiver/core";
-import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
+import { type Archive } from "@page-archiver/core";
+import { ARTICLES, failure, newPage, onceWritten, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { openLibrary, type Library } from "./library.ts";
 import { type PageRecord } from "./search.ts";
 
@@ -37,19 +37,6 @@ function link(dir: string): void {
   if (existsSync(join(lib.root, dir))) renameSync(join(lib.root, dir), join(tmp, "disk/linked"));
   else mkdirSync(join(tmp, "disk/linked"));
   symlinkSync(join(tmp, "disk/linked"), join(lib.root, dir));
-}
-
-const newPage = () => importHtml(save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2027-05-01T08:30:00Z" }), { tags: ["own"] });
-
-function onceWritten(archive: Archive, run: () => void): Archive {
-  let { files } = archive;
-  return Object.defineProperty(archive, "files", {
-    get: () => files,
-    set(written: Archive["files"]) {
-      files = written;
-      run();
-    },
-  });
 }
 
 function duringTheWrite(archive: Archive, run: () => void): Archive {
@@ -113,7 +100,7 @@ describe("a new save in a year on another disk", () => {
   ])("is refused when the link %s, and leaves nothing", async (_, before, why) => {
     link("2027");
     before();
-    await expect(lib.add(newPage())).rejects.toThrow(`not saved: 2027 ${why}, then save the page again`);
+    await expect(lib.add(newPage())).rejects.toThrow(new Error(`not saved: 2027 ${why}, then save the page again`));
     expect(marks()).toEqual([]);
   });
 });
