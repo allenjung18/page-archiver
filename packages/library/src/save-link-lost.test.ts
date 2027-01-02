@@ -74,6 +74,14 @@ describe("a new save in a year on another disk", () => {
     expect(isListed(archive.meta.id)).toBe(true);
   });
 
+  it("is kept when the folder of the library may not be opened before it is listed", async () => {
+    link("2027");
+    const archive = newPage();
+    await expect(lib.add(onceWritten(archive, () => forbid(lib.root, 0o000)))).rejects.toThrow(failure("saved-unlisted", `; put that right, then run pa reindex`));
+    chmodSync(lib.root, 0o700);
+    expect(marks()).toEqual([`.saving-${archive.meta.id}-${process.pid}`]);
+  });
+
   it("is not said to be waiting when another process settled it before the disk went away", async () => {
     link("2027");
     const settle = () => {
@@ -86,7 +94,7 @@ describe("a new save in a year on another disk", () => {
   });
 
   it.each<[string, () => void, string]>([
-    ["goes away", lose, `${GONE}, then save the page again; 2027/05/\\S+ may still hold part of it, to be deleted once it can be reached$`],
+    ["goes away", lose, `${GONE}, then save the page again; 2027/05/\\S+ may still hold part of it: delete that folder once it can be reached$`],
     ["may not be read any more", () => forbid(join(tmp, "disk"), 0o000), "cannot be read \\(EACCES: permission denied\\); put that right, then save the page again; 2027/05/\\S+ still holds part of the page: EACCES"],
   ])("is not saved when the disk %s while it is written, and says where part of it can be", async (_, during, why) => {
     link("2027");

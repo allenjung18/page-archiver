@@ -29,7 +29,7 @@ const FOLDER_LEVELS = [/^\d{4}$/, /^\d{2}$/, /^[^.]/];
 
 const NO_PLACE = ["ENOTDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE"];
 
-function isNamed(path: string): boolean {
+export function isNamed(path: string): boolean {
   try {
     return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
   } catch (err) {

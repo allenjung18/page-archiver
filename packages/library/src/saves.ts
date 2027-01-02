@@ -129,12 +129,13 @@ function giftTo(db: Database.Database, root: string, dir: string, mark: string, 
   };
 }
 
-function returnCopy(root: string, dropped: string, dir: string, err: unknown): void {
+function returnCopy(root: string, dropped: string, dir: string, saver: Saver, err: unknown): void {
   try {
-    moveBack(root, dropped, dir);
+    moveBack(root, dropped, dir, `, ${REINDEX_AGAIN}`);
   } catch (left) {
-    const [why] = firstLine(left).split("; ");
-    throw new LibraryError("save-gone", `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${why}. There is nothing to put right: the next command erases the copy, ${dropped}`, { cause: left });
+    const reason = firstLine(left);
+    const why = saver === "here" ? `${reason.split("; ")[0]}. There is nothing to put right: the next command erases the copy, ${dropped}` : reason;
+    throw new LibraryError("save-gone", `${firstLine(err)}; ${dir} is a copy of a page that is in the library already, and is not back in its place: ${why}`, { cause: left });
   }
 }
 
@@ -186,7 +187,7 @@ export function listSaved(db: Database.Database, root: string, dir: string, meta
         isKept = true;
         return list.immediate();
       }
-      if (existsSync(join(root, dropped))) returnCopy(root, dropped, dir, err);
+      if (existsSync(join(root, dropped))) returnCopy(root, dropped, dir, saver, err);
       if (saver !== "here" || !passedOn || isBusy(err)) throw err;
       untaggable = true;
       return null;

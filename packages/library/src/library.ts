@@ -8,7 +8,7 @@ import { emptyLog, withoutWaiting } from "./erase.ts";
 import { keepWhole, listedTwin, removePage, settleDeletes } from "./deletes.ts";
 import { AlreadySavedError, firstLine, isBusy, LibraryError, REINDEX_AGAIN, REPAIR } from "./errors.ts";
 import { captureFolder, isLibrary, pathIn, type Skipped } from "./layout.ts";
-import { markTold, tellLeftOut, UNREACHED, whyNoLibrary } from "./left-out.ts";
+import { isNamed, markTold, tellLeftOut, UNREACHED, whyNoLibrary } from "./left-out.ts";
 import { whyAway, whyUnreached } from "./linked-folders.ts";
 import { markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarried, writeFlushed, type Carried } from "./marks.ts";
@@ -156,14 +156,14 @@ function undoWrite(root: string, dir: string, mark: string, isOurs: boolean, err
   }
   const why = unsaved();
   if (!why) return err;
-  return isOurs ? new LibraryError("save-unerased", `${why}; ${dir} may still hold part of it, to be deleted once it can be reached`, { cause: err }) : new Error(why, { cause: err });
+  return isOurs ? new LibraryError("save-unerased", `${why}; ${dir} may still hold part of it: delete that folder once it can be reached`, { cause: err }) : new Error(why, { cause: err });
 }
 
 function whyUnlisted(root: string, dir: string, mark: string, err: unknown): LibraryError {
   const isCopy = err instanceof LibraryError && err.kind === "save-gone";
   const isThere = existsSync(join(root, dir));
   const away = isCopy ? null : whyAway(root, dir);
-  if (away && existsSync(root) && !existsSync(join(root, mark))) {
+  if (away && existsSync(root) && !isNamed(join(root, mark))) {
     return new LibraryError("save-gone", `${dir} was settled by another process, which listed the page, deleted it, or found it in the library already; ${away}, then look in the list`, { cause: err });
   }
   if (away) return new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed: ${away}, then run pa reindex, which adds it unless the page is in the library already`, { cause: err });

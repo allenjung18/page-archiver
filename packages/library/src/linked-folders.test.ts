@@ -6,6 +6,7 @@ import { importHtml } from "@page-archiver/core";
 import { ARTICLES, failure, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
 import { listCaptureFolders } from "./layout.ts";
 import { openLibrary, type Library } from "./library.ts";
+import { markIn, twinIn } from "./saving.testkit.ts";
 import { type PageRecord } from "./search.ts";
 
 const disk = vi.hoisted(() => ({ isApart: false, onceAside: null as (() => void) | null }));
@@ -370,6 +371,20 @@ describe("a move that is undone while the disk of the year goes away", () => {
     find();
     expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
     expect(existsSync(lib.pathOf(page))).toBe(true);
+  });
+
+  it("asks for the disk when the copy is of a save that was cut off, and erases it after", () => {
+    linkTo(join(tmp, "disk/2026"), "2026");
+    const copy = twinIn(lib.root, page);
+    markIn(lib.root, copy);
+    disk.onceAside = () => {
+      lose();
+      throw new Error("no room");
+    };
+    expect(lib.reindex().skipped).toContainEqual({ dir: expect.stringMatching(/^\.saving-/), reason: expect.stringMatching(/is not back in its place: 2026 is a link to a folder that is not there; connect its disk, or repair or remove the link, then run pa reindex again$/) });
+    find();
+    expect(lib.reindex()).toEqual({ indexed: 3, skipped: [] });
+    expect(readdirSync(lib.root).filter((n) => n.startsWith("."))).toEqual([]);
   });
 });
 
