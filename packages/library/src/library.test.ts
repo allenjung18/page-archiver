@@ -108,6 +108,17 @@ describe("a library that must be there already", () => {
     expect(() => openLibrary(`${link}${end}`, { mustExist: true })).toThrow(`no library in ${link}${end}: linked is a link to a folder that is not there; connect its disk or repair the link, then run this again`);
   });
 
+  it("says that a library in a folder that may not be looked into cannot be read", () => {
+    const shut = join(tmp, "shut");
+    mkdirSync(join(shut, "in/lib"), { recursive: true });
+    chmodSync(shut, 0o000);
+    try {
+      expect(() => openLibrary(join(shut, "in/lib"), { mustExist: true })).toThrow(/^no library in .*: lib cannot be read \(EACCES: permission denied\); put that right, then run this again$/);
+    } finally {
+      chmodSync(shut, 0o755);
+    }
+  });
+
   it("names the file an index left behind, when that is all there is", () => {
     const dir = join(tmp, "left");
     mkdirSync(dir);

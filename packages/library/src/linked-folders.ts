@@ -63,15 +63,17 @@ export function whyUnreached(root: string, path: string): string | null {
   return barrier && `${barrier.why}; ${barrier.remedy}`;
 }
 
+const toKeep = (barrier: Barrier | null) => barrier && `${barrier.why}; ${barrier.toKeep ?? barrier.remedy}`;
+
 export function whyAway(root: string, path: string): string | null {
   if (!existsSync(root)) return `${root} is not there; connect its disk`;
-  const barrier = barrierTo(root, path);
-  return barrier && `${barrier.why}; ${barrier.toKeep ?? barrier.remedy}`;
+  return toKeep(barrierTo(root, path));
 }
 
 export function whyNoRoot(root: string): string | null {
   const path = resolve(root);
-  return isUnreached(path) ? `no library in ${root}: ${whyAway(dirname(path), basename(path))}, then run this again` : null;
+  const why = toKeep(barrierTo(dirname(path), basename(path)));
+  return why && `no library in ${root}: ${why}, then run this again`;
 }
 
 function waitForFolder(root: string, path: string, next: string): void {
