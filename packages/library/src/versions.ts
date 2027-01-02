@@ -50,6 +50,11 @@ export function previousVersion(db: Database.Database, url: string, at: string, 
   return row ?? null;
 }
 
+export function isLaterVersionOf(db: Database.Database, id: string, earlier: string): boolean {
+  const before = `WITH RECURSIVE line(id) AS (VALUES(?) UNION SELECT p.version_of FROM pages p JOIN line USING (id)) SELECT 1 FROM line WHERE id = ?`;
+  return reading(db, () => db.prepare(before).get(id, earlier)) !== undefined;
+}
+
 export function versionsOf(db: Database.Database, url: string): VersionRef[] {
   return reading(db, () => db.prepare(`SELECT id, captured_at AS capturedAt, version FROM page_versions WHERE url_key = ? ORDER BY version`).all(urlKey(url))) as VersionRef[];
 }

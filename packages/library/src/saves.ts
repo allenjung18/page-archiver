@@ -14,7 +14,7 @@ import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRun
 import { findPage, type PageRecord } from "./search.ts";
 import { reading } from "./shape.ts";
 import { heldMeta, writeTags } from "./tags.ts";
-import { isWhole, LATEST, previousVersion, type VersionRef } from "./versions.ts";
+import { isWhole, LATEST, isLaterVersionOf, previousVersion, type VersionRef } from "./versions.ts";
 
 type Saver = "here" | "running" | "gone";
 
@@ -57,8 +57,8 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
   const isAfter = (version: { capturedAt: string } | null | undefined) => !isAway || (version?.capturedAt ?? "") > (fromAt ?? LATEST);
   if (!isAfter(source)) return;
-  const now = source ? tagsNow(db, root, source.id) : [];
   const base = reached(root, dir, meta, carried);
+  const now = source ? [...tagsNow(db, root, source.id), ...(isAway && !isLaterVersionOf(db, source.id, from) ? base.had : [])] : [];
   const { own, lost } = changesSince(meta, base);
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
   if (isAfter(prev)) {

@@ -1,9 +1,10 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { importHtml } from "@page-archiver/core";
 import { removeIndexed } from "./db.ts";
 import { ARTICLES, failure, newPage, onceWritten, removeLibrary, save, seededLibrary } from "./library.testkit.ts";
-import { type Library } from "./library.ts";
+import { openLibrary, type Library } from "./library.ts";
 import { settleSaves } from "./saves.ts";
 import { unlistIn, whenLookingForACopyIn } from "./saving.testkit.ts";
 import { type PageRecord } from "./search.ts";
@@ -137,12 +138,14 @@ describe("a save that was cut off, whose mark leads to no folder", () => {
 });
 
 describe("a new version whose save was cut off", () => {
-  async function cutOff(meanwhile?: () => Promise<void>): Promise<PageRecord> {
+  const ANOTHER = save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2026-08-01T08:30:00Z" });
+
+  async function cutOff(meanwhile?: () => Promise<void>, begin = () => lib.importHtml(ANOTHER, { tags: ["later"] })): Promise<PageRecord> {
     const noted: [string, string][] = [];
     whenLookingForACopyIn(lib, () => {
       for (const name of marks()) noted.push([name.replace(/-\d+(?=\.json$|$)/, "-999999999"), readFileSync(join(lib.root, name), "utf8")]);
     });
-    const { page: newer } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Another text of the same page.</p>", savedAt: "2026-08-01T08:30:00Z" }), { tags: ["later"] });
+    const { page: newer } = await begin();
     vi.restoreAllMocks();
     unlistIn(lib, lib.root, newer);
     await meanwhile?.();
@@ -203,6 +206,35 @@ describe("a new version whose save was cut off", () => {
     expect(settleSaves(lib.db, lib.root)).toEqual([]);
     expect([...lib.get(newer.id).tags].sort()).toEqual(tags);
     expect(versionOf(newer)).toBe(isNamed ? between.id : page.id);
+  });
+
+  it.each<[string, () => void, string[]]>([
+    ["keeps the tags it began with beside those of one listed since that never had them", loseTheMonthBefore, ["between", "later", "sea"]],
+    ["takes only the tags of the one listed since when the version before it was deleted", () => rmSync(join(lib.root, page.dir), { recursive: true }), ["between", "later"]],
+  ])("%s", async (_, lose, tags) => {
+    let between = page;
+    const newer = await cutOff(async () => {
+      removeIndexed(lib.db, page.id);
+      ({ page: between } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Listed since.</p>", savedAt: AFTER }), { tags: ["between"] }));
+    });
+    lose();
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(tags);
+    expect(versionOf(newer)).toBe(between.id);
+  });
+
+  it("takes the tags of one listed since also when it was captured from its address", async () => {
+    lib.close();
+    lib = openLibrary(lib.root, { capture: async (url, opts) => importHtml(ANOTHER, { url, tags: opts?.tags, versionOf: opts?.versionOf }) });
+    const meanwhile = async () => {
+      const { page: between } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Listed since.</p>", savedAt: AFTER }));
+      lib.tag(between.id, ["between"], ["sea"]);
+    };
+    const newer = await cutOff(meanwhile, () => lib.save(ARTICLES[1]!.url, { tags: ["later"] }));
+    removeIndexed(lib.db, page.id);
+    loseTheMonthBefore();
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["between", "later"]);
   });
 
   it("takes the tags given to the one listed since between two tries, when the first could not list it", async () => {
