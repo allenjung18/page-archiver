@@ -39,7 +39,11 @@ export const writesElsewhere = (db: Database.Database): unknown => db.pragma("ma
 
 function clear(db: Database.Database): void {
   const before = writesElsewhere(db);
-  mergeText(db, "main", "optimize");
+  const merge = db.transaction(() => {
+    assertCurrent(db);
+    mergeText(db, "main", "optimize");
+  });
+  merge.immediate();
   withBigCache(db, () => db.exec("VACUUM"));
   const markClean = db.transaction(() => {
     assertCurrent(db);

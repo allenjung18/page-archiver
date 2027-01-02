@@ -12,6 +12,7 @@ import { moveAside, moveBack, refuseIfAnyUnreached, refuseIfUnreached, whileLook
 import { deletedName, isTempName, markName } from "./mark-names.ts";
 import { beingWritten, eraseMarked, listMarked, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
+import { reading, whyAndWhat } from "./shape.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { urlKey } from "./versions.ts";
 
@@ -40,7 +41,7 @@ function foldersOf(root: string, page: { id: string; dir: string }): { found: st
 }
 
 const listedDir = (db: Database.Database, id: string): string | null => {
-  const row = db.prepare("SELECT dir FROM pages WHERE id = ?").get(id) as { dir: string } | undefined;
+  const row = reading(db, () => db.prepare("SELECT dir FROM pages WHERE id = ?").get(id)) as { dir: string } | undefined;
   return row && isCaptureDir(row.dir) ? row.dir : null;
 };
 
@@ -61,7 +62,7 @@ function markDeleted(run: Index["run"], root: string, name: string, id: string):
     return run((db) => markUnlessListed(db, root, name, id));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new LibraryError("delete-unfinished", `the page left the list, but its files are still in ${name} (${firstLine(err)}): pa reindex puts them back, or erases them if the page is saved again already`, { cause: err });
+    throw new LibraryError("delete-unfinished", `the page left the list, but its files are still in ${name}${whyAndWhat(err, "pa reindex puts them back, or erases them if the page is saved again already")}`, { cause: err });
   }
 }
 
@@ -69,7 +70,7 @@ function isListedAgain(run: Index["run"], id: string): boolean {
   try {
     return run((db) => listedDir(db, id)) !== null;
   } catch (err) {
-    throw new LibraryError("delete-unfinished", `the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back (${firstLine(err)}): run pa reindex, and if the page is in the list again, delete it again`, { cause: err });
+    throw new LibraryError("delete-unfinished", `the page left the list, but another process moved its files meanwhile, and the list cannot be read to see if it is back${whyAndWhat(err, "run pa reindex, and if the page is in the list again, delete it again")}`, { cause: err });
   }
 }
 
@@ -224,13 +225,13 @@ const isLost = (root: string, from: string | undefined, to: string, name: string
 
 function sameSource(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
   if (!meta.sourceSha256) return null;
-  const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND id <> ?").all(urlKey(meta.url), meta.id) as Array<{ id: string; dir: string }>;
+  const rows = reading(db, () => db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND id <> ?").all(urlKey(meta.url), meta.id)) as Array<{ id: string; dir: string }>;
   const isSame = (held: PageMeta) => urlKey(held.url) === urlKey(meta.url) && held.sourceSha256 === meta.sourceSha256;
   return rows.find((row) => holdsListed(root, row, dir, isSame))?.id ?? null;
 }
 
 export function listedTwin(db: Database.Database, root: string, meta: PageMeta, dir?: string): string | null {
-  const rows = db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id) as Array<{ id: string; dir: string }>;
+  const rows = reading(db, () => db.prepare("SELECT id, dir FROM pages WHERE url_key = ? AND sha256 = ? AND id <> ?").all(urlKey(meta.url), meta.sha256 ?? null, meta.id)) as Array<{ id: string; dir: string }>;
   const isSame = (held: PageMeta) => urlKey(held.url) === urlKey(meta.url) && held.sha256 === meta.sha256;
   return rows.find((row) => holdsListed(root, row, dir, isSame))?.id ?? sameSource(db, root, meta, dir);
 }
@@ -286,7 +287,7 @@ function listUndone(db: Database.Database, root: string, dir: string): void {
   try {
     indexEntry(db, readCaptureFolder(root, dir));
   } catch (err) {
-    throw new LibraryError("delete-undone", `not deleted: the files are back in ${dir}, but not indexed (${firstLine(err)}): pa reindex adds them`, { cause: err });
+    throw new LibraryError("delete-undone", `not deleted: the files are back in ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds them")}`, { cause: err });
   }
 }
 

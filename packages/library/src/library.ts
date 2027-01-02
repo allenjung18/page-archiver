@@ -14,6 +14,7 @@ import { beingWritten, eraseMarked, eraseMarkQuietly, whileUnderWay, writeCarrie
 import { endSave, listSaved, settleSaves } from "./saves.ts";
 import { openPathIn } from "./open-path.ts";
 import { findPage, listFacets, listPages, searchPages, type Facets, type Filters, type PageRecord, type SearchHit, type SearchOptions } from "./search.ts";
+import { reading, whyAndWhat } from "./shape.ts";
 import { changeTags, settleTags, whyUntagged } from "./tags.ts";
 import { LATEST, previousVersion, versionsOf, type VersionRef } from "./versions.ts";
 
@@ -74,7 +75,7 @@ function skipAdvice(root: string, { dir, usedBy }: Skipped): string {
 
 function isGoneOrListed(db: Database.Database, root: string, { dir, usedBy }: Skipped): boolean {
   if (!existsSync(join(root, dir))) return true;
-  return usedBy === undefined && db.prepare("SELECT 1 FROM pages WHERE dir = ?").get(dir) !== undefined;
+  return usedBy === undefined && reading(db, () => db.prepare("SELECT 1 FROM pages WHERE dir = ?").get(dir)) !== undefined;
 }
 
 function settleAll(db: Database.Database, root: string): void {
@@ -116,7 +117,7 @@ function reindexAll(db: Database.Database, root: string): RebuildReport {
   const tags = settleTags(db, root);
   const skipped = stillSkipped(db, root, built.skipped).map((found) => ({ dir: found.dir, reason: `${found.reason.split("\n")[0]}; ${skipAdvice(root, found)}` }));
   const unreached = built.unreached.map((dir) => ({ dir, reason: UNREACHED }));
-  const indexed = db.prepare("SELECT count(*) FROM pages").pluck().get() as number;
+  const indexed = reading(db, () => db.prepare("SELECT count(*) FROM pages").pluck().get()) as number;
   markTold(db, built.version);
   emptyLog(db);
   return { indexed, skipped: [...deletes, ...saves, ...tags, ...unreached, ...skipped] };
@@ -225,7 +226,7 @@ export function openLibrary(root: string, options: LibraryOptions = {}): Library
         eraseMarkQuietly(root, mark);
         throw new LibraryError("save-gone", `not saved: ${dir} is gone, as another process deleted it or the page is in the library already (${firstLine(err)})`, { cause: err });
       }
-      throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed (${firstLine(err)}): pa reindex adds it`, { cause: err });
+      throw new LibraryError("saved-unlisted", `saved to ${dir}, but not indexed${whyAndWhat(err, "pa reindex adds it")}`, { cause: err });
     }
     try {
       endSave(index.db, root, dir, mark);

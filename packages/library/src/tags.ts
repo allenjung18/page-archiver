@@ -9,6 +9,7 @@ import { isCaptureDir, notAFolder, readMeta, RELISTED, type Skipped } from "./la
 import { markName } from "./mark-names.ts";
 import { eraseQuietly, listMarked, writeAtomic, writeFlushed } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
+import { assertCurrent, whyAndWhat } from "./shape.ts";
 
 export function heldMeta(root: string, page: { id: string; dir: string }): PageMeta {
   if (!isCaptureDir(page.dir)) throw new LibraryError("tag-refused", `not tagged: ${notAFolder(page.dir)}`);
@@ -31,7 +32,7 @@ export function writeTags(root: string, page: { id: string; dir: string }, add: 
   return tags;
 }
 
-const unlisted = (err: unknown): LibraryError => new LibraryError("tags-unlisted", `tags saved, but not indexed (${firstLine(err)}): pa reindex lists them`, { cause: err });
+const unlisted = (err: unknown): LibraryError => new LibraryError("tags-unlisted", `tags saved, but not indexed${whyAndWhat(err, "pa reindex lists them")}`, { cause: err });
 
 export function changeTags(run: Index["run"], root: string, idOrPrefix: string, add: readonly string[], remove: readonly string[]): PageRecord {
   const drop = normalizeTags(remove);
@@ -88,15 +89,16 @@ function tagsHeld(root: string, page: { id: string; dir: string }): string[] | n
 export function settleTags(db: Database.Database, root: string): Skipped[] {
   const marks = listMarked(root, "tagging");
   if (!marks.length) return [];
-  const settle = db.transaction(() =>
-    listMarked(root, "tagging").filter(({ id }) => {
+  const settle = db.transaction(() => {
+    assertCurrent(db);
+    return listMarked(root, "tagging").filter(({ id }) => {
       const page = db.prepare("SELECT id, dir FROM pages WHERE id = ?").get(id) as { id: string; dir: string } | undefined;
       if (!page) return true;
       const tags = tagsHeld(root, page);
       if (tags) setIndexedTags(db, id, tags);
       return tags !== null;
-    }),
-  );
+    });
+  });
   try {
     for (const { name } of settle.immediate()) eraseQuietly(root, name);
     return [];

@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { firstLine } from "./errors.ts";
 import { DB_FILE } from "./layout.ts";
 
 export const SCHEMA_VERSION = 6;
@@ -10,6 +11,8 @@ export class OutdatedIndexError extends IndexVersionError {
     super(`${DB_FILE} was made by an earlier version of pa: stop that one, then run pa reindex`);
   }
 }
+
+export const whyAndWhat = (err: unknown, remedy: string): string => (err instanceof IndexVersionError ? `: ${err.message}` : ` (${firstLine(err)}): ${remedy}`);
 
 const versionOf = (db: Database.Database) => db.pragma("user_version", { simple: true }) as number;
 

@@ -12,6 +12,7 @@ import { isAcrossDisks, moveBack, isReached } from "./linked-folders.ts";
 import { carriedName, markName, type Mark } from "./mark-names.ts";
 import { eraseMark, eraseMarked, eraseOrphans, eraseQuietly, folderEnding, isRunning, isUnderWay, listMarked, markedFolder, readCarried, writeCarried, writeStaged, type Carried, type Given, type TagChange } from "./marks.ts";
 import { findPage, type PageRecord } from "./search.ts";
+import { reading } from "./shape.ts";
 import { heldMeta, writeTags } from "./tags.ts";
 import { isWhole, LATEST, previousVersion, type VersionRef } from "./versions.ts";
 
@@ -47,7 +48,7 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const carried = readCarried(root, mark);
   if (!carried) return;
   const { from, fromDir, fromLatest } = carried;
-  const began = db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from) as Omit<VersionRef, "version"> | undefined;
+  const began = reading(db, () => db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from)) as Omit<VersionRef, "version"> | undefined;
   if (from && !began && (mayBeAway(root, fromDir) || folderEnding(root, from) || mayBeAway(root, fromDir))) return;
   const meta = readMeta(root, dir);
   const prev = previousVersion(db, meta.url, meta.capturedAt, meta.id, { isWhole: isWhole(meta), id: meta.id });
