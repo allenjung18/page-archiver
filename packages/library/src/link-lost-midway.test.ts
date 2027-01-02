@@ -250,6 +250,21 @@ describe("a new version whose save was cut off", () => {
     expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "noted", "sea"]);
   });
 
+  it("does not take back a tag taken off the one listed since between two tries", async () => {
+    let between = page;
+    const newer = await cutOff(async () => {
+      removeIndexed(lib.db, page.id);
+      ({ page: between } = await lib.importHtml(save({ ...ARTICLES[1]!, body: "<p>Listed since.</p>", savedAt: AFTER }), { tags: ["wrong"] }));
+    });
+    loseTheMonthBefore();
+    lib.db.exec("CREATE TRIGGER no_insert BEFORE INSERT ON pages BEGIN SELECT RAISE(ABORT, 'no room'); END");
+    expect(settleSaves(lib.db, lib.root)).toMatchObject([{ reason: "a save that did not finish: no room" }]);
+    lib.db.exec("DROP TRIGGER no_insert");
+    lib.tag(between.id, ["right"], ["wrong"]);
+    expect(settleSaves(lib.db, lib.root)).toEqual([]);
+    expect([...lib.get(newer.id).tags].sort()).toEqual(["later", "right", "sea"]);
+  });
+
   it("keeps the tags it began with when the version before it is in its place and only the index lacks it", async () => {
     const newer = await cutOff();
     removeIndexed(lib.db, page.id);

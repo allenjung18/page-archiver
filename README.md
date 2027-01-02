@@ -267,7 +267,7 @@ If a delete or a save was cut off, and the disk of its year or month is away whe
 lost: `pa reindex` names the link and what to do, and settles it once the disk is back. A cut-off save
 that is not on the disk is listed at once. When the version before it is on that disk and no longer in
 the index, it has the tags it began with, or those of a newer version listed since (both, if that one
-was not made from the version before it). A page that a cut-off delete left in the library's own folder
+is not known to be made from the version before it). A page that a cut-off delete left in the library's own folder
 (`.deleting-...`) cannot be moved to another disk by itself: `pa reindex` says where to move it.
 A page saved again unchanged is not saved twice, unless the copy already saved is damaged or its disk is away: then the new
 one is kept as well. When that is found only after the new copy is written, and the folder of the new

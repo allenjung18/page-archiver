@@ -47,7 +47,7 @@ function changesSince(meta: PageMeta, { had, own, lost }: TagChange): Pick<TagCh
 function carryOver(db: Database.Database, root: string, dir: string, mark: string, saver: Saver): void {
   const carried = readCarried(root, mark);
   if (!carried) return;
-  const { from, fromDir, fromAt, fromLatest } = carried;
+  const { from, fromDir, fromAt, fromLatest, hadFirst = carried.had } = carried;
   const began = reading(db, () => db.prepare("SELECT id, captured_at AS capturedAt FROM pages WHERE id = ?").get(from)) as Omit<VersionRef, "version"> | undefined;
   const isAway = from !== null && !began && (mayBeAway(root, fromDir) || folderEnding(root, from) || mayBeAway(root, fromDir));
   const meta = readMeta(root, dir);
@@ -57,8 +57,8 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
   const source = latest ?? (began && began.capturedAt > meta.capturedAt ? began : near);
   const isAfter = (version: { capturedAt: string } | null | undefined) => !isAway || (version?.capturedAt ?? "") > (fromAt ?? LATEST);
   if (!isAfter(source)) return;
-  const base = reached(root, dir, meta, carried);
-  const now = source ? [...tagsNow(db, root, source.id), ...(isAway && !isLaterVersionOf(db, source.id, from) ? base.had : [])] : [];
+  const base = { ...reached(root, dir, meta, carried), hadFirst };
+  const now = source ? [...tagsNow(db, root, source.id), ...(isAway && !isLaterVersionOf(db, source.id, from) ? hadFirst : [])] : [];
   const { own, lost } = changesSince(meta, base);
   const tags = normalizeTags([...now, ...own]).filter((t) => !lost.includes(t));
   if (isAfter(prev)) {
@@ -70,7 +70,7 @@ function carryOver(db: Database.Database, root: string, dir: string, mark: strin
     writeCarried(root, mark, { ...base, next: { ...next, staged } });
     if (carried.next?.staged) eraseQuietly(root, join(dir, carried.next.staged));
   });
-  writeCarried(root, mark, { ...next, given: carried.given, from, fromDir, fromAt, fromLatest });
+  writeCarried(root, mark, { ...base, ...next });
 }
 
 function eraseDue(db: Database.Database, root: string, given: Given | undefined): void {
